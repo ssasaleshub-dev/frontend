@@ -17,7 +17,9 @@ import attendanceVerificationService, {
 } from '../services/api/attendanceVerificationService';
 import fileService from '../services/api/fileService';
 import authService from '../services/api/authService';
-import { formatIndianTime } from '../utils/dateTimeUtils';
+import callTrackingService, { type CallTrackingSettings } from '../services/callTrackingService';
+import callLogsService, { formatCallDuration, type CallLogDTO } from '../services/api/callLogsService';
+import { formatIndianTime, formatIndianDateTime } from '../utils/dateTimeUtils';
 
 export default function StaffProfile() {
   const { user, updateUserAvatar, updateUserProfile, logout } = useAuth();
@@ -56,6 +58,104 @@ export default function StaffProfile() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [passwordError, setPasswordError] = useState('');
   const [passwordLoading, setPasswordLoading] = useState(false);
+
+  // Call Tracking & Recording Sync Settings
+  const isAndroidNative = callTrackingService.isAndroidNative();
+  const [callSettings, setCallSettings] = useState<CallTrackingSettings>({
+    folderUri: null,
+    folderName: null,
+    hasPhonePermission: false,
+    hasCallLogPermission: false,
+    listenerStarted: false,
+  });
+  const [pickingFolder, setPickingFolder] = useState(false);
+  const [requestingCallPerms, setRequestingCallPerms] = useState(false);
+  const [offlineQueues, setOfflineQueues] = useState<{ pendingCalls: number; pendingRecordings: number }>({
+    pendingCalls: 0,
+    pendingRecordings: 0,
+  });
+  const [retryingOffline, setRetryingOffline] = useState(false);
+  const [showCallHistoryModal, setShowCallHistoryModal] = useState(false);
+  const [callHistoryLogs, setCallHistoryLogs] = useState<CallLogDTO[]>([]);
+  const [loadingCallHistory, setLoadingCallHistory] = useState(false);
+
+  const refreshCallTrackingState = async () => {
+    const s = await callTrackingService.getSettings();
+    setCallSettings(s);
+    setOfflineQueues(callTrackingService.getOfflineQueueCounts());
+  };
+
+  useEffect(() => {
+    refreshCallTrackingState();
+    const onUpdate = () => setOfflineQueues(callTrackingService.getOfflineQueueCounts());
+    window.addEventListener('ssa-call-logs-updated', onUpdate);
+    return () => window.removeEventListener('ssa-call-logs-updated', onUpdate);
+  }, []);
+
+  const handlePickRecordingFolder = async () => {
+    setPickingFolder(true);
+    try {
+      const res = await callTrackingService.pickRecordingFolder();
+      if (!res?.cancelled && res?.folderUri) {
+        await refreshCallTrackingState();
+        showToast(`Folder set: ${res.folderName || 'Call Recordings'}`);
+      }
+    } catch (err: any) {
+      showAlert({ title: 'Folder Picker', message: err?.message || 'Unable to select Call Recordings folder.' });
+    } finally {
+      setPickingFolder(false);
+    }
+  };
+
+  const handleClearRecordingFolder = async () => {
+    await callTrackingService.clearRecordingFolder();
+    await refreshCallTrackingState();
+    showToast('Recording folder cleared');
+  };
+
+  const handleRequestCallPermissions = async () => {
+    setRequestingCallPerms(true);
+    try {
+      const res = await callTrackingService.requestPermissions();
+      await refreshCallTrackingState();
+      if (res.hasPhonePermission && res.hasCallLogPermission) {
+        showToast('Call tracking permissions enabled');
+      } else {
+        showAlert({
+          title: 'Permissions Needed',
+          message: 'Please allow Phone and Call Log permissions in Android Settings for automatic SIM call sync.',
+        });
+      }
+    } finally {
+      setRequestingCallPerms(false);
+    }
+  };
+
+  const handleRetryOfflineSync = async () => {
+    setRetryingOffline(true);
+    try {
+      await callTrackingService.processOfflineQueues();
+      setOfflineQueues(callTrackingService.getOfflineQueueCounts());
+      showToast('Offline call queue synced');
+    } finally {
+      setRetryingOffline(false);
+    }
+  };
+
+  const handleOpenCallHistory = async () => {
+    setShowCallHistoryModal(true);
+    setLoadingCallHistory(true);
+    try {
+      const list = isAdmin
+        ? await callLogsService.getAllCallLogs(50, 0)
+        : await callLogsService.getMyCallLogs();
+      setCallHistoryLogs(list);
+    } catch {
+      setCallHistoryLogs([]);
+    } finally {
+      setLoadingCallHistory(false);
+    }
+  };
 
   useEffect(() => {
     let timer: any;
@@ -648,6 +748,117 @@ export default function StaffProfile() {
             </div>
           )}
 
+          {/* Section 1.8: Call Tracking & Recording Sync */}
+          <section className="card sec">
+            <div className="hd">
+              <h3>Call Tracking &amp; Recordings</h3>
+            </div>
+
+            {isAndroidNative && (
+              <>
+                <div className="row">
+                  <div>
+                    <b>SIM Call Detection</b>
+                    <small>
+                      {callSettings.hasPhonePermission
+                        ? 'Phone state permission granted'
+                        : 'Allow Phone state access for automatic call tracking'}
+                    </small>
+                  </div>
+                  {callSettings.hasPhonePermission ? (
+                    <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded">
+                      Active
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="b"
+                      disabled={requestingCallPerms}
+                      onClick={handleRequestCallPermissions}
+                      style={{ whiteSpace: 'nowrap' }}
+                    >
+                      {requestingCallPerms ? 'Enabling...' : 'Enable'}
+                    </button>
+                  )}
+                </div>
+
+                <div className="row">
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <b>Call Recordings Folder</b>
+                    <small style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {callSettings.folderUri
+                        ? `Selected: ${callSettings.folderName || 'Call Recordings'}`
+                        : 'Pick your phone Call Recordings folder (e.g. Recordings/Call)'}
+                    </small>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    {callSettings.folderUri && (
+                      <button
+                        type="button"
+                        className="b"
+                        onClick={handleClearRecordingFolder}
+                        style={{ whiteSpace: 'nowrap' }}
+                      >
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="b"
+                      disabled={pickingFolder}
+                      onClick={handlePickRecordingFolder}
+                      style={{ whiteSpace: 'nowrap' }}
+                    >
+                      {pickingFolder ? 'Opening...' : callSettings.folderUri ? 'Change' : 'Choose Folder'}
+                    </button>
+                  </div>
+                </div>
+
+                {(offlineQueues.pendingCalls > 0 || offlineQueues.pendingRecordings > 0) && (
+                  <div className="row">
+                    <div>
+                      <b>Offline Sync Queue</b>
+                      <small>
+                        {offlineQueues.pendingCalls} call(s), {offlineQueues.pendingRecordings} recording(s) waiting
+                      </small>
+                    </div>
+                    <button
+                      type="button"
+                      className="b"
+                      disabled={retryingOffline}
+                      onClick={handleRetryOfflineSync}
+                      style={{ whiteSpace: 'nowrap' }}
+                    >
+                      {retryingOffline ? 'Syncing...' : 'Retry Sync'}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+
+            <div
+              className="row"
+              style={{ cursor: 'pointer' }}
+              onClick={handleOpenCallHistory}
+            >
+              <div>
+                <b>{isAdmin ? 'Team Call History' : 'My Call History'}</b>
+                <small>View recent calls &amp; listen to synced recordings</small>
+              </div>
+              <button
+                type="button"
+                className="b"
+                style={{ whiteSpace: 'nowrap' }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleOpenCallHistory();
+                }}
+              >
+                View Calls
+              </button>
+            </div>
+          </section>
+
           {/* Section 2: Security & Password */}
           <section className="card sec">
             <div className="hd">
@@ -687,7 +898,7 @@ export default function StaffProfile() {
               >
                 Sign out
               </button>
-              <span>v1.0.41</span>
+              <span>v1.0.57</span>
             </div>
           </section>
         </main>
@@ -991,6 +1202,66 @@ export default function StaffProfile() {
         timestamp={checkInSuccessModal?.timestamp || ''}
         deviceId={checkInSuccessModal?.deviceName}
       />
+
+      {/* Call History & Recordings Modal */}
+      {showCallHistoryModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/45 flex items-end sm:items-center justify-center sm:p-4"
+          onClick={() => setShowCallHistoryModal(false)}
+        >
+          <div
+            className="bg-white w-full sm:max-w-lg max-h-[86vh] rounded-t-xl sm:rounded-lg shadow-lg border-t sm:border border-slate-200 flex flex-col overflow-hidden"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
+              <h3 className="text-sm font-semibold text-slate-900 m-0">
+                {isAdmin ? 'Team Call History' : 'My Recent Calls'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowCallHistoryModal(false)}
+                className="px-2 py-0.5 text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+              {loadingCallHistory ? (
+                <div className="py-10 text-center text-xs text-slate-500">Loading call history...</div>
+              ) : callHistoryLogs.length === 0 ? (
+                <div className="py-10 px-4 text-center text-xs text-slate-500">
+                  No call logs recorded yet.
+                </div>
+              ) : (
+                callHistoryLogs.map((log) => (
+                  <div key={log.id} className="p-3.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-slate-900 truncate">
+                          {log.leadName || log.phoneNumber}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {log.direction} · {log.status || 'LOGGED'} · {formatCallDuration(log.durationSeconds)}
+                        </div>
+                      </div>
+                      <span className="text-[11px] text-slate-500 shrink-0">
+                        {(log.endedAt || log.startedAt) ? formatIndianDateTime((log.endedAt || log.startedAt) as string) : ''}
+                      </span>
+                    </div>
+                    {log.notes && <p className="text-xs text-slate-700 m-0">{log.notes}</p>}
+                    {log.recordingUrl && (
+                      <audio controls preload="metadata" src={log.recordingUrl} className="w-full h-9 mt-1" />
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Toast Notification */}
       <div className={`toast ${toastMessage ? 'show' : ''}`} id="toast">

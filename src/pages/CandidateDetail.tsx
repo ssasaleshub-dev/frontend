@@ -2,6 +2,9 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import DotsLoader from '../components/common/DotsLoader';
 import DocumentTypeSelect from '../components/common/DocumentTypeSelect';
+import LeadCallLogsTab from '../components/calls/LeadCallLogsTab';
+import callLogsService from '../services/api/callLogsService';
+import callTrackingService from '../services/callTrackingService';
 import {
   ChevronLeft,
   ChevronDown,
@@ -117,7 +120,8 @@ export default function CandidateDetail() {
   const [submittingNote, setSubmittingNote] = useState<boolean>(false);
   const [newNote, setNewNote] = useState<string>('');
   const [notesHistory, setNotesHistory] = useState<RemarkEntry[]>([]);
-  const [activeSection, setActiveSection] = useState<'info' | 'payments' | 'eligibility' | 'form' | 'attribution' | 'notes' | 'activity' | 'emails' | 'documents' | 'lead-info'>('info');
+  const [activeSection, setActiveSection] = useState<'info' | 'payments' | 'eligibility' | 'form' | 'attribution' | 'notes' | 'activity' | 'emails' | 'calls' | 'documents' | 'lead-info'>('info');
+  const [callLogsCount, setCallLogsCount] = useState<number>(0);
   const [copiedMetaId, setCopiedMetaId] = useState<string | null>(null);
 
   // Client Budget & Payment State
@@ -152,7 +156,7 @@ export default function CandidateDetail() {
   const [schedulingMeet, setSchedulingMeet] = useState<boolean>(false);
 
   // Related List inline views: 'notes' | 'activity' | 'emails' | 'documents' | null
-  const [activeRelatedView, setActiveRelatedView] = useState<'notes' | 'activity' | 'emails' | 'documents' | null>(null);
+  const [activeRelatedView, setActiveRelatedView] = useState<'notes' | 'activity' | 'emails' | 'calls' | 'documents' | null>(null);
   const [connectedGoogleEmail, setConnectedGoogleEmail] = useState<string>('');
   const [emailTo, setEmailTo] = useState<string>('');
   const [emailSubject, setEmailSubject] = useState<string>('');
@@ -222,13 +226,19 @@ export default function CandidateDetail() {
       showAlert({ title: 'Call', message: 'No phone number available for this candidate.' });
       return;
     }
-    window.location.href = `tel:${lead.phoneNumber}`;
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    setCallCallbackDate(tomorrow.toISOString().split('T')[0]);
-    setCallOutcome('CONNECTED');
-    setCallNotes('');
-    setShowCallOutcomeModal(true);
+    callTrackingService.startTrackedCall(
+      lead.phoneNumber,
+      lead.id,
+      lead.customerName || lead.fullName
+    );
+    if (!callTrackingService.isAndroidNative()) {
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      setCallCallbackDate(tomorrow.toISOString().split('T')[0]);
+      setCallOutcome('CONNECTED');
+      setCallNotes('');
+      setShowCallOutcomeModal(true);
+    }
   };
 
   const handleSaveCallOutcome = async () => {
@@ -660,6 +670,19 @@ export default function CandidateDetail() {
     window.addEventListener('app:pull-to-refresh', handleRefresh);
     return () => window.removeEventListener('app:pull-to-refresh', handleRefresh);
   }, [fetchCandidate]);
+
+  useEffect(() => {
+    if (!resolvedLeadId) return;
+    const loadCallCount = () => {
+      callLogsService
+        .getLeadCallLogs(resolvedLeadId)
+        .then((list) => setCallLogsCount(list.length))
+        .catch(() => {});
+    };
+    loadCallCount();
+    window.addEventListener('ssa-call-logs-updated', loadCallCount);
+    return () => window.removeEventListener('ssa-call-logs-updated', loadCallCount);
+  }, [resolvedLeadId]);
 
   useEffect(() => {
     const handleActivityLogged = (e: any) => {
@@ -1813,6 +1836,8 @@ export default function CandidateDetail() {
           docTypeInput={docTypeInput}
           setDocTypeInput={setDocTypeInput}
           uploadingDoc={uploadingDoc}
+          callLogsCount={callLogsCount}
+          onCallLogsCountChange={setCallLogsCount}
         />
       </div>
 
@@ -1880,10 +1905,7 @@ export default function CandidateDetail() {
                 <button
                   type="button"
                   className="btn"
-                  onClick={() => {
-                    if (lead.phoneNumber) window.location.href = `tel:${lead.phoneNumber}`;
-                    else showAlert({ title: 'Call', message: 'No phone number available' });
-                  }}
+                  onClick={handleInitiateCall}
                 >
                   Call
                 </button>
@@ -2041,6 +2063,16 @@ export default function CandidateDetail() {
             >
               <span>Emails</span>
               <small>{sentEmails.length}</small>
+            </a>
+            <a
+              className={activeSection === 'calls' ? 'on' : ''}
+              onClick={() => {
+                setActiveSection('calls');
+                setActiveRelatedView('calls');
+              }}
+            >
+              <span>Calls &amp; Recordings</span>
+              <small>{callLogsCount}</small>
             </a>
             <a
               className={activeSection === 'documents' ? 'on' : ''}
@@ -2282,6 +2314,11 @@ export default function CandidateDetail() {
                   })()}
                 </div>
               </section>
+            ) : activeRelatedView === 'calls' ? (
+              <LeadCallLogsTab
+                leadIdOrToken={resolvedLeadId || lead.id}
+                onCountChange={setCallLogsCount}
+              />
             ) : activeRelatedView === 'documents' ? (
               <section className="card sec" id="inline-documents-section">
                 <input

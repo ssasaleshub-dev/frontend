@@ -7,6 +7,8 @@ import { formatCurrencyDisplay, isAcademicScore, formatAcademicScore } from '../
 import { Search, X, FileText, Upload, Eye, Trash2 } from 'lucide-react';
 import DotsLoader from '../common/DotsLoader';
 import DocumentTypeSelect from '../common/DocumentTypeSelect';
+import LeadCallLogsTab from '../calls/LeadCallLogsTab';
+import callTrackingService from '../../services/callTrackingService';
 
 export interface MobileLeadDetailViewProps {
   lead: Lead;
@@ -56,6 +58,8 @@ export interface MobileLeadDetailViewProps {
   docTypeInput?: string;
   setDocTypeInput?: (val: string) => void;
   uploadingDoc?: boolean;
+  callLogsCount?: number;
+  onCallLogsCountChange?: (count: number) => void;
 }
 
 export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
@@ -102,8 +106,12 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
   docTypeInput = 'Passport / ID',
   setDocTypeInput,
   uploadingDoc = false,
+  callLogsCount = 0,
+  onCallLogsCountChange,
 }) => {
-  const [activeTab, setActiveTab] = useState<'ov' | 'pay' | 'fm' | 'nt' | 'ac' | 'em' | 'doc'>('ov');
+  const [activeTab, setActiveTab] = useState<'ov' | 'pay' | 'fm' | 'nt' | 'ac' | 'em' | 'cl' | 'doc'>('ov');
+  const [localCallCount, setLocalCallCount] = useState<number>(callLogsCount);
+  const displayedCallCount = onCallLogsCountChange ? callLogsCount : localCallCount;
   const [activityFilter, setActivityFilter] = useState<string>('ALL');
   const [activitySearch, setActivitySearch] = useState<string>('');
   const docFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -318,6 +326,13 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
         </button>
         <button
           type="button"
+          className={`tab ${activeTab === 'cl' ? 'on' : ''}`}
+          onClick={() => setActiveTab('cl')}
+        >
+          Calls<i>{displayedCallCount}</i>
+        </button>
+        <button
+          type="button"
           className={`tab ${activeTab === 'doc' ? 'on' : ''}`}
           onClick={() => setActiveTab('doc')}
         >
@@ -341,7 +356,20 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
             </span>
           </div>
 
-          <a className="f tap" id="fp" href={`tel:${cleanPhone}`}>
+          <a
+            className="f tap"
+            id="fp"
+            href={cleanPhone ? `tel:${cleanPhone}` : undefined}
+            onClick={(e) => {
+              if (!cleanPhone) {
+                e.preventDefault();
+                showToast('No phone number');
+                return;
+              }
+              e.preventDefault();
+              callTrackingService.startTrackedCall(lead.phoneNumber || cleanPhone, lead.id, candidateName);
+            }}
+          >
             <span className="l">Phone</span>
             <span className="v" id="fpv">
               {lead.phoneNumber || '—'}
@@ -1012,9 +1040,34 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
         </section>
       </div>
 
+      {/* Pane: Calls & Recordings */}
+      <div className={`pane ${activeTab === 'cl' ? 'on' : ''}`} id="p-cl">
+        <LeadCallLogsTab
+          leadIdOrToken={lead.id}
+          onCountChange={(count) => {
+            setLocalCallCount(count);
+            onCallLogsCountChange?.(count);
+          }}
+        />
+      </div>
+
       {/* Fixed Bottom Action Bar */}
       <nav className="acts" aria-label="Quick actions">
-        <a className="call" id="ca" href={`tel:${cleanPhone}`} title="Call candidate">
+        <a
+          className="call"
+          id="ca"
+          href={cleanPhone ? `tel:${cleanPhone}` : undefined}
+          title="Call candidate"
+          onClick={(e) => {
+            if (!cleanPhone) {
+              e.preventDefault();
+              showToast('No phone number');
+              return;
+            }
+            e.preventDefault();
+            callTrackingService.startTrackedCall(lead.phoneNumber || cleanPhone, lead.id, candidateName);
+          }}
+        >
           <svg viewBox="0 0 24 24">
             <path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z" />
           </svg>

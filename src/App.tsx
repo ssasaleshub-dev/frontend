@@ -27,6 +27,8 @@ import PrivacyPolicy from './pages/PrivacyPolicy';
 import DataDeletion from './pages/DataDeletion';
 import TermsOfService from './pages/TermsOfService';
 import pushNotificationService from './services/pushNotificationService';
+import callTrackingService from './services/callTrackingService';
+import PostCallOutcomeModal from './components/calls/PostCallOutcomeModal';
 import { useAuth } from './context/AuthContext';
 import { isAdmin as checkIsAdmin } from './utils/rbac';
 
@@ -41,8 +43,9 @@ function PushNotificationListener() {
   const navigate = useNavigate();
 
   React.useEffect(() => {
-    // Initialize Capacitor Push Notifications on mobile devices
+    // Initialize Capacitor Push Notifications & Call Tracking on mobile devices
     pushNotificationService.initialize();
+    callTrackingService.initialize();
 
     const handleNavigate = (event: any) => {
       const path = event.detail?.path;
@@ -163,6 +166,7 @@ export default function App() {
         <BrowserRouter>
           <PushNotificationListener />
           <MobileKeyboardManager />
+          <PostCallOutcomeModal />
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route path="/privacy" element={<PrivacyPolicy />} />

@@ -60,6 +60,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- SIM Call Tracking Permission (No restricted Call Log permission) -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+
     <!-- Explicitly remove exact alarm permissions injected by older Play Services libraries -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" tools:node="remove" />

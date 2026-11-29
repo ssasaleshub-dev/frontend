@@ -18,6 +18,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(BiometricPlugin.class);
+        registerPlugin(CallTrackingPlugin.class);
         super.onCreate(savedInstanceState);
 
         Window window = getWindow();

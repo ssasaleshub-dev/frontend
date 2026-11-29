@@ -1,0 +1,621 @@
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
+import callLogsService, {
+  type CallDirection,
+  type CallLogDTO,
+  type CallStatus,
+  type SyncCallLogPayload,
+} from './api/callLogsService';
+
+export interface CallTrackingSettings {
+  folderUri: string | null;
+  folderName: string | null;
+  hasPhonePermission: boolean;
+  hasCallLogPermission: boolean;
+  listenerStarted: boolean;
+}
+
+export interface DetectedCallPayload {
+  deviceCallId: string;
+  leadId?: string;
+  leadName?: string;
+  phoneNumber: string;
+  direction: CallDirection;
+  durationSeconds: number;
+  startedAtMs: number;
+  endedAtMs: number;
+  startedAt: string;
+  endedAt: string;
+}
+
+export interface RecordingMatchResult {
+  found: boolean;
+  reason?: string;
+  fileName?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  lastModified?: number;
+  base64Data?: string;
+}
+
+export interface PostCallModalEventDetail {
+  callLog?: CallLogDTO | null;
+  detected: DetectedCallPayload;
+  recordingState: 'CHECKING' | 'UPLOADED' | 'NOT_FOUND' | 'NO_FOLDER' | 'QUEUED_OFFLINE' | 'FAILED';
+  recordingFileName?: string;
+  queuedOffline?: boolean;
+}
+
+interface CallTrackingNativePlugin {
+  getSettings(): Promise<CallTrackingSettings>;
+  requestCallPermissions(): Promise<{ hasPhonePermission: boolean; hasCallLogPermission: boolean }>;
+  pickRecordingFolder(): Promise<{ cancelled?: boolean; folderUri?: string; folderName?: string }>;
+  clearRecordingFolder(): Promise<{ cleared: boolean }>;
+  setActiveLeadContext(opts: { leadId?: string; phoneNumber: string }): Promise<{ ok: boolean }>;
+  clearActiveLeadContext(): Promise<{ ok: boolean }>;
+  startPhoneStateListener(): Promise<{ started: boolean; reason?: string }>;
+  getPendingCallEnded(): Promise<DetectedCallPayload & { hasPending: boolean }>;
+  acknowledgeCallEnded(): Promise<{ ok: boolean }>;
+  checkRecentCallLog(): Promise<DetectedCallPayload & { found: boolean }>;
+  findMatchingRecording(opts: {
+    phoneNumber: string;
+    startedAtMs: number;
+    endedAtMs: number;
+  }): Promise<RecordingMatchResult>;
+  addListener(
+    eventName: 'callEnded',
+    listenerFunc: (data: DetectedCallPayload) => void
+  ): Promise<PluginListenerHandle>;
+}
+
+const CallTrackingPlugin = registerPlugin<CallTrackingNativePlugin>('CallTrackingPlugin');
+
+const OFFLINE_CALL_SYNC_KEY = 'ssa_offline_call_sync_queue_v1';
+const OFFLINE_RECORDING_QUEUE_KEY = 'ssa_offline_recording_queue_v1';
+const PROCESSED_DEVICE_CALLS_KEY = 'ssa_processed_device_calls_v1';
+const ACTIVE_WEB_CALL_CTX_KEY = 'ssa_active_call_ctx_v1';
+
+interface QueuedCallSyncItem {
+  payload: SyncCallLogPayload;
+  startedAtMs: number;
+  endedAtMs: number;
+  queuedAt: number;
+}
+
+interface QueuedRecordingItem {
+  callLogId: string | number;
+  deviceCallId: string;
+  phoneNumber: string;
+  startedAtMs: number;
+  endedAtMs: number;
+  queuedAt: number;
+}
+
+function base64ToBlob(base64: string, mimeType: string): Blob {
+  const byteCharacters = atob(base64);
+  const sliceSize = 8192;
+  const byteArrays: BlobPart[] = [];
+  for (let offset = 0; offset < byteCharacters.length; offset += sliceSize) {
+    const slice = byteCharacters.slice(offset, offset + sliceSize);
+    const byteNumbers = new Array(slice.length);
+    for (let i = 0; i < slice.length; i++) {
+      byteNumbers[i] = slice.charCodeAt(i);
+    }
+    byteArrays.push(new Uint8Array(byteNumbers));
+  }
+  return new Blob(byteArrays, { type: mimeType || 'audio/mp4' });
+}
+
+class CallTrackingService {
+  private initialized = false;
+  private processingQueue = false;
+  private activeSessionLeadName: Map<string, string> = new Map();
+  private inFlightDeviceCalls: Set<string> = new Set();
+
+  public isAndroidNative(): boolean {
+    return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  }
+
+  public async getSettings(): Promise<CallTrackingSettings> {
+    if (!this.isAndroidNative()) {
+      return {
+        folderUri: null,
+        folderName: null,
+        hasPhonePermission: false,
+        hasCallLogPermission: false,
+        listenerStarted: false,
+      };
+    }
+    try {
+      return await CallTrackingPlugin.getSettings();
+    } catch {
+      return {
+        folderUri: null,
+        folderName: null,
+        hasPhonePermission: false,
+        hasCallLogPermission: false,
+        listenerStarted: false,
+      };
+    }
+  }
+
+  public async requestPermissions(): Promise<{ hasPhonePermission: boolean; hasCallLogPermission: boolean }> {
+    if (!this.isAndroidNative()) {
+      return { hasPhonePermission: false, hasCallLogPermission: false };
+    }
+    return CallTrackingPlugin.requestCallPermissions();
+  }
+
+  public async pickRecordingFolder(): Promise<{ cancelled?: boolean; folderUri?: string; folderName?: string }> {
+    if (!this.isAndroidNative()) {
+      return { cancelled: true };
+    }
+    return CallTrackingPlugin.pickRecordingFolder();
+  }
+
+  public async clearRecordingFolder(): Promise<void> {
+    if (!this.isAndroidNative()) return;
+    await CallTrackingPlugin.clearRecordingFolder();
+  }
+
+  public async initialize(): Promise<void> {
+    if (this.initialized) return;
+    this.initialized = true;
+
+    window.addEventListener('online', () => {
+      this.processOfflineQueues().catch(() => {});
+    });
+
+    if (!this.isAndroidNative()) {
+      return;
+    }
+
+    document.addEventListener(
+      'click',
+      (e) => {
+        const anchor = (e.target as HTMLElement | null)?.closest?.('a[href^="tel:"]') as HTMLAnchorElement | null;
+        if (!anchor) return;
+        const href = anchor.getAttribute('href') || '';
+        const phone = href.replace(/^tel:/i, '').trim();
+        if (phone) {
+          CallTrackingPlugin.setActiveLeadContext({ phoneNumber: phone }).catch(() => {});
+        }
+      },
+      true
+    );
+
+    try {
+      await CallTrackingPlugin.startPhoneStateListener();
+
+      await CallTrackingPlugin.addListener('callEnded', (data) => {
+        this.handleNativeCallEnded(data).catch(() => {});
+      });
+
+      await CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) {
+          this.checkPendingOrRecentCall().catch(() => {});
+          this.processOfflineQueues().catch(() => {});
+        }
+      });
+
+      // Check on initial launch if a call completed while the app was closed
+      setTimeout(() => {
+        this.checkPendingOrRecentCall().catch(() => {});
+        this.processOfflineQueues().catch(() => {});
+      }, 1500);
+    } catch (err) {
+      console.warn('[CallTracking] Init warning:', err);
+    }
+  }
+
+  /**
+   * Call this whenever the staff taps a Call / tel: button on a Lead.
+   */
+  public async startTrackedCall(
+    phoneNumber: string,
+    leadId?: string | number | null,
+    leadName?: string | null
+  ): Promise<void> {
+    const cleanPhone = (phoneNumber || '').trim();
+    if (!cleanPhone) return;
+
+    const strLeadId = leadId != null ? String(leadId) : undefined;
+    if (strLeadId && leadName) {
+      this.activeSessionLeadName.set(strLeadId, leadName);
+    }
+
+    try {
+      localStorage.setItem(
+        ACTIVE_WEB_CALL_CTX_KEY,
+        JSON.stringify({
+          leadId: strLeadId,
+          leadName: leadName || undefined,
+          phoneNumber: cleanPhone,
+          startedAtMs: Date.now(),
+        })
+      );
+    } catch {}
+
+    if (this.isAndroidNative()) {
+      try {
+        await CallTrackingPlugin.setActiveLeadContext({
+          leadId: strLeadId,
+          phoneNumber: cleanPhone,
+        });
+        const settings = await CallTrackingPlugin.getSettings();
+        if (settings.hasPhonePermission && !settings.listenerStarted) {
+          await CallTrackingPlugin.startPhoneStateListener();
+        }
+      } catch {}
+    }
+
+    window.location.href = `tel:${cleanPhone}`;
+  }
+
+  private async checkPendingOrRecentCall(): Promise<void> {
+    if (!this.isAndroidNative()) return;
+    try {
+      const pending = await CallTrackingPlugin.getPendingCallEnded();
+      if (pending && pending.hasPending && pending.deviceCallId) {
+        await CallTrackingPlugin.acknowledgeCallEnded().catch(() => {});
+        await this.handleNativeCallEnded(pending);
+        return;
+      }
+
+      const recent = await CallTrackingPlugin.checkRecentCallLog();
+      if (recent && recent.found && recent.deviceCallId) {
+        await this.handleNativeCallEnded(recent);
+      }
+    } catch {}
+  }
+
+  private getProcessedCallIds(): string[] {
+    try {
+      const raw = localStorage.getItem(PROCESSED_DEVICE_CALLS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private markCallProcessed(deviceCallId: string): void {
+    try {
+      const list = this.getProcessedCallIds().filter((id) => id !== deviceCallId);
+      list.unshift(deviceCallId);
+      localStorage.setItem(PROCESSED_DEVICE_CALLS_KEY, JSON.stringify(list.slice(0, 120)));
+    } catch {}
+  }
+
+  private isCallProcessed(deviceCallId: string): boolean {
+    return this.getProcessedCallIds().includes(deviceCallId);
+  }
+
+  private deriveDefaultStatus(direction: CallDirection, durationSeconds: number): CallStatus {
+    if (durationSeconds > 0) return 'CONNECTED';
+    if (direction === 'MISSED') return 'MISSED';
+    return 'NOT_ANSWERED';
+  }
+
+  private getStoredLeadName(leadId?: string): string | undefined {
+    if (leadId && this.activeSessionLeadName.has(leadId)) {
+      return this.activeSessionLeadName.get(leadId);
+    }
+    try {
+      const raw = localStorage.getItem(ACTIVE_WEB_CALL_CTX_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (!leadId || String(parsed.leadId) === String(leadId)) {
+          return parsed.leadName;
+        }
+      }
+    } catch {}
+    return undefined;
+  }
+
+  public async handleNativeCallEnded(raw: DetectedCallPayload): Promise<void> {
+    if (!raw || !raw.deviceCallId) return;
+    if (this.inFlightDeviceCalls.has(raw.deviceCallId) || this.isCallProcessed(raw.deviceCallId)) {
+      return;
+    }
+
+    const cleanPhone = (raw.phoneNumber || '').trim();
+    if (!cleanPhone) {
+      // Cannot sync a call log without a valid phone number
+      this.markCallProcessed(raw.deviceCallId);
+      return;
+    }
+
+    // Ensure user is authenticated before syncing
+    const hasToken =
+      localStorage.getItem('ssa_token') ||
+      localStorage.getItem('id_token') ||
+      localStorage.getItem('token');
+    if (!hasToken) return;
+
+    this.inFlightDeviceCalls.add(raw.deviceCallId);
+    try {
+      const detected: DetectedCallPayload = {
+        ...raw,
+        phoneNumber: cleanPhone,
+        leadName: raw.leadName || this.getStoredLeadName(raw.leadId),
+      };
+
+      const defaultStatus = this.deriveDefaultStatus(detected.direction, detected.durationSeconds);
+      const syncPayload: SyncCallLogPayload = {
+        leadId: detected.leadId,
+        phoneNumber: detected.phoneNumber,
+        direction: detected.direction,
+        status: defaultStatus,
+        durationSeconds: Math.max(0, Math.round(detected.durationSeconds || 0)),
+        startedAt: detected.startedAt,
+        endedAt: detected.endedAt,
+        deviceCallId: detected.deviceCallId,
+      };
+
+      let syncedCallLog: CallLogDTO | null = null;
+      let queuedOffline = false;
+
+      try {
+        syncedCallLog = await callLogsService.syncCallLog(syncPayload);
+        this.markCallProcessed(detected.deviceCallId);
+      } catch (err: any) {
+        if (!navigator.onLine || err?.isServerDown || !err?.response) {
+          this.enqueueOfflineCallSync({
+            payload: syncPayload,
+            startedAtMs: detected.startedAtMs,
+            endedAtMs: detected.endedAtMs,
+            queuedAt: Date.now(),
+          });
+          this.markCallProcessed(detected.deviceCallId);
+          queuedOffline = true;
+        } else {
+          // Non-network validation error; still avoid infinite retry spam
+          this.markCallProcessed(detected.deviceCallId);
+        }
+      }
+
+      if (syncedCallLog && !detected.leadId && syncedCallLog.leadId != null) {
+        detected.leadId = String(syncedCallLog.leadId);
+      }
+      if (syncedCallLog?.leadName) {
+        detected.leadName = syncedCallLog.leadName;
+      }
+
+      // Open the Post-Call Outcome Modal immediately with CHECKING / QUEUED status
+      const settings = await this.getSettings();
+      const initialRecordingState: PostCallModalEventDetail['recordingState'] = !settings.folderUri
+        ? 'NO_FOLDER'
+        : queuedOffline
+        ? 'QUEUED_OFFLINE'
+        : 'CHECKING';
+
+      this.dispatchPostCallModal({
+        callLog: syncedCallLog,
+        detected,
+        recordingState: initialRecordingState,
+        queuedOffline,
+      });
+
+      window.dispatchEvent(new CustomEvent('ssa-call-logs-updated', { detail: { leadId: detected.leadId } }));
+
+      // Scan & upload recording if folder configured and call was synced online
+      if (settings.folderUri && syncedCallLog?.id && !queuedOffline) {
+        this.scanAndUploadRecording(syncedCallLog.id, detected).catch(() => {});
+      }
+    } finally {
+      this.inFlightDeviceCalls.delete(raw.deviceCallId);
+      await CallTrackingPlugin.acknowledgeCallEnded().catch(() => {});
+    }
+  }
+
+  private async scanAndUploadRecording(
+    callLogId: string | number,
+    detected: DetectedCallPayload
+  ): Promise<void> {
+    if (!this.isAndroidNative()) return;
+
+    try {
+      // Give the system recorder a moment to finalize file flush if call just ended
+      if (Date.now() - detected.endedAtMs < 2500) {
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+
+      const match = await CallTrackingPlugin.findMatchingRecording({
+        phoneNumber: detected.phoneNumber,
+        startedAtMs: detected.startedAtMs,
+        endedAtMs: detected.endedAtMs,
+      });
+
+      if (!match.found || !match.base64Data) {
+        this.dispatchRecordingStatus(detected.deviceCallId, 'NOT_FOUND');
+        return;
+      }
+
+      const fileName = match.fileName || `recording_${detected.endedAtMs}.m4a`;
+      const blob = base64ToBlob(match.base64Data, match.mimeType || 'audio/mp4');
+
+      try {
+        const updated = await callLogsService.uploadRecording(callLogId, blob, fileName);
+        this.dispatchRecordingStatus(detected.deviceCallId, 'UPLOADED', fileName, updated);
+        window.dispatchEvent(new CustomEvent('ssa-call-logs-updated', { detail: { leadId: updated.leadId || detected.leadId } }));
+      } catch (uploadErr: any) {
+        if (!navigator.onLine || uploadErr?.isServerDown || !uploadErr?.response) {
+          this.enqueueOfflineRecording({
+            callLogId,
+            deviceCallId: detected.deviceCallId,
+            phoneNumber: detected.phoneNumber,
+            startedAtMs: detected.startedAtMs,
+            endedAtMs: detected.endedAtMs,
+            queuedAt: Date.now(),
+          });
+          this.dispatchRecordingStatus(detected.deviceCallId, 'QUEUED_OFFLINE', fileName);
+        } else {
+          this.dispatchRecordingStatus(detected.deviceCallId, 'FAILED', fileName);
+        }
+      }
+    } catch {
+      this.dispatchRecordingStatus(detected.deviceCallId, 'FAILED');
+    }
+  }
+
+  private dispatchPostCallModal(detail: PostCallModalEventDetail): void {
+    window.dispatchEvent(new CustomEvent('ssa_post_call_modal', { detail }));
+  }
+
+  private dispatchRecordingStatus(
+    deviceCallId: string,
+    recordingState: PostCallModalEventDetail['recordingState'],
+    recordingFileName?: string,
+    callLog?: CallLogDTO
+  ): void {
+    window.dispatchEvent(
+      new CustomEvent('ssa_call_recording_status', {
+        detail: { deviceCallId, recordingState, recordingFileName, callLog },
+      })
+    );
+  }
+
+  public getOfflineQueueCounts(): { pendingCalls: number; pendingRecordings: number } {
+    return {
+      pendingCalls: this.getOfflineCallQueue().length,
+      pendingRecordings: this.getOfflineRecordingQueue().length,
+    };
+  }
+
+  private getOfflineCallQueue(): QueuedCallSyncItem[] {
+    try {
+      const raw = localStorage.getItem(OFFLINE_CALL_SYNC_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private saveOfflineCallQueue(items: QueuedCallSyncItem[]): void {
+    try {
+      localStorage.setItem(OFFLINE_CALL_SYNC_KEY, JSON.stringify(items.slice(-50)));
+    } catch {}
+  }
+
+  private enqueueOfflineCallSync(item: QueuedCallSyncItem): void {
+    const queue = this.getOfflineCallQueue();
+    if (!queue.some((q) => q.payload.deviceCallId && q.payload.deviceCallId === item.payload.deviceCallId)) {
+      queue.push(item);
+      this.saveOfflineCallQueue(queue);
+    }
+  }
+
+  public updateQueuedOfflineCall(deviceCallId: string, patch: { status?: CallStatus; notes?: string }): void {
+    const queue = this.getOfflineCallQueue();
+    let changed = false;
+    for (const item of queue) {
+      if (item.payload.deviceCallId === deviceCallId) {
+        if (patch.status !== undefined) item.payload.status = patch.status;
+        if (patch.notes !== undefined) item.payload.notes = patch.notes;
+        changed = true;
+      }
+    }
+    if (changed) this.saveOfflineCallQueue(queue);
+  }
+
+  private getOfflineRecordingQueue(): QueuedRecordingItem[] {
+    try {
+      const raw = localStorage.getItem(OFFLINE_RECORDING_QUEUE_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private saveOfflineRecordingQueue(items: QueuedRecordingItem[]): void {
+    try {
+      localStorage.setItem(OFFLINE_RECORDING_QUEUE_KEY, JSON.stringify(items.slice(-30)));
+    } catch {}
+  }
+
+  private enqueueOfflineRecording(item: QueuedRecordingItem): void {
+    const queue = this.getOfflineRecordingQueue();
+    if (!queue.some((q) => String(q.callLogId) === String(item.callLogId))) {
+      queue.push(item);
+      this.saveOfflineRecordingQueue(queue);
+    }
+  }
+
+  public async processOfflineQueues(): Promise<void> {
+    if (this.processingQueue || !navigator.onLine) return;
+    const hasToken =
+      localStorage.getItem('ssa_token') ||
+      localStorage.getItem('id_token') ||
+      localStorage.getItem('token');
+    if (!hasToken) return;
+
+    this.processingQueue = true;
+    try {
+      // 1. Retry queued call log syncs
+      const callQueue = this.getOfflineCallQueue();
+      if (callQueue.length > 0) {
+        const remainingCalls: QueuedCallSyncItem[] = [];
+        const settings = await this.getSettings();
+
+        for (const item of callQueue) {
+          try {
+            const synced = await callLogsService.syncCallLog(item.payload);
+            if (settings.folderUri && synced?.id) {
+              this.enqueueOfflineRecording({
+                callLogId: synced.id,
+                deviceCallId: item.payload.deviceCallId || `queued-${item.queuedAt}`,
+                phoneNumber: item.payload.phoneNumber,
+                startedAtMs: item.startedAtMs,
+                endedAtMs: item.endedAtMs,
+                queuedAt: Date.now(),
+              });
+            }
+          } catch (err: any) {
+            if (!navigator.onLine || err?.isServerDown || !err?.response) {
+              remainingCalls.push(item);
+            }
+          }
+        }
+        this.saveOfflineCallQueue(remainingCalls);
+      }
+
+      // 2. Retry queued recording uploads
+      const recQueue = this.getOfflineRecordingQueue();
+      if (recQueue.length > 0 && this.isAndroidNative()) {
+        const settings = await this.getSettings();
+        if (settings.folderUri) {
+          const remainingRecs: QueuedRecordingItem[] = [];
+          for (const rec of recQueue) {
+            try {
+              const match = await CallTrackingPlugin.findMatchingRecording({
+                phoneNumber: rec.phoneNumber,
+                startedAtMs: rec.startedAtMs,
+                endedAtMs: rec.endedAtMs,
+              });
+              if (match.found && match.base64Data) {
+                const fileName = match.fileName || `recording_${rec.endedAtMs}.m4a`;
+                const blob = base64ToBlob(match.base64Data, match.mimeType || 'audio/mp4');
+                await callLogsService.uploadRecording(rec.callLogId, blob, fileName);
+              }
+            } catch (err: any) {
+              if (!navigator.onLine || err?.isServerDown || !err?.response) {
+                remainingRecs.push(rec);
+              }
+            }
+          }
+          this.saveOfflineRecordingQueue(remainingRecs);
+        }
+      }
+
+      window.dispatchEvent(new CustomEvent('ssa-call-logs-updated'));
+    } finally {
+      this.processingQueue = false;
+    }
+  }
+}
+
+export const callTrackingService = new CallTrackingService();
+export default callTrackingService;
