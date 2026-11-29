@@ -143,9 +143,6 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
       ) : logs.length === 0 ? (
         <div className="py-10 px-4 text-center space-y-1">
           <p className="text-xs font-semibold text-slate-800">No Call Logs Recorded</p>
-          <p className="text-[11px] text-slate-500 max-w-sm mx-auto">
-            Calls made or received on the Android app for this candidate will automatically appear here along with any synced call recordings.
-          </p>
         </div>
       ) : (
         <div className="divide-y divide-slate-100">
@@ -155,8 +152,8 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
               log.direction === 'INCOMING'
                 ? PhoneIncoming
                 : log.direction === 'MISSED'
-                ? PhoneMissed
-                : PhoneOutgoing;
+                  ? PhoneMissed
+                  : PhoneOutgoing;
             const timestamp = log.endedAt || log.startedAt || log.createdAt;
             const isEditing = String(editingId) === String(log.id);
 

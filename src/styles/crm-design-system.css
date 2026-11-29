@@ -1225,7 +1225,7 @@ aside nav {
 
 @media (max-width: 760px) {
   .crm-t { padding: 0; height: 100%; }
-  .crm-t .app { grid-template-columns: 1fr; height: calc(100vh - 64px); height: calc(100dvh - 64px); border-radius: 0; border-left: 0; border-right: 0; }
+  .crm-t .app { grid-template-columns: 1fr; height: calc(100vh - 120px); height: calc(100dvh - 120px); border-radius: 0; border-left: 0; border-right: 0; }
   .crm-t .main { display: none; }
   .crm-t .app.open {
     position: fixed;

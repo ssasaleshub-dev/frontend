@@ -357,18 +357,16 @@ export default function Layout() {
       {/* Apple HIG Real-Time In-App Notification Banner Popup */}
       <AppleNotificationBanner />
 
-      {/* Mobile Top Bar - Solid Opaque White (Zero Bleed-through) */}
-      {!currentPath.startsWith('/leads') && !currentPath.startsWith('/notifications') && !currentPath.startsWith('/chat') && (
-        <div className="md:hidden bg-white text-slate-900 px-4 py-3 flex items-center justify-between sticky top-0 z-40 border-b border-black/[0.08] shadow-2xs">
-          <div className="flex items-center gap-2.5">
-            <img src={brandLogo} alt="SSA Logo" className="w-8 h-8 rounded-xl object-cover shadow-xs border border-black/[0.06]" />
-            <h1 className="font-bold text-sm tracking-tight text-slate-900 leading-tight">SSA SalesHub CRM</h1>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <NotificationBell />
-          </div>
+      {/* Mobile Top Bar - Solid Opaque White (Zero Bleed-through) - Kept on all pages */}
+      <div className="md:hidden bg-white text-slate-900 px-4 py-3 flex items-center justify-between sticky top-0 z-40 border-b border-black/[0.08] shadow-2xs">
+        <div className="flex items-center gap-2.5">
+          <img src={brandLogo} alt="SSA Logo" className="w-8 h-8 rounded-xl object-cover shadow-xs border border-black/[0.06]" />
+          <h1 className="font-bold text-sm tracking-tight text-slate-900 leading-tight">SSA SalesHub CRM</h1>
         </div>
-      )}
+        <div className="flex items-center gap-1.5">
+          <NotificationBell />
+        </div>
+      </div>
 
       {/* Apple macOS Frosted Sidebar */}
       <aside
