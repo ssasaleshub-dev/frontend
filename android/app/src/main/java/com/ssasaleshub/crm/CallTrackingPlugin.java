@@ -3,6 +3,7 @@ package com.ssasaleshub.crm;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ContentResolver;
+import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -13,6 +14,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.CallLog;
+import android.provider.MediaStore;
 import android.telephony.PhoneStateListener;
 import android.telephony.TelephonyCallback;
 import android.telephony.TelephonyManager;
@@ -44,7 +46,9 @@ import java.util.concurrent.Executors;
 @CapacitorPlugin(
     name = "CallTrackingPlugin",
     permissions = {
-        @Permission(strings = { Manifest.permission.READ_PHONE_STATE }, alias = "phoneState")
+        @Permission(strings = { Manifest.permission.READ_PHONE_STATE }, alias = "phoneState"),
+        @Permission(strings = { Manifest.permission.READ_MEDIA_AUDIO }, alias = "audioMedia"),
+        @Permission(strings = { Manifest.permission.READ_EXTERNAL_STORAGE }, alias = "legacyStorage")
     }
 )
 public class CallTrackingPlugin extends Plugin {
@@ -80,6 +84,15 @@ public class CallTrackingPlugin extends Plugin {
             == PackageManager.PERMISSION_GRANTED;
     }
 
+    private boolean hasAudioPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return ContextCompat.checkSelfPermission(getContext(), Manifest.permission.READ_MEDIA_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+        }
+        return ContextCompat.checkSelfPermission(getContext(), Manifest.permission.READ_EXTERNAL_STORAGE)
+            == PackageManager.PERMISSION_GRANTED;
+    }
+
     private boolean hasCallLogPermission() {
         return false;
     }
@@ -106,6 +119,7 @@ public class CallTrackingPlugin extends Plugin {
         ret.put("folderUri", uriStr);
         ret.put("folderName", folderName);
         ret.put("hasPhonePermission", hasPhonePermission());
+        ret.put("hasAudioPermission", hasAudioPermission());
         ret.put("hasCallLogPermission", false);
         ret.put("listenerStarted", listenerStarted);
         call.resolve(ret);
@@ -113,25 +127,40 @@ public class CallTrackingPlugin extends Plugin {
 
     @PluginMethod
     public void requestCallPermissions(PluginCall call) {
-        if (hasPhonePermission()) {
+        boolean phoneOk = hasPhonePermission();
+        boolean audioOk = hasAudioPermission();
+        if (phoneOk && audioOk) {
             startPhoneListenerInternal();
             JSObject ret = new JSObject();
             ret.put("hasPhonePermission", true);
+            ret.put("hasAudioPermission", true);
             ret.put("hasCallLogPermission", false);
             call.resolve(ret);
             return;
         }
-        requestPermissionForAlias("phoneState", call, "onPermissionsResult");
+        String audioAlias = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? "audioMedia" : "legacyStorage";
+        if (!phoneOk && !audioOk) {
+            requestPermissionForAliases(new String[] { "phoneState", audioAlias }, call, "onPermissionsResult");
+        } else if (!phoneOk) {
+            requestPermissionForAlias("phoneState", call, "onPermissionsResult");
+        } else {
+            requestPermissionForAlias(audioAlias, call, "onPermissionsResult");
+        }
     }
 
     @PermissionCallback
     private void onPermissionsResult(PluginCall call) {
         boolean phoneOk = hasPhonePermission() || getPermissionState("phoneState") == PermissionState.GRANTED;
+        boolean audioOk = hasAudioPermission()
+            || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                ? getPermissionState("audioMedia") == PermissionState.GRANTED
+                : getPermissionState("legacyStorage") == PermissionState.GRANTED);
         if (phoneOk) {
             startPhoneListenerInternal();
         }
         JSObject ret = new JSObject();
         ret.put("hasPhonePermission", phoneOk);
+        ret.put("hasAudioPermission", audioOk);
         ret.put("hasCallLogPermission", false);
         call.resolve(ret);
     }
@@ -293,7 +322,8 @@ public class CallTrackingPlugin extends Plugin {
     @PluginMethod
     public void findMatchingRecording(PluginCall call) {
         String folderUriStr = prefs().getString(KEY_FOLDER_URI, null);
-        if (folderUriStr == null || folderUriStr.isBlank()) {
+        boolean audioPerm = hasAudioPermission();
+        if (!audioPerm && (folderUriStr == null || folderUriStr.isBlank())) {
             call.resolve(new JSObject().put("found", false).put("reason", "NO_FOLDER"));
             return;
         }
@@ -304,94 +334,237 @@ public class CallTrackingPlugin extends Plugin {
 
         ioExecutor.execute(() -> {
             try {
-                Uri treeUri = Uri.parse(folderUriStr);
-                DocumentFile root = DocumentFile.fromTreeUri(getContext(), treeUri);
-                if (root == null || !root.exists()) {
-                    call.resolve(new JSObject().put("found", false).put("reason", "FOLDER_UNAVAILABLE"));
-                    return;
-                }
-
-                List<DocumentFile> audioFiles = new ArrayList<>();
-                collectAudioFiles(root, audioFiles, 0, 250);
-
-                String targetDigits = normalizeLastDigits(phoneNumber, 10);
-                String targetTail7 = normalizeLastDigits(phoneNumber, 7);
-
-                long windowStart = (startedAtMs > 0 ? Math.min(startedAtMs, endedAtMs) : endedAtMs) - 30_000L;
-                long windowEnd = endedAtMs + 45_000L;
-
-                DocumentFile bestFile = null;
-                long bestScore = Long.MAX_VALUE;
-
-                for (DocumentFile f : audioFiles) {
-                    long mod = f.lastModified();
-                    String name = f.getName() != null ? f.getName() : "";
-                    String nameDigits = digitsOnly(name);
-
-                    boolean phoneMatches =
-                        (!targetDigits.isEmpty() && nameDigits.contains(targetDigits)) ||
-                        (!targetTail7.isEmpty() && targetTail7.length() >= 7 && nameDigits.contains(targetTail7));
-
-                    boolean inStrictWindow = mod >= windowStart && mod <= windowEnd;
-                    boolean inWidePhoneWindow = phoneMatches && Math.abs(endedAtMs - mod) <= 15L * 60L * 1000L;
-
-                    if (!inStrictWindow && !inWidePhoneWindow) {
-                        continue;
-                    }
-
-                    long distance = Math.abs(endedAtMs - mod);
-                    // Prefer phone-matched files over timestamp-only matches
-                    long score = phoneMatches ? distance : (distance + 60_000L);
-                    if (score < bestScore) {
-                        bestScore = score;
-                        bestFile = f;
+                // 1. Try Automatic MediaStore detection first (no manual folder needed)
+                if (audioPerm) {
+                    JSObject autoMatch = findRecordingViaMediaStore(phoneNumber, startedAtMs, endedAtMs);
+                    if (autoMatch != null) {
+                        call.resolve(autoMatch);
+                        return;
                     }
                 }
 
-                if (bestFile == null) {
-                    call.resolve(new JSObject().put("found", false).put("reason", "NO_MATCH"));
+                // 2. Fallback to Manual SAF Folder if configured
+                if (folderUriStr != null && !folderUriStr.isBlank()) {
+                    JSObject safMatch = findRecordingViaSafFolder(folderUriStr, phoneNumber, startedAtMs, endedAtMs);
+                    call.resolve(safMatch);
                     return;
                 }
 
-                long length = bestFile.length();
-                if (length > MAX_RECORDING_BYTES) {
-                    call.resolve(new JSObject().put("found", false).put("reason", "FILE_TOO_LARGE"));
-                    return;
-                }
-
-                byte[] bytes = readBytes(getContext().getContentResolver(), bestFile.getUri());
-                if (bytes == null || bytes.length == 0) {
-                    call.resolve(new JSObject().put("found", false).put("reason", "EMPTY_FILE"));
-                    return;
-                }
-
-                String fileName = bestFile.getName() != null ? bestFile.getName() : ("call_" + endedAtMs + ".m4a");
-                String mime = bestFile.getType();
-                if (mime == null || mime.isBlank()) {
-                    mime = inferAudioMimeType(fileName);
-                }
-
-                String base64Data;
-                try {
-                    base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP);
-                } catch (OutOfMemoryError oom) {
-                    System.gc();
-                    call.resolve(new JSObject().put("found", false).put("reason", "OUT_OF_MEMORY"));
-                    return;
-                }
-
-                JSObject ret = new JSObject();
-                ret.put("found", true);
-                ret.put("fileName", fileName);
-                ret.put("mimeType", mime);
-                ret.put("sizeBytes", bytes.length);
-                ret.put("lastModified", bestFile.lastModified());
-                ret.put("base64Data", base64Data);
-                call.resolve(ret);
+                call.resolve(new JSObject().put("found", false).put("reason", "NO_MATCH"));
             } catch (Exception e) {
                 call.resolve(new JSObject().put("found", false).put("reason", e.getMessage()));
             }
         });
+    }
+
+    private JSObject findRecordingViaMediaStore(String phoneNumber, long startedAtMs, long endedAtMs) {
+        String targetDigits = normalizeLastDigits(phoneNumber, 10);
+        String targetTail7 = normalizeLastDigits(phoneNumber, 7);
+        long windowStart = (startedAtMs > 0 ? Math.min(startedAtMs, endedAtMs) : endedAtMs) - 30_000L;
+        long windowEnd = endedAtMs + 45_000L;
+
+        String pathCol = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            ? MediaStore.Audio.Media.RELATIVE_PATH
+            : MediaStore.Audio.Media.DATA;
+
+        String[] projection = new String[] {
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.MIME_TYPE,
+            MediaStore.Audio.Media.SIZE,
+            MediaStore.Audio.Media.DATE_MODIFIED,
+            MediaStore.Audio.Media.DATE_ADDED,
+            pathCol
+        };
+
+        long bestId = -1L;
+        String bestName = null;
+        String bestMime = null;
+        long bestModMs = 0L;
+        long bestSize = 0L;
+        long bestScore = Long.MAX_VALUE;
+
+        try (Cursor cursor = getContext().getContentResolver().query(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            null,
+            null,
+            MediaStore.Audio.Media.DATE_MODIFIED + " DESC"
+        )) {
+            if (cursor == null || !cursor.moveToFirst()) return null;
+
+            int checked = 0;
+            do {
+                long id = cursor.getLong(0);
+                String name = cursor.getString(1);
+                String mime = cursor.getString(2);
+                long size = cursor.getLong(3);
+                long modSec = cursor.getLong(4);
+                long addSec = cursor.getLong(5);
+                String relPath = cursor.getString(6);
+
+                long modMs = modSec > 0 ? modSec * 1000L : addSec * 1000L;
+                if (modMs <= 0 || size <= 0) {
+                    checked++;
+                    continue;
+                }
+
+                // Since results are sorted descending, stop once older than 20 minutes before call end
+                if (modMs < endedAtMs - 20L * 60L * 1000L) {
+                    break;
+                }
+
+                String safeName = name != null ? name : "";
+                String nameDigits = digitsOnly(safeName);
+                boolean phoneMatches =
+                    (!targetDigits.isEmpty() && nameDigits.contains(targetDigits)) ||
+                    (!targetTail7.isEmpty() && targetTail7.length() >= 7 && nameDigits.contains(targetTail7));
+
+                String lowerPath = (relPath != null ? relPath : "").toLowerCase(Locale.US);
+                boolean isCallRecPath =
+                    lowerPath.contains("call")
+                        || lowerPath.contains("rec")
+                        || lowerPath.contains("sound_recorder")
+                        || lowerPath.contains("voice");
+
+                boolean inStrictWindow = modMs >= windowStart && modMs <= windowEnd;
+                boolean inWidePhoneWindow = phoneMatches && Math.abs(endedAtMs - modMs) <= 15L * 60L * 1000L;
+
+                if (inWidePhoneWindow || (inStrictWindow && (isCallRecPath || lowerPath.isEmpty()))) {
+                    long distance = Math.abs(endedAtMs - modMs);
+                    long score = phoneMatches ? distance : (isCallRecPath ? distance + 30_000L : distance + 120_000L);
+                    if (score < bestScore) {
+                        bestScore = score;
+                        bestId = id;
+                        bestName = safeName;
+                        bestMime = mime;
+                        bestModMs = modMs;
+                        bestSize = size;
+                    }
+                }
+
+                checked++;
+            } while (cursor.moveToNext() && checked < 100);
+        } catch (Exception ignored) {
+            return null;
+        }
+
+        if (bestId == -1L || bestSize > MAX_RECORDING_BYTES) {
+            return null;
+        }
+
+        try {
+            Uri uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, bestId);
+            byte[] bytes = readBytes(getContext().getContentResolver(), uri);
+            if (bytes == null || bytes.length == 0) return null;
+
+            String fileName = (bestName != null && !bestName.isBlank()) ? bestName : ("call_" + endedAtMs + ".m4a");
+            String mime = (bestMime != null && !bestMime.isBlank()) ? bestMime : inferAudioMimeType(fileName);
+            String base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP);
+
+            JSObject ret = new JSObject();
+            ret.put("found", true);
+            ret.put("source", "AUTO_MEDIASTORE");
+            ret.put("fileName", fileName);
+            ret.put("mimeType", mime);
+            ret.put("sizeBytes", bytes.length);
+            ret.put("lastModified", bestModMs);
+            ret.put("base64Data", base64Data);
+            return ret;
+        } catch (OutOfMemoryError oom) {
+            System.gc();
+            return null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private JSObject findRecordingViaSafFolder(
+        String folderUriStr,
+        String phoneNumber,
+        long startedAtMs,
+        long endedAtMs
+    ) throws Exception {
+        Uri treeUri = Uri.parse(folderUriStr);
+        DocumentFile root = DocumentFile.fromTreeUri(getContext(), treeUri);
+        if (root == null || !root.exists()) {
+            return new JSObject().put("found", false).put("reason", "FOLDER_UNAVAILABLE");
+        }
+
+        List<DocumentFile> audioFiles = new ArrayList<>();
+        collectAudioFiles(root, audioFiles, 0, 250);
+
+        String targetDigits = normalizeLastDigits(phoneNumber, 10);
+        String targetTail7 = normalizeLastDigits(phoneNumber, 7);
+
+        long windowStart = (startedAtMs > 0 ? Math.min(startedAtMs, endedAtMs) : endedAtMs) - 30_000L;
+        long windowEnd = endedAtMs + 45_000L;
+
+        DocumentFile bestFile = null;
+        long bestScore = Long.MAX_VALUE;
+
+        for (DocumentFile f : audioFiles) {
+            long mod = f.lastModified();
+            String name = f.getName() != null ? f.getName() : "";
+            String nameDigits = digitsOnly(name);
+
+            boolean phoneMatches =
+                (!targetDigits.isEmpty() && nameDigits.contains(targetDigits)) ||
+                (!targetTail7.isEmpty() && targetTail7.length() >= 7 && nameDigits.contains(targetTail7));
+
+            boolean inStrictWindow = mod >= windowStart && mod <= windowEnd;
+            boolean inWidePhoneWindow = phoneMatches && Math.abs(endedAtMs - mod) <= 15L * 60L * 1000L;
+
+            if (!inStrictWindow && !inWidePhoneWindow) {
+                continue;
+            }
+
+            long distance = Math.abs(endedAtMs - mod);
+            // Prefer phone-matched files over timestamp-only matches
+            long score = phoneMatches ? distance : (distance + 60_000L);
+            if (score < bestScore) {
+                bestScore = score;
+                bestFile = f;
+            }
+        }
+
+        if (bestFile == null) {
+            return new JSObject().put("found", false).put("reason", "NO_MATCH");
+        }
+
+        long length = bestFile.length();
+        if (length > MAX_RECORDING_BYTES) {
+            return new JSObject().put("found", false).put("reason", "FILE_TOO_LARGE");
+        }
+
+        byte[] bytes = readBytes(getContext().getContentResolver(), bestFile.getUri());
+        if (bytes == null || bytes.length == 0) {
+            return new JSObject().put("found", false).put("reason", "EMPTY_FILE");
+        }
+
+        String fileName = bestFile.getName() != null ? bestFile.getName() : ("call_" + endedAtMs + ".m4a");
+        String mime = bestFile.getType();
+        if (mime == null || mime.isBlank()) {
+            mime = inferAudioMimeType(fileName);
+        }
+
+        String base64Data;
+        try {
+            base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP);
+        } catch (OutOfMemoryError oom) {
+            System.gc();
+            return new JSObject().put("found", false).put("reason", "OUT_OF_MEMORY");
+        }
+
+        JSObject ret = new JSObject();
+        ret.put("found", true);
+        ret.put("source", "MANUAL_FOLDER");
+        ret.put("fileName", fileName);
+        ret.put("mimeType", mime);
+        ret.put("sizeBytes", bytes.length);
+        ret.put("lastModified", bestFile.lastModified());
+        ret.put("base64Data", base64Data);
+        return ret;
     }
 
     private void startPhoneListenerInternal() {

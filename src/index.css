@@ -51,6 +51,9 @@
     line-height: 1.45;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    touch-action: manipulation;
     letter-spacing: normal;
   }
 
@@ -733,5 +736,69 @@ select:focus,
   .ios-success-check {
     animation: none;
     stroke-dashoffset: 0;
+  }
+}
+
+/* Prevent background page scroll bleed-through whenever any modal or sheet is open */
+html.modal-open,
+body.modal-open {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+.ios-modal-backdrop,
+.zoho-modal-backdrop {
+  z-index: 60 !important;
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+.ios-modal-card,
+.zoho-modal-card {
+  max-height: calc(100dvh - 40px);
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.crm-p .ov .md,
+.crm-l .sh,
+[role="dialog"],
+[aria-modal="true"] {
+  overscroll-behavior: contain;
+}
+
+/* ==========================================================================
+   Universal iOS / Mobile Browser Anti-Zoom Safeguards
+   - Prevents iOS Safari / WebKit auto-zoom on focus (< 16px inputs)
+   - Prevents double-tap zoom on interactive elements across mobile browsers
+   ========================================================================== */
+a,
+button,
+input,
+select,
+textarea,
+[role="button"] {
+  touch-action: manipulation;
+}
+
+@media screen and (max-width: 1024px), (hover: none) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  textarea,
+  select,
+  .crm-m input,
+  .crm-t input,
+  .crm-t textarea,
+  .crm-p input,
+  .crm-p select,
+  .crm-l input,
+  .crm-l textarea,
+  .crm-l select,
+  .crm-page input,
+  .crm-page textarea,
+  .crm-page select,
+  .crm-k input,
+  .crm-k textarea,
+  .crm-k select {
+    font-size: 16px !important;
   }
 }

@@ -3856,18 +3856,32 @@ export default function Leads() {
 
       {/* Create New Candidate Modal (Zoho CRM Enterprise Intake & Meta Import) */}
       {showAddModal && (
-        <div className="ios-modal-backdrop">
+        <div
+          className="ios-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => {
+            setShowAddModal(false);
+            setPreviewRows([]);
+            setImportFile(null);
+            setImportError(null);
+            if (searchParams.get('action') === 'create' || searchParams.get('action') === 'import') {
+              navigate('/leads', { replace: true });
+            }
+          }}
+        >
           <div
+            onClick={(e) => e.stopPropagation()}
             className={`ios-material-thick rounded-3xl border border-black/[0.08] shadow-2xl ${modalTab === 'excel' && previewRows.length > 0 ? 'max-w-5xl' : 'max-w-xl'
-              } w-full my-auto transition-all duration-150 overflow-hidden flex flex-col`}
+              } w-full max-h-[88dvh] my-auto transition-all duration-150 overflow-hidden flex flex-col`}
           >
             {/* Grabber handle */}
-            <div className="pt-3 pb-1">
+            <div className="pt-3 pb-1 shrink-0">
               <div className="ios-sheet-grabber" />
             </div>
 
             {/* Modal Header */}
-            <div className="px-6 py-4 flex items-center justify-between">
+            <div className="px-6 py-4 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-black/[0.04] text-[#1c1c1e] flex items-center justify-center shrink-0">
                   <UserPlus size={20} className="text-[#007aff]" />
@@ -3902,7 +3916,7 @@ export default function Leads() {
             </div>
 
             {/* Apple Segmented Tabs */}
-            <div className="px-6 pb-3">
+            <div className="px-6 pb-3 shrink-0">
               <div className="ios-segmented">
                 <button
                   type="button"
@@ -3929,7 +3943,7 @@ export default function Leads() {
 
             {/* TAB 1: Manual Single Candidate Intake Form (Legacy CRM / Apple HIG Design Standard) */}
             {modalTab === 'manual' && (
-              <div className="p-6 pt-2">
+              <div className="p-6 pt-2 flex-1 min-h-0 overflow-y-auto overscroll-contain">
                 <form onSubmit={handleCreateLead} className="space-y-4">
                   {/* Quick Presets matching LeadReminderModal / Apple HIG */}
                   <div className="space-y-1.5">
@@ -4099,7 +4113,7 @@ export default function Leads() {
 
             {/* TAB 2: Import from Excel Sheet with Instant Preview */}
             {modalTab === 'excel' && (
-              <div className="p-6 space-y-4 text-xs">
+              <div className="p-6 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-4 text-xs">
                 {importError && (
                   <div className="p-3 rounded bg-amber-50 border border-amber-300 text-amber-900 flex items-center gap-2">
                     <AlertCircle size={15} className="shrink-0 text-amber-700" />

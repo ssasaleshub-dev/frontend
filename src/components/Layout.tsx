@@ -57,14 +57,20 @@ export default function Layout() {
 
   // Monitor chat conversation modal state to hide bottom navigation
   useEffect(() => {
+    if (!location.pathname.startsWith('/chat')) {
+      document.body.classList.remove('chat-conversation-open');
+    }
     const checkChatOpen = () => {
-      setIsChatOpen(document.body.classList.contains('chat-conversation-open'));
+      const activeChat =
+        location.pathname.startsWith('/chat') &&
+        document.body.classList.contains('chat-conversation-open');
+      setIsChatOpen(activeChat);
     };
     const observer = new MutationObserver(checkChatOpen);
     observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
     checkChatOpen();
     return () => observer.disconnect();
-  }, []);
+  }, [location.pathname]);
 
   const handleLogout = () => {
     logout();

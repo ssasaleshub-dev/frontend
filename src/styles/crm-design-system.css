@@ -1730,16 +1730,27 @@ aside nav {
   transition: opacity 0.2s ease, transform 0.15s ease-out;
 }
 
-/* Mobile Keyboard Handling: Hide fixed bottom nav/action bars & keep active inputs visible */
+/* Mobile Bottom Navigation: Always stay firmly pinned at viewport bottom across browsers */
 @media (max-width: 767px) {
-  body.keyboard-open .mobile-bottom-nav,
+  .mobile-bottom-nav {
+    position: fixed !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    transform: translate3d(0, 0, 0);
+    -webkit-transform: translate3d(0, 0, 0);
+    will-change: transform;
+  }
+
+  /* Only hide fixed bottom nav during native Android soft keyboard (adjustResize) */
+  body.native-app.keyboard-open .mobile-bottom-nav,
   body.keyboard-open .crm-l .acts,
   body.keyboard-open .crm-k .fab,
   body.keyboard-open .mobile-hide-on-keyboard {
     display: none !important;
   }
 
-  body.keyboard-open main {
+  body.native-app.keyboard-open main {
     padding-bottom: 12px !important;
   }
 

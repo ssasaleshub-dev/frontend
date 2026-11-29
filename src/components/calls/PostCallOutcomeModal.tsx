@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, PhoneCall, PhoneIncoming, PhoneMissed, Clock, Mic, CheckCircle2, AlertCircle } from 'lucide-react';
+import { X, PhoneCall, PhoneIncoming, PhoneMissed, Clock, Mic, CheckCircle2, AlertCircle, FolderOpen } from 'lucide-react';
 import callLogsService, { formatCallDuration, type CallStatus } from '../../services/api/callLogsService';
 import callTrackingService, { type PostCallModalEventDetail } from '../../services/callTrackingService';
 
@@ -16,6 +16,7 @@ export const PostCallOutcomeModal: React.FC = () => {
   const [status, setStatus] = useState<CallStatus>('CONNECTED');
   const [notes, setNotes] = useState<string>('');
   const [saving, setSaving] = useState<boolean>(false);
+  const [pickingFolder, setPickingFolder] = useState<boolean>(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -100,6 +101,27 @@ export const PostCallOutcomeModal: React.FC = () => {
     }
   };
 
+  const handlePickFallbackFolder = async () => {
+    setPickingFolder(true);
+    try {
+      const res = await callTrackingService.pickRecordingFolder();
+      if (!res?.cancelled && res?.folderUri) {
+        if (callLog?.id) {
+          setModalData((prev) => (prev ? { ...prev, recordingState: 'CHECKING' } : prev));
+          callTrackingService.scanAndUploadRecording(callLog.id, detected).catch(() => {});
+        } else if (queuedOffline) {
+          setModalData((prev) => (prev ? { ...prev, recordingState: 'QUEUED_OFFLINE' } : prev));
+        } else {
+          setModalData((prev) => (prev ? { ...prev, recordingState: 'NOT_FOUND' } : prev));
+        }
+      }
+    } catch (err: any) {
+      setSaveError(err?.message || 'Unable to select folder.');
+    } finally {
+      setPickingFolder(false);
+    }
+  };
+
   const DirectionIcon =
     detected.direction === 'INCOMING'
       ? PhoneIncoming
@@ -150,35 +172,49 @@ export const PostCallOutcomeModal: React.FC = () => {
           </div>
 
           {/* Recording Sync Indicator */}
-          <div className="flex items-center gap-2 text-[11px] text-slate-600 px-1">
-            {recordingState === 'UPLOADED' ? (
-              <>
-                <CheckCircle2 size={13} className="text-emerald-600 shrink-0" />
-                <span className="text-emerald-700 font-medium truncate">
-                  Recording synced{recordingFileName ? `: ${recordingFileName}` : ''}
-                </span>
-              </>
-            ) : recordingState === 'CHECKING' ? (
-              <>
-                <Mic size={13} className="text-blue-600 shrink-0" />
-                <span>Checking call recording folder...</span>
-              </>
-            ) : recordingState === 'QUEUED_OFFLINE' ? (
-              <>
-                <AlertCircle size={13} className="text-amber-600 shrink-0" />
-                <span className="text-amber-700">Offline: call & recording queued to sync automatically</span>
-              </>
-            ) : recordingState === 'NO_FOLDER' ? (
-              <>
-                <Mic size={13} className="text-slate-400 shrink-0" />
-                <span>Call logged (set Call Recordings folder in Profile to auto-attach audio)</span>
-              </>
-            ) : (
-              <>
-                <Mic size={13} className="text-slate-400 shrink-0" />
-                <span>No new call recording file found for this call</span>
-              </>
-            )}
+          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 px-1">
+            <div className="flex items-center gap-2 min-w-0">
+              {recordingState === 'UPLOADED' ? (
+                <>
+                  <CheckCircle2 size={13} className="text-emerald-600 shrink-0" />
+                  <span className="text-emerald-700 font-medium truncate">
+                    Recording synced{recordingFileName ? `: ${recordingFileName}` : ''}
+                  </span>
+                </>
+              ) : recordingState === 'CHECKING' ? (
+                <>
+                  <Mic size={13} className="text-blue-600 shrink-0" />
+                  <span>Auto-scanning device for call recording...</span>
+                </>
+              ) : recordingState === 'QUEUED_OFFLINE' ? (
+                <>
+                  <AlertCircle size={13} className="text-amber-600 shrink-0" />
+                  <span className="text-amber-700">Offline: call &amp; recording queued to sync</span>
+                </>
+              ) : recordingState === 'NO_FOLDER' ? (
+                <>
+                  <Mic size={13} className="text-slate-400 shrink-0" />
+                  <span>Enable audio access or select recording folder</span>
+                </>
+              ) : (
+                <>
+                  <Mic size={13} className="text-slate-400 shrink-0" />
+                  <span>No auto-matched recording found</span>
+                </>
+              )}
+            </div>
+            {(recordingState === 'NOT_FOUND' || recordingState === 'NO_FOLDER' || recordingState === 'FAILED') &&
+              callTrackingService.isAndroidNative() && (
+                <button
+                  type="button"
+                  disabled={pickingFolder}
+                  onClick={handlePickFallbackFolder}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded shrink-0 cursor-pointer disabled:opacity-50"
+                >
+                  <FolderOpen size={11} />
+                  <span>{pickingFolder ? 'Opening...' : 'Select Folder'}</span>
+                </button>
+              )}
           </div>
 
           {/* Disposition Status Picker */}

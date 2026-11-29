@@ -65,6 +65,7 @@ export default function StaffProfile() {
     folderUri: null,
     folderName: null,
     hasPhonePermission: false,
+    hasAudioPermission: false,
     hasCallLogPermission: false,
     listenerStarted: false,
   });
@@ -118,12 +119,14 @@ export default function StaffProfile() {
     try {
       const res = await callTrackingService.requestPermissions();
       await refreshCallTrackingState();
-      if (res.hasPhonePermission && res.hasCallLogPermission) {
-        showToast('Call tracking permissions enabled');
+      if (res.hasPhonePermission && res.hasAudioPermission) {
+        showToast('Automatic call & recording detection enabled');
+      } else if (res.hasPhonePermission) {
+        showToast('Call tracking enabled (select recording folder manually if needed)');
       } else {
         showAlert({
           title: 'Permissions Needed',
-          message: 'Please allow Phone and Call Log permissions in Android Settings for automatic SIM call sync.',
+          message: 'Please allow Phone and Audio/Music permissions in Android Settings for automatic call and recording sync.',
         });
       }
     } finally {
@@ -758,16 +761,18 @@ export default function StaffProfile() {
               <>
                 <div className="row">
                   <div>
-                    <b>SIM Call Detection</b>
+                    <b>Auto Call &amp; Recording Detection</b>
                     <small>
-                      {callSettings.hasPhonePermission
-                        ? 'Phone state permission granted'
-                        : 'Allow Phone state access for automatic call tracking'}
+                      {callSettings.hasPhonePermission && callSettings.hasAudioPermission
+                        ? 'Auto-detects calls & matches recordings by phone number'
+                        : callSettings.hasPhonePermission
+                        ? 'Phone active · enable Audio access for auto-recording'
+                        : 'Allow Phone & Audio access for automatic call & recording sync'}
                     </small>
                   </div>
-                  {callSettings.hasPhonePermission ? (
+                  {callSettings.hasPhonePermission && callSettings.hasAudioPermission ? (
                     <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded">
-                      Active
+                      Auto Active
                     </span>
                   ) : (
                     <button
@@ -777,18 +782,18 @@ export default function StaffProfile() {
                       onClick={handleRequestCallPermissions}
                       style={{ whiteSpace: 'nowrap' }}
                     >
-                      {requestingCallPerms ? 'Enabling...' : 'Enable'}
+                      {requestingCallPerms ? 'Enabling...' : 'Enable Auto'}
                     </button>
                   )}
                 </div>
 
                 <div className="row">
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <b>Call Recordings Folder</b>
+                    <b>Call Recordings Folder (Manual Fallback)</b>
                     <small style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {callSettings.folderUri
                         ? `Selected: ${callSettings.folderName || 'Call Recordings'}`
-                        : 'Pick your phone Call Recordings folder (e.g. Recordings/Call)'}
+                        : 'Optional: pick folder manually if auto-detection fails on your phone'}
                     </small>
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
@@ -898,7 +903,7 @@ export default function StaffProfile() {
               >
                 Sign out
               </button>
-              <span>v1.0.58</span>
+              <span>v1.0.59</span>
             </div>
           </section>
         </main>

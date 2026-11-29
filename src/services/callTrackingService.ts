@@ -11,6 +11,7 @@ export interface CallTrackingSettings {
   folderUri: string | null;
   folderName: string | null;
   hasPhonePermission: boolean;
+  hasAudioPermission: boolean;
   hasCallLogPermission: boolean;
   listenerStarted: boolean;
 }
@@ -30,6 +31,7 @@ export interface DetectedCallPayload {
 
 export interface RecordingMatchResult {
   found: boolean;
+  source?: 'AUTO_MEDIASTORE' | 'MANUAL_FOLDER';
   reason?: string;
   fileName?: string;
   mimeType?: string;
@@ -48,7 +50,11 @@ export interface PostCallModalEventDetail {
 
 interface CallTrackingNativePlugin {
   getSettings(): Promise<CallTrackingSettings>;
-  requestCallPermissions(): Promise<{ hasPhonePermission: boolean; hasCallLogPermission: boolean }>;
+  requestCallPermissions(): Promise<{
+    hasPhonePermission: boolean;
+    hasAudioPermission: boolean;
+    hasCallLogPermission: boolean;
+  }>;
   pickRecordingFolder(): Promise<{ cancelled?: boolean; folderUri?: string; folderName?: string }>;
   clearRecordingFolder(): Promise<{ cleared: boolean }>;
   setActiveLeadContext(opts: { leadId?: string; phoneNumber: string }): Promise<{ ok: boolean }>;
@@ -122,6 +128,7 @@ class CallTrackingService {
         folderUri: null,
         folderName: null,
         hasPhonePermission: false,
+        hasAudioPermission: false,
         hasCallLogPermission: false,
         listenerStarted: false,
       };
@@ -133,15 +140,20 @@ class CallTrackingService {
         folderUri: null,
         folderName: null,
         hasPhonePermission: false,
+        hasAudioPermission: false,
         hasCallLogPermission: false,
         listenerStarted: false,
       };
     }
   }
 
-  public async requestPermissions(): Promise<{ hasPhonePermission: boolean; hasCallLogPermission: boolean }> {
+  public async requestPermissions(): Promise<{
+    hasPhonePermission: boolean;
+    hasAudioPermission: boolean;
+    hasCallLogPermission: boolean;
+  }> {
     if (!this.isAndroidNative()) {
-      return { hasPhonePermission: false, hasCallLogPermission: false };
+      return { hasPhonePermission: false, hasAudioPermission: false, hasCallLogPermission: false };
     }
     return CallTrackingPlugin.requestCallPermissions();
   }
@@ -384,7 +396,8 @@ class CallTrackingService {
 
       // Open the Post-Call Outcome Modal immediately with CHECKING / QUEUED status
       const settings = await this.getSettings();
-      const initialRecordingState: PostCallModalEventDetail['recordingState'] = !settings.folderUri
+      const canScanRecording = settings.hasAudioPermission || Boolean(settings.folderUri);
+      const initialRecordingState: PostCallModalEventDetail['recordingState'] = !canScanRecording
         ? 'NO_FOLDER'
         : queuedOffline
         ? 'QUEUED_OFFLINE'
@@ -399,8 +412,8 @@ class CallTrackingService {
 
       window.dispatchEvent(new CustomEvent('ssa-call-logs-updated', { detail: { leadId: detected.leadId } }));
 
-      // Scan & upload recording if folder configured and call was synced online
-      if (settings.folderUri && syncedCallLog?.id && !queuedOffline) {
+      // Scan & upload recording (tries automatic MediaStore first, then manual SAF folder fallback)
+      if (canScanRecording && syncedCallLog?.id && !queuedOffline) {
         this.scanAndUploadRecording(syncedCallLog.id, detected).catch(() => {});
       }
     } finally {
@@ -409,7 +422,7 @@ class CallTrackingService {
     }
   }
 
-  private async scanAndUploadRecording(
+  public async scanAndUploadRecording(
     callLogId: string | number,
     detected: DetectedCallPayload
   ): Promise<void> {
@@ -421,11 +434,21 @@ class CallTrackingService {
         await new Promise((r) => setTimeout(r, 2000));
       }
 
-      const match = await CallTrackingPlugin.findMatchingRecording({
+      let match = await CallTrackingPlugin.findMatchingRecording({
         phoneNumber: detected.phoneNumber,
         startedAtMs: detected.startedAtMs,
         endedAtMs: detected.endedAtMs,
       });
+
+      // Retry once if call ended within the last 10s and MediaStore/SAF hadn't finished indexing yet
+      if ((!match.found || !match.base64Data) && Date.now() - detected.endedAtMs < 10000) {
+        await new Promise((r) => setTimeout(r, 3000));
+        match = await CallTrackingPlugin.findMatchingRecording({
+          phoneNumber: detected.phoneNumber,
+          startedAtMs: detected.startedAtMs,
+          endedAtMs: detected.endedAtMs,
+        });
+      }
 
       if (!match.found || !match.base64Data) {
         this.dispatchRecordingStatus(detected.deviceCallId, 'NOT_FOUND');
@@ -563,7 +586,7 @@ class CallTrackingService {
         for (const item of callQueue) {
           try {
             const synced = await callLogsService.syncCallLog(item.payload);
-            if (settings.folderUri && synced?.id) {
+            if ((settings.hasAudioPermission || settings.folderUri) && synced?.id) {
               this.enqueueOfflineRecording({
                 callLogId: synced.id,
                 deviceCallId: item.payload.deviceCallId || `queued-${item.queuedAt}`,
@@ -586,7 +609,7 @@ class CallTrackingService {
       const recQueue = this.getOfflineRecordingQueue();
       if (recQueue.length > 0 && this.isAndroidNative()) {
         const settings = await this.getSettings();
-        if (settings.folderUri) {
+        if (settings.hasAudioPermission || settings.folderUri) {
           const remainingRecs: QueuedRecordingItem[] = [];
           for (const rec of recQueue) {
             try {

@@ -1,5 +1,6 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import { AuthProvider } from './context/AuthContext';
 import { AlertProvider } from './context/AlertContext';
 import ProtectedRoute from './components/common/ProtectedRoute';
@@ -80,6 +81,8 @@ function MobileKeyboardManager() {
     };
 
     const isMobileViewport = () => window.innerWidth < 768 || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const isNativePlatform = Capacitor.isNativePlatform();
+    document.body.classList.toggle('native-app', isNativePlatform);
 
     let baseHeight = window.visualViewport?.height || window.innerHeight;
     let blurTimer: number | null = null;
@@ -124,13 +127,14 @@ function MobileKeyboardManager() {
       if (currentHeight > baseHeight) {
         baseHeight = currentHeight;
       }
-      const keyboardVisible = baseHeight - currentHeight > 140;
-      if (!keyboardVisible && !isTextInput(document.activeElement)) {
+      const inputFocused = isTextInput(document.activeElement);
+      const keyboardVisible = inputFocused && baseHeight - currentHeight > 160;
+      if (!inputFocused) {
         setKeyboardOpen(false);
       } else if (keyboardVisible) {
         setKeyboardOpen(true);
-        if (isTextInput(document.activeElement)) {
-          const active = document.activeElement;
+        const active = document.activeElement;
+        if (active instanceof HTMLElement) {
           window.setTimeout(() => {
             try {
               active.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -152,7 +156,141 @@ function MobileKeyboardManager() {
       window.removeEventListener('resize', onViewportResize);
       if (blurTimer) window.clearTimeout(blurTimer);
       if (scrollTimer) window.clearTimeout(scrollTimer);
-      document.body.classList.remove('keyboard-open');
+      document.body.classList.remove('keyboard-open', 'native-app');
+    };
+  }, []);
+
+  return null;
+}
+
+function ModalScrollLockManager() {
+  React.useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    const MODAL_SELECTOR = [
+      '[role="dialog"]',
+      '[aria-modal="true"]',
+      '.ios-modal-backdrop',
+      '.zoho-modal-backdrop',
+      '.ov.show',
+      '.ov.on',
+      '.crm-t .app.open',
+      'div.fixed.inset-0.z-50',
+      'div.fixed.inset-0.z-\\[60\\]',
+      'div.fixed.inset-0.z-\\[70\\]',
+    ].join(', ');
+
+    let isLocked = false;
+    let savedScrollY = 0;
+    let touchStartY = 0;
+
+    const hasActiveModal = (): boolean => {
+      const candidates = document.querySelectorAll<HTMLElement>(MODAL_SELECTOR);
+      for (const el of candidates) {
+        const st = window.getComputedStyle(el);
+        if (st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0') {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const findScrollableParent = (target: EventTarget | null): HTMLElement | null => {
+      let cur = target instanceof HTMLElement ? target : null;
+      while (cur && cur !== document.body && cur !== document.documentElement) {
+        const st = window.getComputedStyle(cur);
+        const canScrollY =
+          (st.overflowY === 'auto' || st.overflowY === 'scroll') &&
+          cur.scrollHeight > cur.clientHeight + 1;
+        if (canScrollY) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    };
+
+    const lockScroll = () => {
+      if (isLocked) return;
+      isLocked = true;
+      savedScrollY = window.scrollY || window.pageYOffset || 0;
+      document.documentElement.classList.add('modal-open');
+      document.body.classList.add('modal-open');
+      document.body.style.position = 'fixed';
+      document.body.style.top = `-${savedScrollY}px`;
+      document.body.style.left = '0';
+      document.body.style.right = '0';
+      document.body.style.width = '100%';
+    };
+
+    const unlockScroll = () => {
+      if (!isLocked) return;
+      isLocked = false;
+      document.documentElement.classList.remove('modal-open');
+      document.body.classList.remove('modal-open');
+      document.body.style.position = '';
+      document.body.style.top = '';
+      document.body.style.left = '';
+      document.body.style.right = '';
+      document.body.style.width = '';
+      window.scrollTo(0, savedScrollY);
+    };
+
+    const syncLock = () => {
+      if (hasActiveModal()) {
+        lockScroll();
+      } else {
+        unlockScroll();
+      }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 1) {
+        touchStartY = e.touches[0].clientY;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!isLocked) return;
+      // Allow multi-touch gestures if needed, only guard single-finger scroll dragging
+      if (e.touches.length !== 1) return;
+
+      const target = e.target;
+      if (target instanceof HTMLInputElement && target.type === 'range') return;
+
+      const scrollable = findScrollableParent(target);
+      if (!scrollable) {
+        // Dragging on dimmed backdrop or non-scrollable modal chrome -> block background scroll
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
+
+      const currentY = e.touches[0].clientY;
+      const deltaY = currentY - touchStartY;
+      const atTop = scrollable.scrollTop <= 0;
+      const atBottom =
+        scrollable.scrollTop + scrollable.clientHeight >= scrollable.scrollHeight - 1;
+
+      if ((atTop && deltaY > 0) || (atBottom && deltaY < 0)) {
+        if (e.cancelable) e.preventDefault();
+      }
+    };
+
+    const observer = new MutationObserver(syncLock);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'style'],
+    });
+
+    document.addEventListener('touchstart', onTouchStart, { passive: true });
+    document.addEventListener('touchmove', onTouchMove, { passive: false });
+    syncLock();
+
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('touchstart', onTouchStart);
+      document.removeEventListener('touchmove', onTouchMove);
+      unlockScroll();
     };
   }, []);
 
@@ -166,6 +304,7 @@ export default function App() {
         <BrowserRouter>
           <PushNotificationListener />
           <MobileKeyboardManager />
+          <ModalScrollLockManager />
           <PostCallOutcomeModal />
           <Routes>
             <Route path="/login" element={<Login />} />
