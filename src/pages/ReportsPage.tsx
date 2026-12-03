@@ -1,3 +1,4 @@
+import { toLocalDateString } from '../utils/dateTimeUtils';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -42,9 +43,9 @@ export default function ReportsPage() {
   const [customStart, setCustomStart] = useState<string>(() => {
     const d = new Date();
     d.setDate(d.getDate() - 30);
-    return d.toISOString().split('T')[0];
+    return toLocalDateString(d);
   });
-  const [customEnd, setCustomEnd] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [customEnd, setCustomEnd] = useState<string>(() => toLocalDateString(new Date()));
   const [tableSearch, setTableSearch] = useState<string>('');
 
   // Hero Graph Interactive Options
@@ -104,7 +105,7 @@ export default function ReportsPage() {
   // Date Range Boundaries based on selected timeframe
   const { dateFrom, dateTo } = useMemo(() => {
     const now = new Date();
-    const todayStr = now.toISOString().split('T')[0];
+    const todayStr = toLocalDateString(now);
 
     if (timeframe === 'TODAY') {
       return { dateFrom: todayStr, dateTo: todayStr };
@@ -112,12 +113,12 @@ export default function ReportsPage() {
     if (timeframe === 'WEEK') {
       const past7 = new Date();
       past7.setDate(now.getDate() - 7);
-      return { dateFrom: past7.toISOString().split('T')[0], dateTo: todayStr };
+      return { dateFrom: toLocalDateString(past7), dateTo: todayStr };
     }
     if (timeframe === 'MONTH') {
       const past30 = new Date();
       past30.setDate(now.getDate() - 30);
-      return { dateFrom: past30.toISOString().split('T')[0], dateTo: todayStr };
+      return { dateFrom: toLocalDateString(past30), dateTo: todayStr };
     }
     return { dateFrom: customStart || todayStr, dateTo: customEnd || todayStr };
   }, [timeframe, customStart, customEnd]);
@@ -185,7 +186,7 @@ export default function ReportsPage() {
     for (let i = 0; i < diffDays; i++) {
       const cur = new Date(start);
       cur.setDate(start.getDate() + i);
-      const iso = cur.toISOString().split('T')[0];
+      const iso = toLocalDateString(cur);
       dayMap.set(iso, { date: iso, inflow: 0, won: 0 });
     }
 

@@ -1,3 +1,4 @@
+import { toLocalDateString } from '../utils/dateTimeUtils';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Clock,
@@ -110,7 +111,7 @@ export default function AttendancePage() {
   // Compute date range based on dateFilter
   const dateRange = useMemo(() => {
     const today = new Date();
-    const formatYMD = (d: Date) => d.toISOString().substring(0, 10);
+    const formatYMD = (d: Date) => toLocalDateString(d);
 
     if (dateFilter === 'TODAY') {
       const d = formatYMD(today);

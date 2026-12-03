@@ -1,6 +1,7 @@
 import axiosClient from './axiosClient';
 import { API_ENDPOINTS, STORAGE_KEYS } from '../../config/constants';
 import type { User } from '../../types';
+import { clearUserCaches } from '../../utils/userCache';
 
 export const authService = {
   async login(username: string, password: string, rememberMe: boolean = true): Promise<{ token: string; user: User }> {
@@ -67,6 +68,7 @@ export const authService = {
     localStorage.removeItem(STORAGE_KEYS.ID_TOKEN);
     localStorage.removeItem('id_token');
     localStorage.removeItem(STORAGE_KEYS.USER);
+    clearUserCaches();
   },
 
   getToken: (): string | null =>

@@ -8,6 +8,16 @@
 export const IST_TIMEZONE = 'Asia/Kolkata';
 
 /**
+ * YYYY-MM-DD in the device's local time. Do not use toISOString() for dates the user picks:
+ * it is UTC, so between midnight and 05:30 IST it returns yesterday.
+ */
+export function toLocalDateString(date: Date = new Date()): string {
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${m}-${d}`;
+}
+
+/**
  * Converts any time string (e.g. "23:02:00", "23:02", "09:30", "14:45:10") to 12-hour AM/PM format.
  * Examples:
  *   format12HourTime("23:02:00") => "11:02 PM"

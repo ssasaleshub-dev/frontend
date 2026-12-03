@@ -32,6 +32,7 @@ import teamChatWebSocket from '../services/websocket/teamChatWebSocket';
 import PullToRefresh from './common/PullToRefresh';
 import notificationBannerService from '../services/banner/notificationBannerService';
 import playIPhoneNotificationSound from '../utils/appleSound';
+import { refreshReminderTone } from '../utils/reminderTone';
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
 import { isAdmin as checkIsAdmin, getRoleBadgeInfo, getDisplayName } from '../utils/rbac';
@@ -101,6 +102,8 @@ export default function Layout() {
   // Global Real-Time Chat message listener for cross-page alerts & desktop notifications
   useEffect(() => {
     if (!user) return;
+
+    refreshReminderTone();
 
     const unsubscribe = teamChatWebSocket.onMessage((incomingMsg) => {
       // Don't notify the user about their own messages!

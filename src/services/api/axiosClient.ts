@@ -1,3 +1,4 @@
+import { clearUserCaches } from '../../utils/userCache';
 import axios, { type AxiosRequestConfig } from 'axios';
 import { API_BASE_URL, STORAGE_KEYS } from '../../config/constants';
 
@@ -39,6 +40,7 @@ instance.interceptors.response.use(
         localStorage.removeItem(STORAGE_KEYS.ID_TOKEN);
         localStorage.removeItem('id_token');
         localStorage.removeItem(STORAGE_KEYS.USER);
+        clearUserCaches();
         window.location.href = '/login';
       }
     }

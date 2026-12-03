@@ -35,7 +35,7 @@ import reminderNotificationService, {
 } from '../services/reminderNotificationService';
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
-import { format12HourTime, IST_TIMEZONE } from '../utils/dateTimeUtils';
+import { format12HourTime, IST_TIMEZONE, toLocalDateString } from '../utils/dateTimeUtils';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -46,17 +46,17 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 function formatEventDateBadge(dateStr: string): string {
   if (!dateStr) return '';
-  const today = new Date().toISOString().split('T')[0];
+  const today = toLocalDateString();
   if (dateStr === today) return 'Today';
 
   const d = new Date();
   d.setDate(d.getDate() - 1);
-  const yesterday = d.toISOString().split('T')[0];
+  const yesterday = toLocalDateString(d);
   if (dateStr === yesterday) return 'Yesterday';
 
   const t = new Date();
   t.setDate(t.getDate() + 1);
-  const tomorrow = t.toISOString().split('T')[0];
+  const tomorrow = toLocalDateString(t);
   if (dateStr === tomorrow) return 'Tomorrow';
 
   const [y, m, day] = dateStr.split('-').map(Number);
@@ -181,11 +181,11 @@ function AppleAgendaItem({ evt, showDateBadge, onToggleComplete, onDelete }: App
 
 export default function CalendarPage() {
   const { user } = useAuth();
-  const { showConfirm } = useAlert();
+  const { showConfirm, showAlert } = useAlert();
   const [currentDate, setCurrentDate] = useState(new Date());
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [selectedDateStr, setSelectedDateStr] = useState<string>(
-    new Date().toISOString().split('T')[0]
+    toLocalDateString()
   );
   const [selectedFilter, setSelectedFilter] = useState<'ALL' | 'REMINDER' | 'CALL' | 'HOLIDAY'>('ALL');
 
@@ -197,7 +197,7 @@ export default function CalendarPage() {
   const [formData, setFormData] = useState({
     title: '',
     description: '',
-    eventDate: new Date().toISOString().split('T')[0],
+    eventDate: toLocalDateString(),
     eventTime: '10:00',
     eventType: 'REMINDER' as EventType,
     priority: 'MEDIUM' as EventPriority,
@@ -248,7 +248,7 @@ export default function CalendarPage() {
   const goToToday = () => {
     const today = new Date();
     setCurrentDate(today);
-    setSelectedDateStr(today.toISOString().split('T')[0]);
+    setSelectedDateStr(toLocalDateString(today));
     setHistoryTab('ALL');
   };
 
@@ -349,7 +349,7 @@ export default function CalendarPage() {
 
   const selectedDateShort = useMemo(() => {
     if (!selectedDateStr) return 'Selected';
-    const today = new Date().toISOString().split('T')[0];
+    const today = toLocalDateString();
     if (selectedDateStr === today) return 'Today';
     const [y, m, d] = selectedDateStr.split('-').map(Number);
     return new Date(y, m - 1, d).toLocaleDateString('en-IN', {
@@ -358,7 +358,7 @@ export default function CalendarPage() {
     });
   }, [selectedDateStr]);
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = toLocalDateString();
 
   const todayEvents = useMemo(() => {
     return eventsByDate[todayStr] || [];
@@ -390,9 +390,14 @@ export default function CalendarPage() {
 
   // Open modal for a specific date
   const handleOpenModal = (dateStr?: string) => {
-    const d = dateStr || selectedDateStr;
+    let d = dateStr || selectedDateStr;
     const now = new Date();
     const defaultHour = String((now.getHours() + 1) % 24).padStart(2, '0');
+    if (now.getHours() === 23 && d === toLocalDateString(now)) {
+      const next = new Date(now);
+      next.setDate(next.getDate() + 1);
+      d = toLocalDateString(next);
+    }
     setFormData({
       title: '',
       description: '',
@@ -411,6 +416,10 @@ export default function CalendarPage() {
   const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.title.trim()) return;
+    if (getRemainingTimeInfo(formData.eventDate, formData.eventTime)?.isPast) {
+      setSaveError('That time has already passed. Pick a later time.');
+      return;
+    }
 
     setIsSubmitting(true);
     setSaveError(null);
@@ -461,13 +470,21 @@ export default function CalendarPage() {
       isDestructive: true,
     });
     if (confirmed) {
-      await reminderNotificationService.deleteEvent(id);
+      try {
+        await reminderNotificationService.deleteEvent(id);
+      } catch (err: any) {
+        showAlert({ title: 'Not deleted', message: err?.message || 'Please try again.' });
+      }
     }
   };
 
   const handleToggleComplete = async (id: string, e?: any) => {
     e?.stopPropagation?.();
-    await reminderNotificationService.toggleEventComplete(id);
+    try {
+      await reminderNotificationService.toggleEventComplete(id);
+    } catch (err: any) {
+      showAlert({ title: 'Not updated', message: err?.message || 'Please try again.' });
+    }
   };
 
   return (
@@ -759,7 +776,7 @@ export default function CalendarPage() {
             {/* Header */}
             <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
               <h2 className="text-sm font-semibold text-slate-900">
-                Schedule Reminder
+                New Reminder
               </h2>
               <button
                 type="button"
@@ -773,209 +790,70 @@ export default function CalendarPage() {
 
             {/* Form Body */}
             <form id="calendar-reminder-form" onSubmit={handleSaveEvent} className="flex-1 overflow-y-auto p-4 space-y-3.5">
-              {/* Quick Presets */}
               <div>
-                <span className="block text-[11px] font-medium text-slate-500 mb-1.5">
-                  Quick Presets
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    { label: 'Follow-up Call', title: 'Follow-up call with candidate', type: 'CALL' as EventType, priority: 'HIGH' as EventPriority },
-                    { label: 'Doc Verification', title: 'Verify academic & visa docs', type: 'FOLLOWUP' as EventType, priority: 'MEDIUM' as EventPriority },
-                    { label: 'Counseling Session', title: 'Admission counseling session', type: 'INTERVIEW' as EventType, priority: 'MEDIUM' as EventPriority },
-                    { label: 'Fee Confirmation', title: 'Confirm visa processing fee receipt', type: 'REMINDER' as EventType, priority: 'HIGH' as EventPriority },
-                  ].map((p, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setFormData((prev) => ({ ...prev, title: p.title, eventType: p.type, priority: p.priority }))}
-                      className="px-2.5 py-1 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 rounded text-[11px] font-medium cursor-pointer"
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Title Input */}
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Reminder Title <span className="text-red-500">*</span>
-                </label>
+                <label className="block text-sm font-medium text-slate-800 mb-1.5">Remind me to</label>
                 <input
                   type="text"
                   required
+                  autoFocus
                   value={formData.title}
                   onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  placeholder="e.g. Follow-up call regarding visa docs"
-                  className="w-full px-3 py-1.5 bg-white border border-slate-300 focus:border-blue-500 focus:outline-none rounded-md text-xs text-slate-900"
+                  placeholder="e.g. Call about visa documents"
+                  className="w-full h-11 px-3 bg-white border border-slate-300 focus:border-blue-500 focus:outline-none rounded-lg text-base sm:text-sm text-slate-900"
                 />
               </div>
 
-              {/* Date & Time Row */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-medium text-slate-700">Date</label>
-                    <div className="flex items-center gap-1.5 text-[11px]">
+              <div>
+                <label className="block text-sm font-medium text-slate-800 mb-1.5">Date</label>
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    { label: 'Today', offset: 0 },
+                    { label: 'Tomorrow', offset: 1 },
+                  ].map((opt) => {
+                    const day = new Date();
+                    day.setDate(day.getDate() + opt.offset);
+                    const value = toLocalDateString(day);
+                    return (
                       <button
+                        key={opt.label}
                         type="button"
-                        onClick={() => setFormData((prev) => ({ ...prev, eventDate: new Date().toISOString().split('T')[0] }))}
-                        className="text-blue-600 hover:underline cursor-pointer"
+                        onClick={() => setFormData((prev) => ({ ...prev, eventDate: value }))}
+                        className={`h-11 px-4 rounded-lg text-sm font-medium border cursor-pointer ${
+                          formData.eventDate === value
+                            ? 'bg-blue-600 border-blue-600 text-white'
+                            : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                        }`}
                       >
-                        Today
+                        {opt.label}
                       </button>
-                      <span className="text-slate-300">·</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const d = new Date();
-                          d.setDate(d.getDate() + 1);
-                          setFormData((prev) => ({ ...prev, eventDate: d.toISOString().split('T')[0] }));
-                        }}
-                        className="text-blue-600 hover:underline cursor-pointer"
-                      >
-                        Tomorrow
-                      </button>
-                      <span className="text-slate-300">·</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const d = new Date();
-                          d.setDate(d.getDate() + 2);
-                          setFormData((prev) => ({ ...prev, eventDate: d.toISOString().split('T')[0] }));
-                        }}
-                        className="text-blue-600 hover:underline cursor-pointer"
-                      >
-                        +2d
-                      </button>
-                    </div>
-                  </div>
+                    );
+                  })}
                   <input
                     type="date"
                     required
                     value={formData.eventDate}
-                    onChange={(e) => setFormData({ ...formData, eventDate: e.target.value })}
-                    className="w-full px-3 py-1.5 bg-white border border-slate-300 focus:border-blue-500 focus:outline-none rounded-md text-xs text-slate-900"
+                    onChange={(e) => setFormData((prev) => ({ ...prev, eventDate: e.target.value }))}
+                    className="flex-1 min-w-[150px] h-11 px-3 bg-white border border-slate-300 focus:border-blue-500 focus:outline-none rounded-lg text-base sm:text-sm text-slate-900"
                   />
                 </div>
+              </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-medium text-slate-700">Time</label>
-                    <div className="flex items-center gap-1.5 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => setFormData((prev) => ({ ...prev, eventTime: '10:00' }))}
-                        className="text-blue-600 hover:underline cursor-pointer"
-                      >
-                        10 AM
-                      </button>
-                      <span className="text-slate-300">·</span>
-                      <button
-                        type="button"
-                        onClick={() => setFormData((prev) => ({ ...prev, eventTime: '14:30' }))}
-                        className="text-blue-600 hover:underline cursor-pointer"
-                      >
-                        2:30 PM
-                      </button>
-                      <span className="text-slate-300">·</span>
-                      <button
-                        type="button"
-                        onClick={() => setFormData((prev) => ({ ...prev, eventTime: '17:00' }))}
-                        className="text-blue-600 hover:underline cursor-pointer"
-                      >
-                        5 PM
-                      </button>
-                    </div>
-                  </div>
-                  <TimePicker12Hour
-                    value={formData.eventTime}
-                    onChange={(t) => setFormData((prev) => ({ ...prev, eventTime: t }))}
-                    className="bg-white border-slate-300 px-3 py-1.5 text-xs rounded-md"
-                  />
-                </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-800 mb-1.5">Time</label>
+                <TimePicker12Hour
+                  value={formData.eventTime}
+                  onChange={(t) => setFormData((prev) => ({ ...prev, eventTime: t }))}
+                  className="bg-white border-slate-300 px-3 py-2.5 text-sm rounded-lg"
+                />
               </div>
 
               {(() => {
                 const liveRem = getRemainingTimeInfo(formData.eventDate, formData.eventTime);
                 if (!liveRem) return null;
                 return (
-                  <p className={`text-[11px] ${liveRem.isPast ? 'text-amber-700' : 'text-slate-500'}`}>
-                    {liveRem.text}
-                  </p>
+                  <p className={`text-xs ${liveRem.isPast ? 'text-amber-700' : 'text-slate-500'}`}>{liveRem.text}</p>
                 );
               })()}
-
-              {/* Notification Timing & Priority */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Notification Timing
-                  </label>
-                  <select
-                    value={formData.remindBeforeMinutes}
-                    onChange={(e) => setFormData({ ...formData, remindBeforeMinutes: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 bg-white border border-slate-300 focus:border-blue-500 focus:outline-none rounded-md text-xs text-slate-800 cursor-pointer"
-                  >
-                    <option value={0}>At scheduled time</option>
-                    <option value={15}>15 minutes before (Default)</option>
-                    <option value={30}>30 minutes before</option>
-                    <option value={60}>1 hour before</option>
-                    <option value={1440}>1 day before</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Priority
-                  </label>
-                  <div className="grid grid-cols-3 border border-slate-300 rounded-md overflow-hidden">
-                    {(['LOW', 'MEDIUM', 'HIGH'] as EventPriority[]).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => setFormData({ ...formData, priority: p })}
-                        className={`py-1.5 text-center text-[11px] font-medium cursor-pointer border-r last:border-r-0 border-slate-200 ${
-                          formData.priority === p
-                            ? 'bg-slate-900 text-white'
-                            : 'bg-white text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        {p}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Candidate Link (Optional) */}
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Candidate Name / Reference (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={formData.candidateName}
-                  onChange={(e) => setFormData({ ...formData, candidateName: e.target.value })}
-                  placeholder="e.g. Premkanth (SSA-Gv5ea)"
-                  className="w-full px-3 py-1.5 bg-white border border-slate-300 focus:border-blue-500 focus:outline-none rounded-md text-xs text-slate-900"
-                />
-              </div>
-
-              {/* Notes */}
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Notes (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  placeholder="Add details or agenda..."
-                  className="w-full px-3 py-1.5 bg-white border border-slate-300 focus:border-blue-500 focus:outline-none rounded-md text-xs text-slate-900 resize-none"
-                />
-              </div>
 
               {saveError && (
                 <div className="p-2.5 rounded-md bg-red-50 text-red-700 border border-red-200 text-xs flex items-center gap-2">
@@ -986,10 +864,7 @@ export default function CalendarPage() {
             </form>
 
             {/* Footer */}
-            <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
-              <span className="text-[11px] text-slate-500">
-                {events.length} reminders
-              </span>
+            <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -1001,7 +876,7 @@ export default function CalendarPage() {
                 <button
                   type="submit"
                   form="calendar-reminder-form"
-                  disabled={isSubmitting || !formData.title.trim()}
+                  disabled={isSubmitting || !formData.title.trim() || !!getRemainingTimeInfo(formData.eventDate, formData.eventTime)?.isPast}
                   className="px-4 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md cursor-pointer disabled:opacity-50"
                 >
                   {isSubmitting ? 'Saving...' : 'Set Reminder'}

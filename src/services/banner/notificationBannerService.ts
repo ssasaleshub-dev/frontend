@@ -7,6 +7,7 @@
  */
 
 import { playIPhoneNotificationSound } from '../../utils/appleSound';
+import { playReminderSound } from '../../utils/reminderTone';
 
 export interface AppleBannerPayload {
   id?: string;
@@ -66,7 +67,9 @@ class NotificationBannerService {
     // Play authentic Apple iPhone notification sound
     if (payload.playSound !== false) {
       try {
-        playIPhoneNotificationSound();
+        // Reminders use the tone the user picked; everything else keeps the standard chime
+        if (banner.type === 'REMINDER') playReminderSound();
+        else playIPhoneNotificationSound();
       } catch (e) {
         console.warn('[NotificationBannerService] Sound error:', e);
       }

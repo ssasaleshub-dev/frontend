@@ -16,6 +16,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import adminService, { type CreateUserData } from '../services/api/adminService';
+import ReminderToneManager from '../components/tones/ReminderToneManager';
 import { SkeletonBlock, SkeletonCircle } from '../components/common/SkeletonLoader';
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
@@ -700,6 +701,9 @@ export default function Users() {
           </div>
         )}
       </div>
+
+      {/* Notification sounds staff can choose from (this page is admin only) */}
+      <ReminderToneManager />
 
       {/* CREATE NEW USER MODAL (Apple HIG Glass Sheet UI) */}
       {showAddModal && (

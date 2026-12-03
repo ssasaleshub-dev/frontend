@@ -77,7 +77,8 @@ import {
 } from '../config/constants';
 import { isAdmin as checkIsAdmin } from '../utils/rbac';
 import { useAuth } from '../context/AuthContext';
-import { formatIndianDateTime, formatIndianDate } from '../utils/dateTimeUtils';
+import { reminderNotificationService } from '../services/reminderNotificationService';
+import { formatIndianDateTime, formatIndianDate, toLocalDateString } from '../utils/dateTimeUtils';
 import { formatCurrencyDisplay, getLeadSourceLabel, isAcademicScore, formatAcademicScore } from '../utils/formatUtils';
 import { parseFormResponses, humanizeAnswer, getAttributionRows, getOriginLabel, getInstagramDmRecipientId } from '../utils/metaLead';
 import { Lead, LeadActivity } from '../types';
@@ -234,7 +235,7 @@ export default function CandidateDetail() {
     if (!callTrackingService.isAndroidNative()) {
       const tomorrow = new Date();
       tomorrow.setDate(tomorrow.getDate() + 1);
-      setCallCallbackDate(tomorrow.toISOString().split('T')[0]);
+      setCallCallbackDate(toLocalDateString(tomorrow));
       setCallOutcome('CONNECTED');
       setCallNotes('');
       setShowCallOutcomeModal(true);
@@ -243,7 +244,15 @@ export default function CandidateDetail() {
 
   const handleSaveCallOutcome = async () => {
     if (!lead) return;
+    if (callOutcome === 'CALLBACK') {
+      const when = new Date(`${callCallbackDate}T${callCallbackTime || '10:00'}`);
+      if (!callCallbackDate || isNaN(when.getTime()) || when.getTime() <= Date.now()) {
+        showAlert({ title: 'Callback time', message: 'Pick a callback date and time in the future.' });
+        return;
+      }
+    }
     setSavingCallOutcome(true);
+    let reminderFailed = false;
     try {
       let outcomeLabel = 'Connected & Spoke with Candidate';
       let nextStatus = lead.status;
@@ -287,7 +296,11 @@ export default function CandidateDetail() {
 
       if (callOutcome === 'CALLBACK' && callCallbackDate) {
         try {
-          await notificationApiService.createEvent({
+          await reminderNotificationService.saveEvent({
+            userId: currentUser?.login || 'current',
+            isCompleted: false,
+            remindBeforeMinutes: 0,
+            candidateName: lead.customerName || undefined,
             title: `Callback with ${lead.customerName || 'Candidate'}`,
             eventDate: callCallbackDate,
             eventTime: callCallbackTime || '10:00',
@@ -296,12 +309,18 @@ export default function CandidateDetail() {
             description: callNotes || 'Scheduled from call disposition popup',
             candidateId: lead.id,
           });
-        } catch {}
+        } catch {
+          reminderFailed = true;
+        }
       }
 
       setShowCallOutcomeModal(false);
       window.dispatchEvent(new CustomEvent('crm-data-updated'));
-      showAlert({ title: 'Call Logged', message: `Outcome "${outcomeLabel}" recorded successfully.` });
+      showAlert(
+        reminderFailed
+          ? { title: 'Reminder not set', message: 'The call was logged, but the callback reminder could not be saved. Please add it again.' }
+          : { title: 'Call Logged', message: `Outcome "${outcomeLabel}" recorded successfully.` }
+      );
     } catch (err: any) {
       showAlert({ title: 'Error', message: err?.message || 'Failed to save call outcome.' });
     } finally {
@@ -333,11 +352,9 @@ export default function CandidateDetail() {
 
     // Default to today
     const now = new Date();
-    const dateStr = now.toISOString().split('T')[0];
-    setMeetDate(dateStr);
-
-    // Next round hour
+    // Next round hour (set first: after 11 PM it falls on the next day)
     now.setHours(now.getHours() + 1);
+    setMeetDate(toLocalDateString(now));
     const hh = String(now.getHours()).padStart(2, '0');
     setMeetTime(`${hh}:00`);
 
@@ -1435,6 +1452,10 @@ export default function CandidateDetail() {
 
   const handleConfirmAndSendMeet = async () => {
     if (!lead) return;
+    if (meetDate && meetTime && new Date(`${meetDate}T${meetTime}`).getTime() <= Date.now()) {
+      showAlert({ title: 'Meeting time', message: 'That time has already passed. Pick a later time.' });
+      return;
+    }
     setSchedulingMeet(true);
     try {
       const candidateName = lead.customerName || lead.fullName || 'Candidate';
@@ -3597,7 +3618,7 @@ export default function CandidateDetail() {
                     <div className="flex items-center gap-1.5 text-[11px]">
                       <button
                         type="button"
-                        onClick={() => setMeetDate(new Date().toISOString().split('T')[0])}
+                        onClick={() => setMeetDate(toLocalDateString(new Date()))}
                         className="text-blue-600 hover:underline cursor-pointer"
                       >
                         Today
@@ -3608,7 +3629,7 @@ export default function CandidateDetail() {
                         onClick={() => {
                           const d = new Date();
                           d.setDate(d.getDate() + 1);
-                          setMeetDate(d.toISOString().split('T')[0]);
+                          setMeetDate(toLocalDateString(d));
                         }}
                         className="text-blue-600 hover:underline cursor-pointer"
                       >
@@ -3620,7 +3641,7 @@ export default function CandidateDetail() {
                         onClick={() => {
                           const d = new Date();
                           d.setDate(d.getDate() + 2);
-                          setMeetDate(d.toISOString().split('T')[0]);
+                          setMeetDate(toLocalDateString(d));
                         }}
                         className="text-blue-600 hover:underline cursor-pointer"
                       >

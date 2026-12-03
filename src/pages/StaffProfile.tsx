@@ -10,6 +10,7 @@ import { useBiometricAttendance } from '../hooks/useBiometricAttendance';
 import { BiometricSuccessModal } from '../components/biometrics/BiometricSuccessModal';
 import { PhoneApprovalSheet } from '../components/biometrics/PhoneApprovalSheet';
 import { AttendanceCard } from '../components/attendance/AttendanceCard';
+import ReminderTonePicker from '../components/tones/ReminderTonePicker';
 import { Capacitor } from '@capacitor/core';
 import attendanceVerificationService, {
   AttendanceVerification,
@@ -863,6 +864,11 @@ export default function StaffProfile() {
               </button>
             </div>
           </section>
+
+          {/* Reminder notification sound */}
+          <div style={{ marginBottom: 16 }}>
+            <ReminderTonePicker />
+          </div>
 
           {/* Section 2: Security & Password */}
           <section className="card sec">

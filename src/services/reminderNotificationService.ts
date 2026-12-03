@@ -13,7 +13,7 @@ import notificationApiService, {
 } from './api/notificationService';
 import pushNotificationService from './pushNotificationService';
 import notificationBannerService from './banner/notificationBannerService';
-import { format12HourTime, IST_TIMEZONE, cleanNotificationMessage } from '../utils/dateTimeUtils';
+import { toLocalDateString, format12HourTime, IST_TIMEZONE, cleanNotificationMessage } from '../utils/dateTimeUtils';
 import { resolveNotificationTarget } from '../utils/notificationNavigation';
 import {
   filterLeadsByUserRole,
@@ -62,6 +62,11 @@ const NOTIFIED_EVENT_IDS_KEY = 'ssa_notified_event_ids_v1';
 const SERVER_NOTIF_IDS_KEY = 'ssa_server_notif_ids_v1';
 const DELETED_NOTIF_IDS_KEY = 'ssa_deleted_notif_ids_v1';
 const DELETED_NOTIF_KEYS_KEY = 'ssa_deleted_notif_keys_v1';
+
+/** How late a reminder may be and still raise the banner and sound. */
+const DUE_WINDOW_MS = 10 * 60 * 1000;
+/** How often the reminder list is re-read from the server while the app is open. */
+const EVENTS_REFRESH_MS = 60 * 1000;
 
 class ReminderNotificationService {
   private checkInterval: any = null;
@@ -229,7 +234,13 @@ class ReminderNotificationService {
         finalEvent = savedOnServer;
       }
     } catch (apiErr) {
-      console.warn('[Reminders] Backend sync deferred to local cache:', apiErr);
+      // Only the server can send the reminder (push/email, and it works when the app is closed),
+      // so a reminder it did not accept must not be shown as scheduled.
+      console.warn('[Reminders] Could not save reminder:', apiErr);
+      const rolledBack = this.getCachedEvents().filter((e) => e.id !== newId);
+      localStorage.setItem(EVENTS_CACHE_KEY, JSON.stringify(rolledBack));
+      window.dispatchEvent(new CustomEvent('ssa_events_updated'));
+      throw apiErr;
     }
 
     // Schedule Native Android push notification
@@ -273,6 +284,13 @@ class ReminderNotificationService {
   }
 
   public async deleteEvent(id: string): Promise<boolean> {
+    try {
+      await notificationApiService.deleteEvent(id);
+    } catch (err: any) {
+      // 404: already deleted on another device, which is what the user wanted.
+      if (err?.status !== 404) throw err;
+    }
+
     const cached = this.getCachedEvents().filter((e) => e.id !== id);
     localStorage.setItem(EVENTS_CACHE_KEY, JSON.stringify(cached));
     window.dispatchEvent(new CustomEvent('ssa_events_updated'));
@@ -281,26 +299,21 @@ class ReminderNotificationService {
       pushNotificationService.cancelLocalReminder(id);
     } catch {}
 
-    try {
-      await notificationApiService.deleteEvent(id);
-    } catch {}
-
     return true;
   }
 
   public async toggleEventComplete(id: string): Promise<boolean> {
+    // Server first, so a failure never shows as done. The reminder may not be in this
+    // device's cache (lead reminders are loaded straight from the server).
+    const saved = await notificationApiService.toggleEventComplete(id);
+
     const cached = this.getCachedEvents();
-    const evt = cached.find((e) => e.id === id);
-    if (!evt) return false;
-
-    evt.isCompleted = !evt.isCompleted;
-    evt.updatedAt = new Date().toISOString();
-    localStorage.setItem(EVENTS_CACHE_KEY, JSON.stringify(cached));
-    window.dispatchEvent(new CustomEvent('ssa_events_updated'));
-
-    try {
-      await notificationApiService.toggleEventComplete(id);
-    } catch {}
+    const idx = cached.findIndex((e) => e.id === id);
+    if (idx !== -1) {
+      cached[idx] = saved?.id ? saved : { ...cached[idx], isCompleted: !cached[idx].isCompleted };
+      localStorage.setItem(EVENTS_CACHE_KEY, JSON.stringify(cached));
+      window.dispatchEvent(new CustomEvent('ssa_events_updated'));
+    }
 
     return true;
   }
@@ -519,7 +532,7 @@ class ReminderNotificationService {
       ? n.scheduledFor.substring(0, 10)
       : n.createdAt
       ? n.createdAt.substring(0, 10)
-      : new Date().toISOString().substring(0, 10);
+      : toLocalDateString(new Date());
 
     return `${type}_${cleanTitle}_${dateKey}`.toLowerCase();
   }
@@ -535,7 +548,7 @@ class ReminderNotificationService {
       ? n.scheduledFor.substring(0, 10)
       : n.createdAt
       ? n.createdAt.substring(0, 10)
-      : new Date().toISOString().substring(0, 10);
+      : toLocalDateString(new Date());
     return `reminder_${cleanTitle}_${dateKey}`;
   }
 
@@ -1324,6 +1337,11 @@ class ReminderNotificationService {
       this.checkDueReminders();
     }, 10000);
 
+    setInterval(() => {
+      const loggedIn = Boolean(localStorage.getItem('id_token') || localStorage.getItem('ssa_id_token'));
+      if (loggedIn) this.fetchEvents(undefined, true).catch(() => {});
+    }, EVENTS_REFRESH_MS);
+
     // Initial snapshot load on startup: fetch events and notifications, mark existing past events as already notified silently (NO BANNER ON REFRESH!)
     setTimeout(async () => {
       try {
@@ -1380,8 +1398,9 @@ class ReminderNotificationService {
 
         const diffMs = nowMs - triggerTime.getTime();
 
-        // ONLY trigger if the reminder is due RIGHT NOW (within a narrow 30-second window while tab is open)
-        if (diffMs >= 0 && diffMs <= 30000) {
+        // Alert if it came due recently. Browsers throttle timers in background tabs to about once a
+        // minute, so the window must be wider than that; the notified set stops repeats.
+        if (diffMs >= 0 && diffMs <= DUE_WINDOW_MS) {
           evt.notificationSent = true;
           notified.add(strId);
           updated = true;
@@ -1424,7 +1443,7 @@ class ReminderNotificationService {
               true // Show banner with iPhone sound & 5s auto-hide
             );
           }
-        } else if (diffMs > 30000) {
+        } else if (diffMs > DUE_WINDOW_MS) {
           // Already past (e.g. browser was sleeping): record in inbox without a banner, then mark notified
           this.recordMissedReminder(evt, eventDateTime, triggerTime.getTime());
           evt.notificationSent = true;

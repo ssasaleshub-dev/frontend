@@ -1,3 +1,4 @@
+import { toLocalDateString } from '../../utils/dateTimeUtils';
 /**
  * Staff Attendance Service (MNC-Grade Enterprise Tracking)
  * Supports Daily Login / Logout punches, Work Modes (Office, Remote, Field),
@@ -70,7 +71,7 @@ export const attendanceService = {
     biometricKeyId?: string;
     deviceInfo?: string;
   }): Promise<StaffAttendanceRecord> {
-    const todayStr = new Date().toISOString().substring(0, 10);
+    const todayStr = toLocalDateString(new Date());
     const nowIso = new Date().toISOString();
 
     const defaultDeviceInfo = typeof navigator !== 'undefined'
@@ -262,7 +263,7 @@ export const attendanceService = {
    * Admin: Get real-time summary statistics
    */
   async getAdminSummary(date?: string): Promise<AttendanceAdminSummary> {
-    const fallbackDate = date || new Date().toISOString().substring(0, 10);
+    const fallbackDate = date || toLocalDateString(new Date());
     try {
       const res = await axiosClient.get<AttendanceAdminSummary>('/api/attendance/admin/summary', {
         params: { date: fallbackDate },
@@ -290,7 +291,7 @@ export const attendanceService = {
   saveLocalRecord(userId: string, record: StaffAttendanceRecord): void {
     if (typeof window === 'undefined') return;
     try {
-      const today = new Date().toISOString().substring(0, 10);
+      const today = toLocalDateString(new Date());
       localStorage.setItem(`${STORAGE_PREFIX}${userId}_${today}`, JSON.stringify(record));
     } catch {
       // ignore
@@ -300,7 +301,7 @@ export const attendanceService = {
   getLocalRecord(userId: string): StaffAttendanceRecord | null {
     if (typeof window === 'undefined') return null;
     try {
-      const today = new Date().toISOString().substring(0, 10);
+      const today = toLocalDateString(new Date());
       const raw = localStorage.getItem(`${STORAGE_PREFIX}${userId}_${today}`);
       if (!raw) return null;
       return JSON.parse(raw);
