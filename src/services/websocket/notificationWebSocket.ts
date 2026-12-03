@@ -9,6 +9,8 @@
 import { Capacitor } from '@capacitor/core';
 import notificationBannerService from '../banner/notificationBannerService';
 import reminderNotificationService from '../reminderNotificationService';
+import { dispatchReminderAlertModal, isReminderNotificationType } from '../reminderAlertService';
+import pushNotificationService from '../pushNotificationService';
 import { withAccessToken } from './socketAuth';
 
 export interface WsNotificationPayload {
@@ -157,17 +159,39 @@ class NotificationWebSocket {
         // 1. Add directly to cached notification history in memory & localStorage (zero HTTP API polling!)
         reminderNotificationService.addIncomingNotification(notifItem);
 
-        // 2. Trigger Apple HIG in-app notification popup banner on the web app!
-        notificationBannerService.show({
-          id: notifItem.id,
-          title: (data.title || 'Notification').replace(/^🔔\s*/, ''),
-          description: data.description || '',
-          type: data.type || 'SYSTEM',
-          timestamp: data.timestamp || 'now',
-          url: data.url,
-          referenceId: data.referenceId,
-          referenceType: data.referenceType,
-        });
+        const cleanTitle = (data.title || 'Notification').replace(/^🔔\s*/, '');
+        if (isReminderNotificationType(data.type, data.referenceType, cleanTitle)) {
+          if (Capacitor.isNativePlatform()) {
+            pushNotificationService.showImmediateReminderPush(cleanTitle, data.description || '', {
+              id: notifItem.id,
+              type: 'REMINDER',
+              referenceId: data.referenceId,
+              referenceType: data.referenceType,
+              url: data.url,
+            });
+          }
+          // 2. Show centered screen Reminder Alert Modal + continuous tune on both Web & Native
+          dispatchReminderAlertModal({
+            id: notifItem.id,
+            title: cleanTitle,
+            description: data.description || '',
+            url: data.url,
+            referenceId: data.referenceId,
+            referenceType: data.referenceType,
+          });
+        } else {
+          // 2. Trigger Apple HIG in-app notification popup banner on the web app
+          notificationBannerService.show({
+            id: notifItem.id,
+            title: cleanTitle,
+            description: data.description || '',
+            type: data.type || 'SYSTEM',
+            timestamp: data.timestamp || 'now',
+            url: data.url,
+            referenceId: data.referenceId,
+            referenceType: data.referenceType,
+          });
+        }
 
         // 3. Notify subscribers
         for (const listener of this.notificationListeners) {

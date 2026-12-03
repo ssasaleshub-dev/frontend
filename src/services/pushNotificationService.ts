@@ -11,10 +11,12 @@ import {
   PushNotificationSchema,
   ActionPerformed,
 } from '@capacitor/push-notifications';
+import { LocalNotifications } from '@capacitor/local-notifications';
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getMessaging, getToken, onMessage, isSupported } from 'firebase/messaging';
 import axiosClient from './api/axiosClient';
 import { resolveNotificationTarget } from '../utils/notificationNavigation';
+import { dispatchReminderAlertModal, isReminderNotificationType } from './reminderAlertService';
 
 const FCM_TOKEN_STORAGE_KEY = 'ssa_fcm_token';
 const VAPID_KEY = 'BDrOMLhjXKW08RO8-cYa5EH3aQM4SFLvDYL1HAyRiiuz4iBUaofBBU7hPIdYfokjvgMAuMsjh0HcxVF8_w_bISI';
@@ -105,6 +107,29 @@ class PushNotificationService {
               }
 
               m.default.addNotification(candidateNotif, false);
+
+              // Reminder pushes show both a native OS push banner AND the centered screen modal UI + tune
+              if (
+                isReminderNotificationType(
+                  String(candidateNotif.type || ''),
+                  candidateNotif.referenceType,
+                  title
+                )
+              ) {
+                this.showImmediateReminderPush(title, message, {
+                  ...data,
+                  type: 'REMINDER',
+                });
+                dispatchReminderAlertModal({
+                  id: String(candidateNotif.referenceId || `fcm-${Date.now()}`),
+                  title,
+                  description: message,
+                  referenceId: candidateNotif.referenceId,
+                  referenceType: candidateNotif.referenceType,
+                  leadId: data.leadId,
+                  url: data.url || data.route,
+                });
+              }
             })
             .catch(() => {});
 
@@ -144,6 +169,24 @@ class PushNotificationService {
                 referenceId: data.referenceId || data.leadId || data.eventId,
                 referenceType: data.referenceType || (data.leadId ? 'LEAD' : data.eventId ? 'EVENT' : undefined),
               }, false);
+
+              if (
+                isReminderNotificationType(
+                  String(data.type || ''),
+                  String(data.referenceType || ''),
+                  title
+                )
+              ) {
+                dispatchReminderAlertModal({
+                  id: String(data.referenceId || data.eventId || `fcm-tap-${Date.now()}`),
+                  title,
+                  description: message,
+                  referenceId: data.referenceId || data.eventId,
+                  referenceType: data.referenceType || 'EVENT',
+                  leadId: data.leadId,
+                  url: data.url || data.route,
+                });
+              }
             })
             .catch(() => {});
 
@@ -169,6 +212,25 @@ class PushNotificationService {
           );
         }
       );
+
+      // Listen for taps on immediate native reminder notifications
+      await LocalNotifications.addListener('localNotificationActionPerformed', (action) => {
+        const extra = (action.notification?.extra || {}) as Record<string, any>;
+        const title = action.notification?.title || extra.title || 'Reminder Alert';
+        const message = action.notification?.body || extra.body || '';
+
+        if (isReminderNotificationType(extra.type, extra.referenceType, title)) {
+          dispatchReminderAlertModal({
+            id: String(extra.id || extra.referenceId || `local-${Date.now()}`),
+            title,
+            description: message,
+            referenceId: extra.referenceId,
+            referenceType: extra.referenceType || 'EVENT',
+            leadId: extra.leadId,
+            url: extra.url,
+          });
+        }
+      }).catch(() => {});
 
       // 3. Check existing permission status
       const permStatus = await PushNotifications.checkPermissions().catch(() => null);
@@ -223,6 +285,45 @@ class PushNotificationService {
       }
     } catch (e) {
       console.warn('[PushNotifications] Channel creation warning:', e);
+    }
+  }
+
+  /**
+   * Show an immediate native push/tray notification for due reminders without using AlarmManager.
+   */
+  public showImmediateReminderPush(
+    title: string,
+    body: string,
+    extra?: Record<string, any>
+  ): void {
+    if (!Capacitor.isNativePlatform()) return;
+    try {
+      const cleanTitle = (title || 'Reminder Alert').replace(/^🔔\s*/, '');
+      const cleanBody = body || cleanTitle;
+      const seed = String(extra?.id || extra?.referenceId || Date.now());
+      let hash = 0;
+      for (let i = 0; i < seed.length; i++) {
+        hash = (hash * 31 + seed.charCodeAt(i)) & 0x7fffffff;
+      }
+      const notifId = hash || Math.floor(Date.now() % 2147483000);
+
+      LocalNotifications.schedule({
+        notifications: [
+          {
+            id: notifId,
+            title: cleanTitle,
+            body: cleanBody,
+            channelId: 'fcm_default_channel',
+            extra: {
+              ...extra,
+              title: cleanTitle,
+              body: cleanBody,
+            },
+          },
+        ],
+      }).catch(() => {});
+    } catch {
+      // ignore local notification failures on unsupported environments
     }
   }
 
@@ -559,8 +660,14 @@ class PushNotificationService {
 
       m.default.addNotification(candidateNotif);
 
+      const isReminder = isReminderNotificationType(
+        String(candidateNotif.type || ''),
+        candidateNotif.referenceType,
+        title
+      );
+
       // 3. Native browser desktop notification (visible even when user is on another tab/window)
-      if (Notification.permission === 'granted') {
+      if (!isReminder && Notification.permission === 'granted') {
         try {
           const desktopNotif = new Notification(title, {
             body: body,

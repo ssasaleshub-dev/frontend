@@ -30,6 +30,7 @@ import TermsOfService from './pages/TermsOfService';
 import pushNotificationService from './services/pushNotificationService';
 import callTrackingService from './services/callTrackingService';
 import PostCallOutcomeModal from './components/calls/PostCallOutcomeModal';
+import ReminderAlertModal from './components/ReminderAlertModal';
 import { useAuth } from './context/AuthContext';
 import { isAdmin as checkIsAdmin } from './utils/rbac';
 
@@ -181,19 +182,39 @@ function ModalScrollLockManager() {
     ].join(', ');
 
     let isLocked = false;
+    let isFixedBodyLock = false;
     let savedScrollY = 0;
     let touchStartY = 0;
+
+    const isElementActuallyVisible = (el: HTMLElement): boolean => {
+      if (el.getClientRects().length === 0) return false;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return false;
+      let cur: HTMLElement | null = el;
+      while (cur && cur !== document.body && cur !== document.documentElement) {
+        const st = window.getComputedStyle(cur);
+        if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') {
+          return false;
+        }
+        cur = cur.parentElement;
+      }
+      return true;
+    };
 
     const hasActiveModal = (): boolean => {
       const candidates = document.querySelectorAll<HTMLElement>(MODAL_SELECTOR);
       for (const el of candidates) {
-        const st = window.getComputedStyle(el);
-        if (st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0') {
+        if (isElementActuallyVisible(el)) {
           return true;
         }
       }
       return false;
     };
+
+    const shouldUseFixedBodyLock = () =>
+      window.innerWidth < 768 ||
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 
     const findScrollableParent = (target: EventTarget | null): HTMLElement | null => {
       let cur = target instanceof HTMLElement ? target : null;
@@ -214,24 +235,32 @@ function ModalScrollLockManager() {
       savedScrollY = window.scrollY || window.pageYOffset || 0;
       document.documentElement.classList.add('modal-open');
       document.body.classList.add('modal-open');
-      document.body.style.position = 'fixed';
-      document.body.style.top = `-${savedScrollY}px`;
-      document.body.style.left = '0';
-      document.body.style.right = '0';
-      document.body.style.width = '100%';
+      // Only use position:fixed lock on mobile/touch viewports so desktop sticky sidebars never shift
+      if (shouldUseFixedBodyLock()) {
+        isFixedBodyLock = true;
+        document.body.style.position = 'fixed';
+        document.body.style.top = `-${savedScrollY}px`;
+        document.body.style.left = '0';
+        document.body.style.right = '0';
+        document.body.style.width = '100%';
+      }
     };
 
     const unlockScroll = () => {
       if (!isLocked) return;
       isLocked = false;
+      const restoreY = isFixedBodyLock;
+      isFixedBodyLock = false;
       document.documentElement.classList.remove('modal-open');
       document.body.classList.remove('modal-open');
-      document.body.style.position = '';
-      document.body.style.top = '';
-      document.body.style.left = '';
-      document.body.style.right = '';
-      document.body.style.width = '';
-      window.scrollTo(0, savedScrollY);
+      if (restoreY) {
+        document.body.style.position = '';
+        document.body.style.top = '';
+        document.body.style.left = '';
+        document.body.style.right = '';
+        document.body.style.width = '';
+        window.scrollTo(0, savedScrollY);
+      }
     };
 
     const syncLock = () => {
@@ -306,6 +335,7 @@ export default function App() {
           <MobileKeyboardManager />
           <ModalScrollLockManager />
           <PostCallOutcomeModal />
+          <ReminderAlertModal />
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route path="/privacy" element={<PrivacyPolicy />} />

@@ -379,7 +379,7 @@ export default function Layout() {
 
       {/* Apple macOS Frosted Sidebar */}
       <aside
-        className={`fixed md:sticky top-0 z-30 inset-y-0 left-0 bg-[#0d1627]/95 backdrop-blur-2xl text-white flex flex-col justify-between border-r border-white/5 transition-all duration-200 ease-out md:translate-x-0 ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        className={`fixed md:sticky top-0 z-30 inset-y-0 left-0 md:self-start bg-[#0d1627]/95 backdrop-blur-2xl text-white flex flex-col justify-between border-r border-white/5 transition-all duration-200 ease-out md:translate-x-0 ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
           } ${sidebarCollapsed ? 'w-18' : 'w-60'} h-screen shrink-0`}
       >
         <div className="flex flex-col flex-1 min-h-0">

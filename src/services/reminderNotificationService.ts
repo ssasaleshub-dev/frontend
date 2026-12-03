@@ -4,6 +4,7 @@
  * Supports Indian Calendar, Gazetted Holidays, Candidate Callbacks & Real-time Internal Alerts.
  */
 
+import { Capacitor } from '@capacitor/core';
 import notificationApiService, {
   CalendarEventDTO,
   NotificationDTO,
@@ -13,6 +14,7 @@ import notificationApiService, {
 } from './api/notificationService';
 import pushNotificationService from './pushNotificationService';
 import notificationBannerService from './banner/notificationBannerService';
+import { dispatchReminderAlertModal, isReminderNotificationType } from './reminderAlertService';
 import { toLocalDateString, format12HourTime, IST_TIMEZONE, cleanNotificationMessage } from '../utils/dateTimeUtils';
 import { resolveNotificationTarget } from '../utils/notificationNavigation';
 import {
@@ -233,6 +235,8 @@ class ReminderNotificationService {
         }
         finalEvent = savedOnServer;
       }
+      // Check right away in case the saved reminder time is the current minute ("Starting right now")
+      setTimeout(() => this.checkDueReminders(), 150);
     } catch (apiErr) {
       // Only the server can send the reminder (push/email, and it works when the app is closed),
       // so a reminder it did not accept must not be shown as scheduled.
@@ -1013,24 +1017,53 @@ class ReminderNotificationService {
     window.dispatchEvent(new CustomEvent('ssa_notifications_updated'));
 
     if (showBanner) {
-      // Trigger browser notification
-      this.sendBrowserNotification(newItem.title, newItem.message);
+      const cleanTitle = newItem.title.replace(/^🔔\s*/, '');
+      const isReminder = isReminderNotificationType(newItem.type, newItem.referenceType, cleanTitle);
 
-      // Trigger Apple HIG In-App Notification Banner Popup
-      try {
-        notificationBannerService.show({
+      if (isReminder) {
+        // 1. OS / Browser notification (Web Notification API + Native Android LocalNotification push)
+        if (Capacitor.isNativePlatform()) {
+          pushNotificationService.showImmediateReminderPush(cleanTitle, newItem.message, {
+            id: newItem.id,
+            type: 'REMINDER',
+            referenceId: newItem.referenceId,
+            referenceType: newItem.referenceType,
+            url: resolveNotificationTarget(newItem)?.path || '/calendar',
+          });
+        } else {
+          this.sendBrowserNotification(cleanTitle, newItem.message);
+        }
+
+        // 2. Centered screen modal UI + continuous looping reminder tune (both Web & Native)
+        dispatchReminderAlertModal({
           id: newItem.id,
-          title: newItem.title.replace(/^🔔\s*/, ''),
+          title: cleanTitle,
           description: newItem.message,
-          type: (newItem.type as any) || 'REMINDER',
-          timestamp: 'now',
-          durationMs: 5000,
+          scheduledFor: newItem.scheduledFor,
           referenceId: newItem.referenceId,
           referenceType: newItem.referenceType,
           url: resolveNotificationTarget(newItem)?.path || '/calendar',
         });
-      } catch (bannerErr) {
-        console.warn('Banner show error:', bannerErr);
+      } else {
+        // Trigger browser notification
+        this.sendBrowserNotification(newItem.title, newItem.message);
+
+        // Trigger Apple HIG In-App Notification Banner Popup
+        try {
+          notificationBannerService.show({
+            id: newItem.id,
+            title: cleanTitle,
+            description: newItem.message,
+            type: (newItem.type as any) || 'SYSTEM',
+            timestamp: 'now',
+            durationMs: 5000,
+            referenceId: newItem.referenceId,
+            referenceType: newItem.referenceType,
+            url: resolveNotificationTarget(newItem)?.path || '/calendar',
+          });
+        } catch (bannerErr) {
+          console.warn('Banner show error:', bannerErr);
+        }
       }
     }
 
@@ -1310,9 +1343,9 @@ class ReminderNotificationService {
         const leadOffset = (Number(evt.remindBeforeMinutes) || 0) * 60 * 1000;
         const triggerTime = eventDateTime.getTime() - leadOffset;
 
-        // Any reminder whose scheduled time is ALREADY in the past on startup and was never
-        // notified: record it in the inbox (no banner), then mark notified so it never re-fires.
-        if (triggerTime <= now) {
+        // Only treat reminders MORE than DUE_WINDOW_MS past as missed!
+        // Reminders within [0, DUE_WINDOW_MS] remain active so checkDueReminders() shows the alert modal & tune.
+        if (now - triggerTime > DUE_WINDOW_MS) {
           if (!notified.has(strId)) {
             this.recordMissedReminder(evt, eventDateTime, triggerTime);
           }
@@ -1332,23 +1365,37 @@ class ReminderNotificationService {
   public startBackgroundWorkers() {
     if (this.checkInterval) return;
 
-    // Check reminders locally in memory every 10 seconds for real-time exact-minute responsiveness
+    // Check reminders locally in memory every 5 seconds for real-time exact-minute responsiveness
     this.checkInterval = setInterval(() => {
       this.checkDueReminders();
-    }, 10000);
+    }, 5000);
+
+    if (typeof window !== 'undefined') {
+      const checkOnWake = () => {
+        if (document.visibilityState === 'visible') {
+          this.checkDueReminders();
+        }
+      };
+      document.addEventListener('visibilitychange', checkOnWake);
+      window.addEventListener('focus', () => this.checkDueReminders());
+    }
 
     setInterval(() => {
       const loggedIn = Boolean(localStorage.getItem('id_token') || localStorage.getItem('ssa_id_token'));
-      if (loggedIn) this.fetchEvents(undefined, true).catch(() => {});
+      if (loggedIn) {
+        this.fetchEvents(undefined, true)
+          .then(() => this.checkDueReminders())
+          .catch(() => {});
+      }
     }, EVENTS_REFRESH_MS);
 
-    // Initial snapshot load on startup: fetch events and notifications, mark existing past events as already notified silently (NO BANNER ON REFRESH!)
+    // Initial snapshot load on startup: mark >10m old events as missed silently, then immediately trigger any due within window
     setTimeout(async () => {
       try {
         const events = await this.fetchEvents();
         this.fetchNotifications();
-        // Silently mark past events as notified so they NEVER trigger banners on page reload
         this.markPastEventsNotified(events);
+        this.checkDueReminders();
       } catch {}
     }, 1200);
   }
@@ -1440,8 +1487,34 @@ class ReminderNotificationService {
                 referenceType: 'EVENT',
                 scheduledFor: eventDateTime.toISOString(),
               },
-              true // Show banner with iPhone sound & 5s auto-hide
+              true
             );
+          } else {
+            // Notification row already arrived in cache (e.g. server poll), still show alert UI & push once at due time
+            const cleanTitle = evt.title.replace(/^🔔\s*/, '');
+            if (Capacitor.isNativePlatform()) {
+              pushNotificationService.showImmediateReminderPush(cleanTitle, msg, {
+                id: strId,
+                type: 'REMINDER',
+                referenceId: evt.id,
+                referenceType: 'EVENT',
+                leadId: evt.candidateId,
+                url: evt.candidateId ? `/leads/${evt.candidateId}` : '/calendar',
+              });
+            } else {
+              this.sendBrowserNotification(cleanTitle, msg);
+            }
+            dispatchReminderAlertModal({
+              id: `event_${strId}`,
+              title: cleanTitle,
+              description: msg,
+              scheduledFor: eventDateTime.toISOString(),
+              referenceId: evt.id,
+              referenceType: 'EVENT',
+              leadId: evt.candidateId,
+              candidateName: cleanCandidate || undefined,
+              url: evt.candidateId ? `/leads/${evt.candidateId}` : '/calendar',
+            });
           }
         } else if (diffMs > DUE_WINDOW_MS) {
           // Already past (e.g. browser was sleeping): record in inbox without a banner, then mark notified

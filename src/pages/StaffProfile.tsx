@@ -916,8 +916,9 @@ export default function StaffProfile() {
       </div>
 
       {/* Change Password Dialog Modal - Clean 2-Step Flow */}
+      {showPasswordModal && (
       <div
-        className={`ov ${showPasswordModal ? 'show' : ''}`}
+        className="ov show"
         id="ov"
         onClick={(e) => {
           if (e.target === e.currentTarget) handleClosePasswordModal();
@@ -1200,6 +1201,7 @@ export default function StaffProfile() {
           </div>
         )}
       </div>
+      )}
 
       {/* Web check-in waiting for approval on the phone */}
       <PhoneApprovalSheet expiresAt={phoneApproval?.expiresAt ?? null} onCancel={cancelPhoneApproval} />
