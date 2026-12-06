@@ -101,6 +101,9 @@ let alarmActive = false;
 let alarmAudio: HTMLAudioElement | null = null;
 let alarmTimer: ReturnType<typeof setInterval> | null = null;
 let unlockHandler: (() => void) | null = null;
+let alarmLimit: ReturnType<typeof setTimeout> | null = null;
+/** An unattended desk must not ring forever. The popup stays; only the sound stops. */
+const MAX_ALARM_MS = 60 * 1000;
 
 function clearUnlockListener(): void {
   if (unlockHandler && typeof window !== 'undefined') {
@@ -114,6 +117,10 @@ function clearUnlockListener(): void {
 export function stopReminderAlarmLoop(): void {
   alarmActive = false;
   clearUnlockListener();
+  if (alarmLimit) {
+    clearTimeout(alarmLimit);
+    alarmLimit = null;
+  }
   if (alarmTimer) {
     clearInterval(alarmTimer);
     alarmTimer = null;
@@ -138,6 +145,7 @@ export function startReminderAlarmLoop(): void {
   stopReminderAlarmLoop();
   stopTone();
   alarmActive = true;
+  alarmLimit = setTimeout(stopReminderAlarmLoop, MAX_ALARM_MS);
 
   let url: string | null = null;
   try {

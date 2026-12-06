@@ -130,7 +130,13 @@ export function resolveNotificationTarget(
     return { path: '/attendance' };
   }
 
-  // 3. Calendar / Reminder / Event notifications
+  // 3. Calendar / Reminder / Event notifications (a reminder about a lead opens that lead)
+  if (type === 'REMINDER') {
+    const reminderLeadId = resolveValidLeadId(item.leadId);
+    if (reminderLeadId) {
+      return { path: `/leads/${encryptLeadId(reminderLeadId)}` };
+    }
+  }
   if (
     type === 'REMINDER' ||
     refType === 'EVENT' ||

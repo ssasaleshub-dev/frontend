@@ -72,6 +72,7 @@ const EVENTS_REFRESH_MS = 60 * 1000;
 
 class ReminderNotificationService {
   private checkInterval: any = null;
+  private seenPendingIds = new Set<string>();
 
   constructor() {
     this.initDefaultData();
@@ -161,6 +162,12 @@ class ReminderNotificationService {
       try {
         const serverEvents = await notificationApiService.getEvents(params);
         if (Array.isArray(serverEvents)) {
+          const notified = this.getNotifiedEventIds();
+          serverEvents.forEach((evt) => {
+            if (evt?.id && !evt.isCompleted && !evt.notificationSent && !notified.has(String(evt.id))) {
+              this.seenPendingIds.add(String(evt.id));
+            }
+          });
           this.lastFetchEventsTime = Date.now();
           localStorage.setItem(EVENTS_CACHE_KEY, JSON.stringify(serverEvents));
           window.dispatchEvent(new CustomEvent('ssa_events_updated'));
@@ -211,6 +218,7 @@ class ReminderNotificationService {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
+    this.seenPendingIds.add(String(newId));
 
     // Update local cache immediately for zero-latency response
     const cached = this.getCachedEvents();
@@ -226,11 +234,12 @@ class ReminderNotificationService {
         id: newId,
       });
       if (savedOnServer && savedOnServer.id) {
-        // Replace temp ID with server ID
-        const idx = cached.findIndex((e) => e.id === newId);
+        this.seenPendingIds.add(String(savedOnServer.id));
+        const latestCache = this.getCachedEvents();
+        const idx = latestCache.findIndex((e) => e.id === newId);
         if (idx !== -1) {
-          cached[idx] = savedOnServer;
-          localStorage.setItem(EVENTS_CACHE_KEY, JSON.stringify(cached));
+          latestCache[idx] = savedOnServer;
+          localStorage.setItem(EVENTS_CACHE_KEY, JSON.stringify(latestCache));
           window.dispatchEvent(new CustomEvent('ssa_events_updated'));
         }
         finalEvent = savedOnServer;
@@ -1018,24 +1027,11 @@ class ReminderNotificationService {
 
     if (showBanner) {
       const cleanTitle = newItem.title.replace(/^🔔\s*/, '');
-      const isReminder = isReminderNotificationType(newItem.type, newItem.referenceType, cleanTitle);
+      const isReminder = isReminderNotificationType(newItem.type);
 
       if (isReminder) {
-        // 1. OS / Browser notification (Web Notification API + Native Android LocalNotification push)
-        if (Capacitor.isNativePlatform()) {
-          pushNotificationService.showImmediateReminderPush(cleanTitle, newItem.message, {
-            id: newItem.id,
-            type: 'REMINDER',
-            referenceId: newItem.referenceId,
-            referenceType: newItem.referenceType,
-            url: resolveNotificationTarget(newItem)?.path || '/calendar',
-          });
-        } else {
-          this.sendBrowserNotification(cleanTitle, newItem.message);
-        }
-
-        // 2. Centered screen modal UI + continuous looping reminder tune (both Web & Native)
-        dispatchReminderAlertModal({
+        // Popup and looping tone; on web also a desktop notification
+        const opened = dispatchReminderAlertModal({
           id: newItem.id,
           title: cleanTitle,
           description: newItem.message,
@@ -1044,6 +1040,9 @@ class ReminderNotificationService {
           referenceType: newItem.referenceType,
           url: resolveNotificationTarget(newItem)?.path || '/calendar',
         });
+        if (opened && !Capacitor.isNativePlatform()) {
+          this.sendBrowserNotification(cleanTitle, newItem.message, newItem.referenceId);
+        }
       } else {
         // Trigger browser notification
         this.sendBrowserNotification(newItem.title, newItem.message);
@@ -1413,8 +1412,9 @@ class ReminderNotificationService {
       if (!evt.id) return;
       const strId = String(evt.id);
 
-      // If already completed or already notified, DO NOTHING
-      if (evt.isCompleted || evt.notificationSent || notified.has(strId)) {
+      // If already completed or locally notified, DO NOTHING.
+      // Only skip via server notificationSent if this device wasn't actively waiting on it this session.
+      if (evt.isCompleted || notified.has(strId) || (evt.notificationSent && !this.seenPendingIds.has(strId))) {
         return;
       }
 
@@ -1492,19 +1492,7 @@ class ReminderNotificationService {
           } else {
             // Notification row already arrived in cache (e.g. server poll), still show alert UI & push once at due time
             const cleanTitle = evt.title.replace(/^🔔\s*/, '');
-            if (Capacitor.isNativePlatform()) {
-              pushNotificationService.showImmediateReminderPush(cleanTitle, msg, {
-                id: strId,
-                type: 'REMINDER',
-                referenceId: evt.id,
-                referenceType: 'EVENT',
-                leadId: evt.candidateId,
-                url: evt.candidateId ? `/leads/${evt.candidateId}` : '/calendar',
-              });
-            } else {
-              this.sendBrowserNotification(cleanTitle, msg);
-            }
-            dispatchReminderAlertModal({
+            const opened = dispatchReminderAlertModal({
               id: `event_${strId}`,
               title: cleanTitle,
               description: msg,
@@ -1515,6 +1503,9 @@ class ReminderNotificationService {
               candidateName: cleanCandidate || undefined,
               url: evt.candidateId ? `/leads/${evt.candidateId}` : '/calendar',
             });
+            if (opened && !Capacitor.isNativePlatform()) {
+              this.sendBrowserNotification(cleanTitle, msg, strId);
+            }
           }
         } else if (diffMs > DUE_WINDOW_MS) {
           // Already past (e.g. browser was sleeping): record in inbox without a banner, then mark notified
@@ -1547,13 +1538,15 @@ class ReminderNotificationService {
     return false;
   }
 
-  private sendBrowserNotification(title: string, body: string) {
+  private sendBrowserNotification(title: string, body: string, eventId?: string | number) {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     if (Notification.permission === 'granted') {
       const options: NotificationOptions = {
         body,
         icon: '/brand-logo.jpg',
         badge: '/brand-logo.jpg',
+        // Same tag as the server's web push, so the browser shows one, not two
+        ...(eventId ? { tag: `event_${eventId}` } : {}),
       };
 
       if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {

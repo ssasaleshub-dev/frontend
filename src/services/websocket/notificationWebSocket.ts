@@ -10,7 +10,6 @@ import { Capacitor } from '@capacitor/core';
 import notificationBannerService from '../banner/notificationBannerService';
 import reminderNotificationService from '../reminderNotificationService';
 import { dispatchReminderAlertModal, isReminderNotificationType } from '../reminderAlertService';
-import pushNotificationService from '../pushNotificationService';
 import { withAccessToken } from './socketAuth';
 
 export interface WsNotificationPayload {
@@ -160,16 +159,7 @@ class NotificationWebSocket {
         reminderNotificationService.addIncomingNotification(notifItem);
 
         const cleanTitle = (data.title || 'Notification').replace(/^🔔\s*/, '');
-        if (isReminderNotificationType(data.type, data.referenceType, cleanTitle)) {
-          if (Capacitor.isNativePlatform()) {
-            pushNotificationService.showImmediateReminderPush(cleanTitle, data.description || '', {
-              id: notifItem.id,
-              type: 'REMINDER',
-              referenceId: data.referenceId,
-              referenceType: data.referenceType,
-              url: data.url,
-            });
-          }
+        if (isReminderNotificationType(data.type)) {
           // 2. Show centered screen Reminder Alert Modal + continuous tune on both Web & Native
           dispatchReminderAlertModal({
             id: notifItem.id,

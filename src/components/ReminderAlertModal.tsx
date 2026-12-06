@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Bell, Calendar, ExternalLink, Volume2, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -11,11 +11,25 @@ import {
 } from '../utils/reminderTone';
 import { formatIndianDateTime, cleanNotificationTitle, cleanNotificationMessage } from '../utils/dateTimeUtils';
 import { resolveNotificationTarget } from '../utils/notificationNavigation';
+import { useAuth } from '../context/AuthContext';
 import reminderNotificationService from '../services/reminderNotificationService';
 
 export const ReminderAlertModal: React.FC = () => {
   const [queue, setQueue] = useState<ReminderAlertPayload[]>([]);
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const hadUser = useRef(false);
+
+  // Signing out silences the alarm and drops the previous person's reminders
+  useEffect(() => {
+    if (user) {
+      hadUser.current = true;
+    } else if (hadUser.current) {
+      hadUser.current = false;
+      setQueue([]);
+      stopReminderAlarmLoop();
+    }
+  }, [user]);
 
   useEffect(() => {
     const onReminderOpen = (e: Event) => {
@@ -139,7 +153,7 @@ export const ReminderAlertModal: React.FC = () => {
 
           <div className="flex items-center gap-1.5 pt-1 text-[11px] font-medium text-blue-700">
             <Volume2 size={13} className="shrink-0 animate-pulse" />
-            <span>Playing reminder tone — click a button below to stop</span>
+            <span>Reminder tone — dismiss to stop</span>
           </div>
         </div>
 
