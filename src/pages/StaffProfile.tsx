@@ -1276,9 +1276,8 @@ export default function StaffProfile() {
                         callLogId={log.id}
                         recordingUrl={log.recordingUrl}
                         leadId={log.leadId}
-                        showDownload={false}
                         className="flex items-center gap-2 mt-1"
-                        audioClassName="flex-1 h-9"
+                        playerClassName="flex-1"
                         onDeleted={(deletedId) =>
                           setCallHistoryLogs((prev) =>
                             prev.map((l) =>

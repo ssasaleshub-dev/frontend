@@ -7,6 +7,8 @@ import {
   Edit3,
 } from 'lucide-react';
 import CallRecordingPlayer from './CallRecordingPlayer';
+import { useAuth } from '../../context/AuthContext';
+import { isAdmin } from '../../utils/rbac';
 import callLogsService, {
   formatCallDuration,
   formatCallDirectionLabel,
@@ -41,6 +43,9 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
   leadIdOrToken,
   onCountChange,
 }) => {
+  const { user } = useAuth();
+  const adminUser = isAdmin(user);
+
   const [logs, setLogs] = useState<CallLogDTO[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -89,6 +94,7 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
   }, [loadLogs]);
 
   const startEdit = (log: CallLogDTO) => {
+    if (!adminUser) return;
     const isOutgoing = log.direction === 'OUTGOING';
     const duration = Number(log.durationSeconds) || 0;
     let initialStatus: CallStatus = log.status || 'CONNECTED';
@@ -103,6 +109,7 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
   };
 
   const handleSaveEdit = async (logId: string | number) => {
+    if (!adminUser) return;
     setSavingId(logId);
     try {
       const updated = await callLogsService.updateCallLog(logId, {
@@ -194,7 +201,7 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
                       {log.agentName || log.agentLogin ? `${log.agentName || log.agentLogin} · ` : ''}
                       {timestamp ? formatIndianDateTime(timestamp) : '—'}
                     </span>
-                    {!isEditing && (
+                    {adminUser && !isEditing && (
                       <button
                         type="button"
                         onClick={() => startEdit(log)}
@@ -208,7 +215,7 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
                 </div>
 
                 {/* Notes display or inline editor */}
-                {isEditing ? (
+                {adminUser && isEditing ? (
                   <div className="ml-5 p-2.5 bg-slate-50 border border-slate-200 rounded space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <select

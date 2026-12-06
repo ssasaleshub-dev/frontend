@@ -1,34 +1,107 @@
-import React, { useState } from 'react';
-import { Download, Loader2, Trash2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Loader2, Pause, Play, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useAlert } from '../../context/AlertContext';
 import { isAdmin } from '../../utils/rbac';
 import callLogsService from '../../services/api/callLogsService';
 
+let activeAudioEl: HTMLAudioElement | null = null;
+
+function formatShortTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const total = Math.floor(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
 interface CallRecordingPlayerProps {
   callLogId: string | number;
   recordingUrl: string;
   leadId?: string | number | null;
-  showDownload?: boolean;
   className?: string;
-  audioClassName?: string;
+  playerClassName?: string;
   onDeleted?: (callLogId: string | number) => void;
 }
 
-/** Inline audio player for a call recording with admin-only delete action. */
+/**
+ * iOS-style listen-only call recording player.
+ * Hides download controls for all users; shows delete action for admins only.
+ */
 export const CallRecordingPlayer: React.FC<CallRecordingPlayerProps> = ({
   callLogId,
   recordingUrl,
   leadId,
-  showDownload = true,
   className = 'flex items-center gap-2',
-  audioClassName = 'h-8 w-full max-w-md',
+  playerClassName = 'w-full max-w-md',
   onDeleted,
 }) => {
   const { user } = useAuth();
   const { showAlert, showConfirm } = useAlert();
-  const [deleting, setDeleting] = useState(false);
   const adminUser = isAdmin(user);
+
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [loadError, setLoadError] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const pauseSelf = () => {
+    const el = audioRef.current;
+    if (el && !el.paused) {
+      el.pause();
+    }
+    if (el && activeAudioEl === el) {
+      activeAudioEl = null;
+    }
+    setIsPlaying(false);
+  };
+
+  useEffect(() => {
+    const el = audioRef.current;
+    return () => {
+      if (el) {
+        el.pause();
+        if (activeAudioEl === el) {
+          activeAudioEl = null;
+        }
+      }
+    };
+  }, []);
+
+  const togglePlay = async () => {
+    const el = audioRef.current;
+    if (!el || loadError) return;
+
+    if (!el.paused) {
+      pauseSelf();
+      return;
+    }
+
+    if (activeAudioEl && activeAudioEl !== el) {
+      activeAudioEl.pause();
+    }
+    activeAudioEl = el;
+
+    try {
+      await el.play();
+      setIsPlaying(true);
+    } catch {
+      if (activeAudioEl === el) activeAudioEl = null;
+      setIsPlaying(false);
+      setLoadError(true);
+    }
+  };
+
+  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const el = audioRef.current;
+    const next = Number(e.target.value);
+    setCurrentTime(next);
+    if (el && Number.isFinite(next)) {
+      el.currentTime = next;
+    }
+  };
 
   const handleDelete = async () => {
     if (!adminUser || deleting) return;
@@ -40,6 +113,7 @@ export const CallRecordingPlayer: React.FC<CallRecordingPlayerProps> = ({
     });
     if (!confirmed) return;
 
+    pauseSelf();
     setDeleting(true);
     try {
       await callLogsService.deleteRecording(callLogId);
@@ -57,22 +131,88 @@ export const CallRecordingPlayer: React.FC<CallRecordingPlayerProps> = ({
     }
   };
 
+  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
+
   return (
-    <div className={className}>
-      <audio controls preload="metadata" src={recordingUrl} className={audioClassName} />
-      {showDownload && (
-        <a
-          href={recordingUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          download
-          className="p-1.5 text-slate-400 hover:text-slate-700 rounded cursor-pointer shrink-0"
-          title="Download recording"
-          aria-label="Download recording"
+    <div className={className} onContextMenu={(e) => e.preventDefault()}>
+      <audio
+        ref={audioRef}
+        src={recordingUrl}
+        preload="metadata"
+        controlsList="nodownload noplaybackrate"
+        onLoadedMetadata={(e) => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) setDuration(d);
+        }}
+        onDurationChange={(e) => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) setDuration(d);
+        }}
+        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+        onPause={() => setIsPlaying(false)}
+        onPlay={() => setIsPlaying(true)}
+        onEnded={(e) => {
+          setIsPlaying(false);
+          setCurrentTime(0);
+          if (activeAudioEl === e.currentTarget) activeAudioEl = null;
+        }}
+        onError={() => {
+          setIsPlaying(false);
+          setLoadError(true);
+        }}
+        className="hidden"
+      />
+
+      <div
+        className={`h-9 px-2 rounded-full bg-[#f2f2f7] border border-black/[0.05] flex items-center gap-2.5 select-none ${playerClassName}`}
+      >
+        <button
+          type="button"
+          onClick={togglePlay}
+          disabled={loadError}
+          aria-label={isPlaying ? 'Pause recording' : 'Play recording'}
+          className="w-6 h-6 rounded-full bg-[#007aff] text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 transition-transform active:scale-95"
         >
-          <Download size={14} />
-        </a>
-      )}
+          {isPlaying ? (
+            <Pause size={11} fill="currentColor" strokeWidth={2} />
+          ) : (
+            <Play size={11} fill="currentColor" strokeWidth={2} className="ml-0.5" />
+          )}
+        </button>
+
+        {loadError ? (
+          <span className="flex-1 text-[11px] text-[#8e8e93] truncate">Recording unavailable</span>
+        ) : (
+          <div className="relative flex-1 h-5 flex items-center">
+            <div className="w-full h-1 rounded-full bg-[#d1d1d6] overflow-hidden pointer-events-none">
+              <div
+                className="h-full bg-[#007aff] rounded-full transition-[width] duration-75"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+            <div
+              className="w-2.5 h-2.5 rounded-full bg-[#007aff] shadow-sm absolute top-1/2 -translate-y-1/2 -translate-x-1/2 pointer-events-none"
+              style={{ left: `${progressPct}%` }}
+            />
+            <input
+              type="range"
+              min={0}
+              max={duration || 0}
+              step={0.1}
+              value={currentTime}
+              onChange={handleSeek}
+              disabled={!duration}
+              aria-label="Seek recording"
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-default"
+            />
+          </div>
+        )}
+
+        <span className="text-[11px] font-medium text-[#636366] tabular-nums shrink-0 pr-1.5">
+          {formatShortTime(currentTime)} / {formatShortTime(duration)}
+        </span>
+      </div>
+
       {adminUser && (
         <button
           type="button"

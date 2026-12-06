@@ -137,27 +137,8 @@ export const callLogsService = {
     });
   },
 
-  deleteRecording: async (callLogId: string | number): Promise<CallLogDTO | void> => {
-    try {
-      return await axiosClient.delete<CallLogDTO | void>(
-        `/api/call-logs/${callLogId}/recording`
-      );
-    } catch (err: any) {
-      const status = err?.status ?? err?.response?.status;
-      if (status === 404 || status === 405) {
-        const patched = await axiosClient.patch<CallLogDTO>(`/api/call-logs/${callLogId}`, {
-          recordingUrl: null,
-        });
-        if (patched && patched.recordingUrl) {
-          throw new Error(
-            'Unable to delete call recording: server endpoint /api/call-logs/{id}/recording is not available.'
-          );
-        }
-        return patched;
-      }
-      throw err;
-    }
-  },
+  deleteRecording: (callLogId: string | number): Promise<CallLogDTO | void> =>
+    axiosClient.delete<CallLogDTO | void>(`/api/call-logs/${callLogId}/recording`),
 
   updateCallLog: (
     callLogId: string | number,
