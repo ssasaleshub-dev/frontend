@@ -59,6 +59,21 @@ export function formatCallDuration(totalSeconds?: number | null): string {
   return `${mins}m ${remPad}s`;
 }
 
+/**
+ * For OUTGOING calls:
+ * - duration > 0: only CONNECTED is selectable; all other statuses are disabled.
+ * - duration === 0: CONNECTED is disabled; all other statuses are selectable.
+ */
+export function isCallStatusOptionDisabled(
+  direction: CallDirection | string | undefined | null,
+  durationSeconds: number | undefined | null,
+  optionStatus: CallStatus
+): boolean {
+  if (direction !== 'OUTGOING') return false;
+  const duration = Number(durationSeconds) || 0;
+  return duration > 0 ? optionStatus !== 'CONNECTED' : optionStatus === 'CONNECTED';
+}
+
 function extractCallLogArray(res: unknown): CallLogDTO[] {
   if (Array.isArray(res)) return res;
   if (res && Array.isArray((res as { content?: CallLogDTO[] }).content)) {

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import callLogsService, {
   formatCallDuration,
+  isCallStatusOptionDisabled,
   type CallLogDTO,
   type CallStatus,
 } from '../../services/api/callLogsService';
@@ -36,6 +37,15 @@ const DIRECTION_STYLES: Record<string, { label: string; badgeClass: string }> = 
     badgeClass: 'bg-red-50 text-red-700 border-red-200',
   },
 };
+
+const EDIT_STATUS_OPTIONS: Array<{ value: CallStatus; label: string }> = [
+  { value: 'CONNECTED', label: 'CONNECTED' },
+  { value: 'NOT_ANSWERED', label: 'NOT ANSWERED' },
+  { value: 'BUSY', label: 'BUSY' },
+  { value: 'SWITCHED_OFF', label: 'SWITCHED OFF' },
+  { value: 'VOICEMAIL', label: 'VOICEMAIL' },
+  { value: 'MISSED', label: 'MISSED' },
+];
 
 export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
   leadIdOrToken,
@@ -89,8 +99,16 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
   }, [loadLogs]);
 
   const startEdit = (log: CallLogDTO) => {
+    const isOutgoing = log.direction === 'OUTGOING';
+    const duration = Number(log.durationSeconds) || 0;
+    let initialStatus: CallStatus = log.status || 'CONNECTED';
+    if (isOutgoing && duration > 0) {
+      initialStatus = 'CONNECTED';
+    } else if (isOutgoing && duration <= 0 && initialStatus === 'CONNECTED') {
+      initialStatus = 'NOT_ANSWERED';
+    }
     setEditingId(log.id);
-    setEditStatus(log.status || 'CONNECTED');
+    setEditStatus(initialStatus);
     setEditNotes(log.notes || '');
   };
 
@@ -205,12 +223,19 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
                         onChange={(e) => setEditStatus(e.target.value)}
                         className="px-2 py-1 text-xs bg-white border border-slate-300 rounded text-slate-800"
                       >
-                        <option value="CONNECTED">CONNECTED</option>
-                        <option value="NOT_ANSWERED">NOT ANSWERED</option>
-                        <option value="BUSY">BUSY</option>
-                        <option value="SWITCHED_OFF">SWITCHED OFF</option>
-                        <option value="VOICEMAIL">VOICEMAIL</option>
-                        <option value="MISSED">MISSED</option>
+                        {EDIT_STATUS_OPTIONS.map((opt) => (
+                          <option
+                            key={opt.value}
+                            value={opt.value}
+                            disabled={isCallStatusOptionDisabled(
+                              log.direction,
+                              log.durationSeconds,
+                              opt.value
+                            )}
+                          >
+                            {opt.label}
+                          </option>
+                        ))}
                       </select>
                       <div className="flex items-center gap-1.5 ml-auto">
                         <button

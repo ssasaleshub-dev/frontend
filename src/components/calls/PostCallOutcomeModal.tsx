@@ -1,6 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { X, PhoneCall, PhoneIncoming, PhoneMissed, Clock, Mic, CheckCircle2, AlertCircle, FolderOpen } from 'lucide-react';
-import callLogsService, { formatCallDuration, type CallStatus } from '../../services/api/callLogsService';
+import callLogsService, {
+  formatCallDuration,
+  isCallStatusOptionDisabled,
+  type CallStatus,
+} from '../../services/api/callLogsService';
 import callTrackingService, { type PostCallModalEventDetail } from '../../services/callTrackingService';
 
 const STATUS_OPTIONS: Array<{ value: CallStatus; label: string }> = [
@@ -24,13 +28,19 @@ export const PostCallOutcomeModal: React.FC = () => {
       const detail = (e as CustomEvent<PostCallModalEventDetail>).detail;
       if (!detail || !detail.detected) return;
       setModalData(detail);
+      const effectiveDuration = detail.callLog?.durationSeconds ?? detail.detected.durationSeconds ?? 0;
+      const isOutgoing = detail.detected.direction === 'OUTGOING';
       const initialStatus: CallStatus =
-        detail.callLog?.status ||
-        (detail.detected.durationSeconds > 0
+        isOutgoing && effectiveDuration > 0
           ? 'CONNECTED'
-          : detail.detected.direction === 'MISSED'
-          ? 'MISSED'
-          : 'NOT_ANSWERED');
+          : isOutgoing && effectiveDuration <= 0 && detail.callLog?.status === 'CONNECTED'
+          ? 'NOT_ANSWERED'
+          : detail.callLog?.status ||
+            (detail.detected.durationSeconds > 0
+              ? 'CONNECTED'
+              : detail.detected.direction === 'MISSED'
+              ? 'MISSED'
+              : 'NOT_ANSWERED');
       setStatus(initialStatus);
       setNotes(detail.callLog?.notes || '');
       setSaveError(null);
@@ -61,7 +71,8 @@ export const PostCallOutcomeModal: React.FC = () => {
   if (!modalData) return null;
 
   const { detected, callLog, recordingState, recordingFileName, queuedOffline } = modalData;
-  const durationLabel = formatCallDuration(callLog?.durationSeconds ?? detected.durationSeconds);
+  const effectiveDuration = callLog?.durationSeconds ?? detected.durationSeconds ?? 0;
+  const durationLabel = formatCallDuration(effectiveDuration);
   const displayName = callLog?.leadName || detected.leadName || detected.phoneNumber || 'Unknown Number';
 
   const handleSave = async (e: React.FormEvent) => {
@@ -223,20 +234,32 @@ export const PostCallOutcomeModal: React.FC = () => {
               Call Outcome
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-              {STATUS_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setStatus(opt.value)}
-                  className={`px-2.5 py-1.5 text-xs font-medium rounded-md border text-center cursor-pointer transition-colors ${
-                    status === opt.value
-                      ? 'bg-blue-600 border-blue-600 text-white'
-                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+              {STATUS_OPTIONS.map((opt) => {
+                const isDisabled = isCallStatusOptionDisabled(
+                  detected.direction,
+                  effectiveDuration,
+                  opt.value
+                );
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={isDisabled}
+                    onClick={() => {
+                      if (!isDisabled) setStatus(opt.value);
+                    }}
+                    className={`px-2.5 py-1.5 text-xs font-medium rounded-md border text-center transition-colors ${
+                      status === opt.value
+                        ? 'bg-blue-600 border-blue-600 text-white cursor-pointer'
+                        : isDisabled
+                        ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-60'
+                        : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
