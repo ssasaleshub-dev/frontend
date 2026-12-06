@@ -59,6 +59,33 @@ export function formatCallDuration(totalSeconds?: number | null): string {
   return `${mins}m ${remPad}s`;
 }
 
+const DIRECTION_LABELS: Record<string, string> = {
+  OUTGOING: 'Outgoing call',
+  INCOMING: 'Incoming call',
+  MISSED: 'Missed call',
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  CONNECTED: 'Connected',
+  NOT_ANSWERED: 'No answer',
+  BUSY: 'Busy',
+  SWITCHED_OFF: 'Switched off',
+  VOICEMAIL: 'Voicemail',
+  MISSED: 'Missed',
+  LOGGED: 'Logged',
+};
+
+export function formatCallDirectionLabel(direction?: CallDirection | string | null): string {
+  const key = String(direction || 'OUTGOING').toUpperCase();
+  return DIRECTION_LABELS[key] || 'Call';
+}
+
+export function formatCallStatusLabel(status?: CallStatus | null): string {
+  if (!status) return '';
+  const key = String(status).toUpperCase();
+  return STATUS_LABELS[key] || key.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
+}
+
 /**
  * For OUTGOING calls:
  * - duration > 0: only CONNECTED is selectable; all other statuses are disabled.
@@ -108,6 +135,28 @@ export const callLogsService = {
     return axiosClient.post(`/api/call-logs/${callLogId}/recording`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
+  },
+
+  deleteRecording: async (callLogId: string | number): Promise<CallLogDTO | void> => {
+    try {
+      return await axiosClient.delete<CallLogDTO | void>(
+        `/api/call-logs/${callLogId}/recording`
+      );
+    } catch (err: any) {
+      const status = err?.status ?? err?.response?.status;
+      if (status === 404 || status === 405) {
+        const patched = await axiosClient.patch<CallLogDTO>(`/api/call-logs/${callLogId}`, {
+          recordingUrl: null,
+        });
+        if (patched && patched.recordingUrl) {
+          throw new Error(
+            'Unable to delete call recording: server endpoint /api/call-logs/{id}/recording is not available.'
+          );
+        }
+        return patched;
+      }
+      throw err;
+    }
   },
 
   updateCallLog: (

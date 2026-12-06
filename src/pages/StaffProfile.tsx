@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LogOut, Eye, EyeOff } from 'lucide-react';
+import CallRecordingPlayer from '../components/calls/CallRecordingPlayer';
 import DotsLoader from '../components/common/DotsLoader';
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
@@ -19,7 +20,12 @@ import attendanceVerificationService, {
 import fileService from '../services/api/fileService';
 import authService from '../services/api/authService';
 import callTrackingService, { type CallTrackingSettings } from '../services/callTrackingService';
-import callLogsService, { formatCallDuration, type CallLogDTO } from '../services/api/callLogsService';
+import callLogsService, {
+  formatCallDuration,
+  formatCallDirectionLabel,
+  formatCallStatusLabel,
+  type CallLogDTO,
+} from '../services/api/callLogsService';
 import { formatIndianTime, formatIndianDateTime } from '../utils/dateTimeUtils';
 
 export default function StaffProfile() {
@@ -909,7 +915,7 @@ export default function StaffProfile() {
               >
                 Sign out
               </button>
-              <span>v1.0.59</span>
+              <span>v1.0.60</span>
             </div>
           </section>
         </main>
@@ -1257,7 +1263,7 @@ export default function StaffProfile() {
                           {log.leadName || log.phoneNumber}
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          {log.direction} · {log.status || 'LOGGED'} · {formatCallDuration(log.durationSeconds)}
+                          {formatCallDirectionLabel(log.direction)} · {formatCallStatusLabel(log.status || 'LOGGED')} · {formatCallDuration(log.durationSeconds)}
                         </div>
                       </div>
                       <span className="text-[11px] text-slate-500 shrink-0">
@@ -1266,7 +1272,21 @@ export default function StaffProfile() {
                     </div>
                     {log.notes && <p className="text-xs text-slate-700 m-0">{log.notes}</p>}
                     {log.recordingUrl && (
-                      <audio controls preload="metadata" src={log.recordingUrl} className="w-full h-9 mt-1" />
+                      <CallRecordingPlayer
+                        callLogId={log.id}
+                        recordingUrl={log.recordingUrl}
+                        leadId={log.leadId}
+                        showDownload={false}
+                        className="flex items-center gap-2 mt-1"
+                        audioClassName="flex-1 h-9"
+                        onDeleted={(deletedId) =>
+                          setCallHistoryLogs((prev) =>
+                            prev.map((l) =>
+                              String(l.id) === String(deletedId) ? { ...l, recordingUrl: null } : l
+                            )
+                          )
+                        }
+                      />
                     )}
                   </div>
                 ))

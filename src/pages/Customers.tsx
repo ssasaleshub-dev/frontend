@@ -113,8 +113,13 @@ export default function Customers() {
       hasMoreRef.current = more;
       saveToCache({ list, total, hasMore: more });
     } catch (err: any) {
-      setError(err?.message || 'Failed to fetch customer directory');
-      if (!isBackground) setCustomers([]);
+      const msg = err?.response?.status === 500
+        ? 'Contacts service returned a server error (500). Check backend /api/customers logs.'
+        : err?.message || 'Failed to fetch customer directory';
+      setError(msg);
+      if (!isBackground) {
+        setCustomers((prev) => (prev.length > 0 ? prev : []));
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);

@@ -98,15 +98,67 @@ export const crmService = {
     }),
   seedSampleLeads: (): Promise<any> => axiosClient.post(API_ENDPOINTS.LEADS_IMPORT_SAMPLE),
 
-  getCustomers: (
+  getCustomers: async (
     page: number = 0,
     size: number = 25,
     paged: boolean = true,
     sort: string = 'id,desc'
-  ): Promise<any> =>
-    axiosClient.get(API_ENDPOINTS.CUSTOMERS, {
-      params: { page, size, paged, sort },
-    }),
+  ): Promise<any> => {
+    try {
+      return await axiosClient.get(API_ENDPOINTS.CUSTOMERS, {
+        params: { page, size, paged, sort },
+      });
+    } catch (err: any) {
+      const status = err?.response?.status ?? err?.status;
+      // Retry without paged/sort params if backend rejects or fails on pagination/sort query args
+      if (status && status >= 400) {
+        try {
+          return await axiosClient.get(API_ENDPOINTS.CUSTOMERS, {
+            params: { page, size },
+          });
+        } catch {
+          try {
+            return await axiosClient.get(API_ENDPOINTS.CUSTOMERS);
+          } catch (innerErr: any) {
+            // Fallback for page 0: derive contact list from detailed leads if /api/customers is down (500)
+            if (page === 0) {
+              try {
+                const detailed = await axiosClient.get<Lead[]>(API_ENDPOINTS.LEADS_DETAILED);
+                if (Array.isArray(detailed)) {
+                  const seen = new Set<string>();
+                  const derived: Customer[] = [];
+                  for (const l of detailed) {
+                    const phone = (l.phoneNumber || l.customer?.phoneNumber || '').trim();
+                    const fullName = (l.customerName || l.customer?.fullName || '').trim();
+                    const key = String(l.customer?.id || l.customerId || phone || l.id);
+                    if (!key || seen.has(key) || (!fullName && !phone)) continue;
+                    seen.add(key);
+                    derived.push({
+                      id: (l.customer?.id || l.customerId || l.id) as any,
+                      fullName: fullName || phone,
+                      phoneNumber: phone,
+                      location: l.location || l.customer?.location,
+                      createdAt: l.createdAt,
+                    });
+                  }
+                  return {
+                    content: derived,
+                    totalElements: derived.length,
+                    hasMore: false,
+                    _derivedFallback: true,
+                  };
+                }
+              } catch {
+                // ignore fallback error and throw original
+              }
+            }
+            throw innerErr;
+          }
+        }
+      }
+      throw err;
+    }
+  },
   getCustomerById: (id: string | number): Promise<Customer> =>
     axiosClient.get(`${API_ENDPOINTS.CUSTOMERS}/${id}`),
   createCustomer: (customerData: Partial<Customer>): Promise<Customer> =>

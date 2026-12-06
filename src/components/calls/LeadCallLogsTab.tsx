@@ -4,14 +4,13 @@ import {
   PhoneIncoming,
   PhoneMissed,
   RefreshCw,
-  Clock,
-  Volume2,
   Edit3,
-  Check,
-  X,
 } from 'lucide-react';
+import CallRecordingPlayer from './CallRecordingPlayer';
 import callLogsService, {
   formatCallDuration,
+  formatCallDirectionLabel,
+  formatCallStatusLabel,
   isCallStatusOptionDisabled,
   type CallLogDTO,
   type CallStatus,
@@ -23,28 +22,19 @@ interface LeadCallLogsTabProps {
   onCountChange?: (count: number) => void;
 }
 
-const DIRECTION_STYLES: Record<string, { label: string; badgeClass: string }> = {
-  OUTGOING: {
-    label: 'OUTGOING',
-    badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
-  },
-  INCOMING: {
-    label: 'INCOMING',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  },
-  MISSED: {
-    label: 'MISSED',
-    badgeClass: 'bg-red-50 text-red-700 border-red-200',
-  },
+const DIRECTION_ICON_COLOR: Record<string, string> = {
+  OUTGOING: 'text-blue-600',
+  INCOMING: 'text-emerald-600',
+  MISSED: 'text-red-600',
 };
 
 const EDIT_STATUS_OPTIONS: Array<{ value: CallStatus; label: string }> = [
-  { value: 'CONNECTED', label: 'CONNECTED' },
-  { value: 'NOT_ANSWERED', label: 'NOT ANSWERED' },
-  { value: 'BUSY', label: 'BUSY' },
-  { value: 'SWITCHED_OFF', label: 'SWITCHED OFF' },
-  { value: 'VOICEMAIL', label: 'VOICEMAIL' },
-  { value: 'MISSED', label: 'MISSED' },
+  { value: 'CONNECTED', label: 'Connected' },
+  { value: 'NOT_ANSWERED', label: 'No answer' },
+  { value: 'BUSY', label: 'Busy' },
+  { value: 'SWITCHED_OFF', label: 'Switched off' },
+  { value: 'VOICEMAIL', label: 'Voicemail' },
+  { value: 'MISSED', label: 'Missed' },
 ];
 
 export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
@@ -132,18 +122,14 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
   return (
     <div className="bg-white border border-slate-200 rounded-md overflow-hidden">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50/70">
-        <div>
-          <h3 className="text-[13px] font-semibold text-slate-900">Calls &amp; Recordings</h3>
-          <p className="text-[11px] text-slate-500">
-            Synced SIM call history and attached call recordings
-          </p>
-        </div>
+      <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3">
+        <h3 className="text-[13px] font-semibold text-slate-900">Calls &amp; Recordings</h3>
         <button
           type="button"
           onClick={loadLogs}
           disabled={loading}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded cursor-pointer disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-900 cursor-pointer disabled:opacity-50"
+          title="Refresh call logs"
         >
           <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
           <span>Refresh</span>
@@ -151,52 +137,59 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
       </div>
 
       {error && (
-        <div className="px-4 py-3 text-xs text-red-700 bg-red-50 border-b border-red-200">
+        <div className="px-4 py-2.5 text-xs text-red-700 bg-red-50 border-b border-red-200">
           {error}
         </div>
       )}
 
       {loading && logs.length === 0 ? (
-        <div className="py-10 text-center text-xs text-slate-500">Loading call history...</div>
+        <div className="py-8 text-center text-xs text-slate-400">Loading...</div>
       ) : logs.length === 0 ? (
-        <div className="py-10 px-4 text-center space-y-1">
-          <p className="text-xs font-semibold text-slate-800">No Call Logs Recorded</p>
+        <div className="py-8 px-4 text-center text-xs text-slate-400">
+          No call logs yet
         </div>
       ) : (
         <div className="divide-y divide-slate-100">
           {logs.map((log) => {
-            const dir = DIRECTION_STYLES[log.direction] || DIRECTION_STYLES.OUTGOING;
+            const iconColor = DIRECTION_ICON_COLOR[log.direction] || DIRECTION_ICON_COLOR.OUTGOING;
+            const dirLabel = formatCallDirectionLabel(log.direction);
             const DirIcon =
               log.direction === 'INCOMING'
                 ? PhoneIncoming
                 : log.direction === 'MISSED'
                   ? PhoneMissed
                   : PhoneOutgoing;
+            const statusText = formatCallStatusLabel(log.status);
             const timestamp = log.endedAt || log.startedAt || log.createdAt;
             const isEditing = String(editingId) === String(log.id);
 
             return (
-              <div key={log.id} className="p-4 space-y-2.5">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold border rounded ${dir.badgeClass}`}
-                    >
-                      <DirIcon size={11} />
-                      <span>{dir.label}</span>
-                    </span>
-                    {log.status && (
-                      <span className="px-2 py-0.5 text-[10px] font-medium bg-slate-100 text-slate-700 border border-slate-200 rounded">
-                        {log.status.replace(/_/g, ' ')}
-                      </span>
+              <div key={log.id} className="px-4 py-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0 text-[13px]">
+                    <DirIcon size={14} className={`${iconColor} shrink-0`} />
+                    <span className="font-medium text-slate-900">{dirLabel}</span>
+                    {statusText && (
+                      <>
+                        <span className="text-slate-300">·</span>
+                        <span
+                          className={
+                            log.status === 'MISSED' || log.status === 'NOT_ANSWERED'
+                              ? 'text-red-600'
+                              : 'text-slate-600'
+                          }
+                        >
+                          {statusText}
+                        </span>
+                      </>
                     )}
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-800">
-                      <Clock size={12} className="text-slate-400" />
-                      <span>{formatCallDuration(log.durationSeconds)}</span>
+                    <span className="text-slate-300">·</span>
+                    <span className="text-slate-600 tabular-nums">
+                      {formatCallDuration(log.durationSeconds)}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                  <div className="flex items-center gap-2 text-xs text-slate-500">
                     <span>
                       {log.agentName || log.agentLogin ? `${log.agentName || log.agentLogin} · ` : ''}
                       {timestamp ? formatIndianDateTime(timestamp) : '—'}
@@ -205,8 +198,8 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
                       <button
                         type="button"
                         onClick={() => startEdit(log)}
-                        className="p-1 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
-                        title="Edit call status or notes"
+                        className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                        title="Edit outcome or notes"
                       >
                         <Edit3 size={12} />
                       </button>
@@ -216,7 +209,7 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
 
                 {/* Notes display or inline editor */}
                 {isEditing ? (
-                  <div className="p-2.5 bg-slate-50 border border-slate-200 rounded space-y-2">
+                  <div className="ml-5 p-2.5 bg-slate-50 border border-slate-200 rounded space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <select
                         value={editStatus}
@@ -237,22 +230,21 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
                           </option>
                         ))}
                       </select>
-                      <div className="flex items-center gap-1.5 ml-auto">
+                      <div className="flex items-center gap-2 ml-auto">
+                        <button
+                          type="button"
+                          onClick={() => setEditingId(null)}
+                          className="px-2.5 py-1 text-xs text-slate-600 hover:text-slate-900 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleSaveEdit(log.id)}
                           disabled={savingId === log.id}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-blue-600 text-white rounded hover:bg-blue-700 cursor-pointer"
+                          className="px-3 py-1 text-xs font-medium bg-blue-600 text-white rounded hover:bg-blue-700 cursor-pointer disabled:opacity-50"
                         >
-                          <Check size={12} />
-                          <span>Save</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditingId(null)}
-                          className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-white border border-slate-300 text-slate-700 rounded hover:bg-slate-50 cursor-pointer"
-                        >
-                          <X size={12} />
+                          {savingId === log.id ? 'Saving...' : 'Save'}
                         </button>
                       </div>
                     </div>
@@ -266,37 +258,27 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
                   </div>
                 ) : (
                   log.notes && (
-                    <p className="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
+                    <p className="ml-5 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
                       {log.notes}
                     </p>
                   )
                 )}
 
-                {/* Inline Audio Player when recordingUrl is present */}
+                {/* Compact Inline Audio Player */}
                 {log.recordingUrl && (
-                  <div className="pt-1">
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-600 mb-1">
-                      <div className="flex items-center gap-1.5">
-                        <Volume2 size={12} className="text-blue-600" />
-                        <span>Call Recording</span>
-                      </div>
-                      <a
-                        href={log.recordingUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        download
-                        className="text-[10px] text-blue-600 hover:text-blue-800 hover:underline"
-                      >
-                        Download / Open
-                      </a>
-                    </div>
-                    <audio
-                      controls
-                      preload="metadata"
-                      src={log.recordingUrl}
-                      className="w-full h-9"
-                    />
-                  </div>
+                  <CallRecordingPlayer
+                    callLogId={log.id}
+                    recordingUrl={log.recordingUrl}
+                    leadId={leadIdOrToken}
+                    className="ml-5 flex items-center gap-2"
+                    onDeleted={(deletedId) =>
+                      setLogs((prev) =>
+                        prev.map((l) =>
+                          String(l.id) === String(deletedId) ? { ...l, recordingUrl: null } : l
+                        )
+                      )
+                    }
+                  />
                 )}
               </div>
             );
