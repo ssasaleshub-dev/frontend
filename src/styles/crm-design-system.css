@@ -37,7 +37,7 @@
   box-sizing: border-box;
 }
 .crm-page * { box-sizing: border-box; }
-.crm-page button { font: inherit; cursor: pointer; color: inherit; }
+:where(.crm-page) button { font: inherit; cursor: pointer; color: inherit; }
 .crm-page .wrap { max-width: 1380px; width: 100%; margin: 0 auto; box-sizing: border-box; }
 .crm-page .crumb {
   color: var(--primary);
@@ -683,9 +683,12 @@
   -webkit-font-smoothing: antialiased;
   padding: clamp(12px, 2vw, 24px);
   min-height: 100vh;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
 }
 .crm-p * { box-sizing: border-box; }
-.crm-p button { font: inherit; cursor: pointer; color: inherit; }
+:where(.crm-p) button { font: inherit; cursor: pointer; color: inherit; }
 .crm-p .layout {
   max-width: 1120px;
   width: 100%;
@@ -695,13 +698,19 @@
   gap: 16px;
   align-items: start;
 }
+.crm-p .layout > aside,
+.crm-p .layout > main {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
 @media (max-width: 840px) {
   .crm-p .layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     max-width: 580px;
   }
 }
-.crm-p .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
+.crm-p .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; min-width: 0; max-width: 100%; }
 .crm-p .me { padding: 24px 20px; text-align: center; }
 .crm-p .avw { position: relative; width: 96px; height: 96px; margin: 0 auto 12px; }
 .crm-p .av {
@@ -785,16 +794,22 @@
 .crm-p .f input:focus,
 .crm-p .bd input:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
 .crm-p .f small { color: var(--muted); font-size: 12px; margin-left: 8px; font-weight: 400; }
-@media (max-width: 520px) { .crm-p .f { grid-template-columns: 1fr; gap: 2px; } }
+@media (max-width: 520px) {
+  .crm-p .f { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .crm-p .hd { padding: 12px 16px; }
+  .crm-p .fl { padding: 4px 16px 8px; }
+  .crm-p .row { flex-wrap: wrap; padding: 14px 16px; }
+  .crm-p .out { padding: 12px 16px; }
+}
 .crm-p .bar { display: none; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); background: #fafbfc; border-radius: 0 0 6px 6px; }
 .crm-p .bar.show { display: flex; }
 .crm-p .b { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 7px 16px; font-weight: 600; font-size: 13px; }
 .crm-p .b:hover { background: var(--hover); }
 .crm-p .b.p { background: var(--blue); border-color: var(--blue); color: #fff; }
 .crm-p .b.p:hover { filter: brightness(1.08); }
-.crm-p .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; }
-.crm-p .row b { display: block; }
-.crm-p .row small { color: var(--muted); }
+.crm-p .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; min-width: 0; }
+.crm-p .row b { display: block; overflow-wrap: anywhere; }
+.crm-p .row small { color: var(--muted); overflow-wrap: anywhere; }
 .crm-p .out { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; }
 .crm-p .out button { border: 0; background: none; color: var(--red); font-weight: 600; padding: 0; }
 .crm-p .out button:hover { text-decoration: underline; }

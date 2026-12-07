@@ -767,7 +767,7 @@ export default function StaffProfile() {
             {isAndroidNative && (
               <>
                 <div className="row">
-                  <div>
+                  <div style={{ minWidth: 0, flex: '1 1 200px' }}>
                     <b>Auto Call &amp; Recording Detection</b>
                     <small>
                       {callSettings.hasPhonePermission && callSettings.hasAudioPermission
@@ -778,7 +778,7 @@ export default function StaffProfile() {
                     </small>
                   </div>
                   {callSettings.hasPhonePermission && callSettings.hasAudioPermission ? (
-                    <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded">
+                    <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded">
                       Auto Active
                     </span>
                   ) : (
@@ -787,7 +787,7 @@ export default function StaffProfile() {
                       className="b"
                       disabled={requestingCallPerms}
                       onClick={handleRequestCallPermissions}
-                      style={{ whiteSpace: 'nowrap' }}
+                      style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                     >
                       {requestingCallPerms ? 'Enabling...' : 'Enable Auto'}
                     </button>
@@ -795,15 +795,15 @@ export default function StaffProfile() {
                 </div>
 
                 <div className="row">
-                  <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ minWidth: 0, flex: '1 1 200px' }}>
                     <b>Call Recordings Folder (Manual Fallback)</b>
-                    <small style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <small style={{ display: 'block', overflowWrap: 'anywhere' }}>
                       {callSettings.folderUri
                         ? `Selected: ${callSettings.folderName || 'Call Recordings'}`
                         : 'Optional: pick folder manually if auto-detection fails on your phone'}
                     </small>
                   </div>
-                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0, flexWrap: 'wrap' }}>
                     {callSettings.folderUri && (
                       <button
                         type="button"
@@ -828,7 +828,7 @@ export default function StaffProfile() {
 
                 {(offlineQueues.pendingCalls > 0 || offlineQueues.pendingRecordings > 0) && (
                   <div className="row">
-                    <div>
+                    <div style={{ minWidth: 0, flex: '1 1 180px' }}>
                       <b>Offline Sync Queue</b>
                       <small>
                         {offlineQueues.pendingCalls} call(s), {offlineQueues.pendingRecordings} recording(s) waiting
@@ -839,7 +839,7 @@ export default function StaffProfile() {
                       className="b"
                       disabled={retryingOffline}
                       onClick={handleRetryOfflineSync}
-                      style={{ whiteSpace: 'nowrap' }}
+                      style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                     >
                       {retryingOffline ? 'Syncing...' : 'Retry Sync'}
                     </button>
@@ -853,14 +853,14 @@ export default function StaffProfile() {
               style={{ cursor: 'pointer' }}
               onClick={handleOpenCallHistory}
             >
-              <div>
+              <div style={{ minWidth: 0, flex: '1 1 180px' }}>
                 <b>{isAdmin ? 'Team Call History' : 'My Call History'}</b>
                 <small>View recent calls &amp; listen to synced recordings</small>
               </div>
               <button
                 type="button"
                 className="b"
-                style={{ whiteSpace: 'nowrap' }}
+                style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                 onClick={(e) => {
                   e.stopPropagation();
                   handleOpenCallHistory();
@@ -886,7 +886,7 @@ export default function StaffProfile() {
               style={{ cursor: 'pointer' }}
               onClick={() => setShowPasswordModal(true)}
             >
-              <div>
+              <div style={{ minWidth: 0, flex: '1 1 180px' }}>
                 <b>Password</b>
                 <small>Change your login password</small>
               </div>
@@ -894,7 +894,7 @@ export default function StaffProfile() {
                 type="button"
                 className="b"
                 id="pw"
-                style={{ whiteSpace: 'nowrap' }}
+                style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                 onClick={(e) => {
                   e.stopPropagation();
                   setShowPasswordModal(true);
@@ -915,7 +915,7 @@ export default function StaffProfile() {
               >
                 Sign out
               </button>
-              <span>v1.0.60</span>
+              <span>v1.0.61</span>
             </div>
           </section>
         </main>

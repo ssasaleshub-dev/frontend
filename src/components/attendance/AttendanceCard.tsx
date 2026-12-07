@@ -280,7 +280,7 @@ export const AttendanceCard: React.FC<AttendanceCardProps> = ({
           })}
         </div>
 
-        <div className="flex items-center justify-center gap-4 mt-2 text-[11px] text-[#8e8e93]">
+        <div className="flex flex-wrap items-center justify-center gap-4 mt-2 text-[11px] text-[#8e8e93]">
           <span className="flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-[#34c759]" />
             On time

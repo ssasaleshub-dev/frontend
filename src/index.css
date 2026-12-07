@@ -46,6 +46,9 @@
     background-color: #F4F5F7;
     color: #172B4D;
     min-height: 100vh;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
     font-size: 13.5px;
     line-height: 1.45;

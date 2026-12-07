@@ -164,19 +164,24 @@ export const CallRecordingPlayer: React.FC<CallRecordingPlayerProps> = ({
       />
 
       <div
-        className={`h-9 px-2 rounded-full bg-[#f2f2f7] border border-black/[0.05] flex items-center gap-2.5 select-none ${playerClassName}`}
+        className={`h-9 pl-1.5 pr-3 rounded-full bg-[#f2f2f7] border border-black/[0.06] flex items-center gap-2.5 select-none ${playerClassName}`}
       >
         <button
           type="button"
           onClick={togglePlay}
           disabled={loadError}
           aria-label={isPlaying ? 'Pause recording' : 'Play recording'}
-          className="w-6 h-6 rounded-full bg-[#007aff] text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 transition-transform active:scale-95"
+          style={{ color: isPlaying ? '#ffffff' : '#007aff' }}
+          className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 transition-all active:scale-95 ${
+            isPlaying
+              ? 'bg-[#007aff] shadow-xs'
+              : 'bg-white border border-black/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.08)] hover:bg-[#fafafa]'
+          }`}
         >
           {isPlaying ? (
-            <Pause size={11} fill="currentColor" strokeWidth={2} />
+            <Pause size={12} fill="currentColor" stroke="none" />
           ) : (
-            <Play size={11} fill="currentColor" strokeWidth={2} className="ml-0.5" />
+            <Play size={12} fill="currentColor" stroke="none" className="translate-x-[0.5px]" />
           )}
         </button>
 
@@ -190,10 +195,12 @@ export const CallRecordingPlayer: React.FC<CallRecordingPlayerProps> = ({
                 style={{ width: `${progressPct}%` }}
               />
             </div>
-            <div
-              className="w-2.5 h-2.5 rounded-full bg-[#007aff] shadow-sm absolute top-1/2 -translate-y-1/2 -translate-x-1/2 pointer-events-none"
-              style={{ left: `${progressPct}%` }}
-            />
+            {duration > 0 && (
+              <div
+                className="w-2.5 h-2.5 rounded-full bg-[#007aff] shadow-xs absolute top-1/2 -translate-y-1/2 -translate-x-1/2 pointer-events-none"
+                style={{ left: `clamp(5px, ${progressPct}%, calc(100% - 5px))` }}
+              />
+            )}
             <input
               type="range"
               min={0}
@@ -208,7 +215,7 @@ export const CallRecordingPlayer: React.FC<CallRecordingPlayerProps> = ({
           </div>
         )}
 
-        <span className="text-[11px] font-medium text-[#636366] tabular-nums shrink-0 pr-1.5">
+        <span className="text-[11px] font-medium text-[#636366] tabular-nums shrink-0">
           {formatShortTime(currentTime)} / {formatShortTime(duration)}
         </span>
       </div>

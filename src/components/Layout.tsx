@@ -358,10 +358,10 @@ export default function Layout() {
 
   return (
     <div
-      className={`min-h-screen ${currentPath.startsWith('/notifications') || currentPath.startsWith('/chat') || currentPath.startsWith('/leads') || currentPath.startsWith('/reports')
+      className={`min-h-screen w-full max-w-full overflow-x-clip ${currentPath.startsWith('/notifications') || currentPath.startsWith('/chat') || currentPath.startsWith('/leads') || currentPath.startsWith('/reports')
         ? 'bg-[#f4f5f7]'
         : 'bg-[#f2f2f7]'
-        } flex flex-col md:flex-row font-sans text-slate-900 antialiased selection:bg-[#007aff] selection:text-white`}
+        } flex flex-col md:flex-row w-full max-w-full overflow-x-clip font-sans text-slate-900 antialiased selection:bg-[#007aff] selection:text-white`}
     >
       {/* Apple HIG Real-Time In-App Notification Banner Popup */}
       <AppleNotificationBanner />
@@ -661,7 +661,7 @@ export default function Layout() {
 
         {/* Dynamic Route Content */}
         <main
-          className={`flex-1 ${currentPath.startsWith('/notifications')
+          className={`flex-1 min-w-0 ${currentPath.startsWith('/notifications')
             ? 'p-0 bg-[#f4f5f7] max-w-full pb-20 md:pb-0'
             : currentPath.startsWith('/chat')
               ? 'p-0 max-w-full pb-0 md:pb-0 bg-[#f4f5f7]'
