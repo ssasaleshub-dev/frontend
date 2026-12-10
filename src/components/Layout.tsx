@@ -20,6 +20,7 @@ import {
   CheckCircle2,
   Bell,
   Fingerprint,
+  ScrollText,
   BarChart3,
   FileBarChart2,
   Blocks,
@@ -35,7 +36,7 @@ import playIPhoneNotificationSound from '../utils/appleSound';
 import { refreshReminderTone } from '../utils/reminderTone';
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
-import { isAdmin as checkIsAdmin, getRoleBadgeInfo, getDisplayName } from '../utils/rbac';
+import { isAdmin as checkIsAdmin, isSuperAdmin, getRoleBadgeInfo, getDisplayName } from '../utils/rbac';
 import fileService from '../services/api/fileService';
 import attendanceService, { StaffAttendanceRecord } from '../services/api/attendanceService';
 import { formatIndianTime } from '../utils/dateTimeUtils';
@@ -316,6 +317,9 @@ export default function Layout() {
         },
       ]
       : []),
+    ...(isSuperAdmin(user)
+      ? [{ id: 'notification-log', label: 'Notification Log', icon: ScrollText, to: '/notification-log', exact: false }]
+      : []),
   ];
 
   const HomeNavIcon: React.FC<{ size?: number; className?: string; strokeWidth?: number }> = ({ size = 20, className }) => (
@@ -346,6 +350,7 @@ export default function Layout() {
     if (currentPath.startsWith('/profile')) return { title: 'Staff Profile' };
     if (currentPath.startsWith('/import')) return { title: 'Data Ingestion', subtitle: 'Import Meta ads export spreadsheets & raw lead data' };
     if (currentPath.startsWith('/chat')) return { title: 'Team Chat' };
+    if (currentPath.startsWith('/notification-log')) return { title: 'Notification Log' };
     if (currentPath.startsWith('/notifications')) return { title: 'Notifications' };
     if (currentPath.startsWith('/users')) return { title: 'Team & Permissions', subtitle: 'Manage counselor assignments, roles, and access permissions' };
     if (currentPath.startsWith('/reports')) return { title: 'Executive Reports & Analytics' };
@@ -638,6 +643,16 @@ export default function Layout() {
                             User Management
                           </button>
                         </>
+                      )}
+                      {isSuperAdmin(user) && (
+                        <button
+                          type="button"
+                          onClick={() => { navigate('/notification-log'); setUserMenuOpen(false); }}
+                          className="w-full px-4 py-2.5 text-left text-xs font-medium text-[#1c1c1e] hover:bg-[#f2f2f7] flex items-center gap-2.5 transition-colors"
+                        >
+                          <ScrollText size={14} className="text-[#8e8e93]" />
+                          Notification Log
+                        </button>
                       )}
                     </div>
 

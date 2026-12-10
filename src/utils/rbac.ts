@@ -32,6 +32,11 @@ export const isAdmin = (user: User | null | undefined): boolean => {
   return false;
 };
 
+/** Only the real role counts here: no shortcut by login name. */
+export const isSuperAdmin = (user: User | null | undefined): boolean => {
+  return Boolean(user?.authorities?.includes(USER_ROLES.SUPER_ADMIN));
+};
+
 export const isWorkVisaStaff = (user: User | null | undefined): boolean => {
   return Boolean(user?.authorities?.includes(USER_ROLES.WORK_VISA_COUNSELOR));
 };

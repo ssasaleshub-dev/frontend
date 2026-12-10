@@ -108,8 +108,10 @@ export default function Users() {
 
   const openEditModal = (targetUser: User) => {
     setEditingUser(targetUser);
-    const existingRoles = targetUser.authorities?.length
-      ? targetUser.authorities
+    // The super admin role is not editable here; the server keeps it on save
+    const roles = targetUser.authorities?.filter((r) => r !== USER_ROLES.SUPER_ADMIN);
+    const existingRoles = roles?.length
+      ? roles
       : [USER_ROLES.WORK_VISA_COUNSELOR];
     setFormData({
       login: targetUser.login || '',

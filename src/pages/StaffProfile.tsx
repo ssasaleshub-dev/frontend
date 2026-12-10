@@ -5,7 +5,7 @@ import CallRecordingPlayer from '../components/calls/CallRecordingPlayer';
 import DotsLoader from '../components/common/DotsLoader';
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
-import { getDisplayName, getRoleBadgeInfo, isAdmin as checkIsAdmin } from '../utils/rbac';
+import { getDisplayName, getRoleBadgeInfo, isAdmin as checkIsAdmin, isSuperAdmin } from '../utils/rbac';
 import attendanceService, { StaffAttendanceRecord } from '../services/api/attendanceService';
 import { useBiometricAttendance } from '../hooks/useBiometricAttendance';
 import { BiometricSuccessModal } from '../components/biometrics/BiometricSuccessModal';
@@ -633,6 +633,22 @@ export default function StaffProfile() {
                   </div>
                   <span style={{ color: 'var(--blue)' }}>›</span>
                 </a>
+                {isSuperAdmin(user) && (
+                  <a
+                    href="#notification-log"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigate('/notification-log');
+                    }}
+                    data-t="Opening Notification Log…"
+                  >
+                    <div>
+                      Notification Log
+                      <small>Every alert the system has sent</small>
+                    </div>
+                    <span style={{ color: 'var(--blue)' }}>›</span>
+                  </a>
+                )}
               </>
             ) : null}
           </div>

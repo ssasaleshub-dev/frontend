@@ -1,14 +1,15 @@
 import React, { type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { isAdmin as checkIsAdmin } from '../../utils/rbac';
+import { isAdmin as checkIsAdmin, isSuperAdmin } from '../../utils/rbac';
 import AppPageLoader from './AppPageLoader';
 
 interface AdminRouteProps {
   children: ReactNode;
+  superOnly?: boolean;
 }
 
-export default function AdminRoute({ children }: AdminRouteProps) {
+export default function AdminRoute({ children, superOnly }: AdminRouteProps) {
   const { user, loading } = useAuth();
 
   if (loading) {
@@ -17,7 +18,7 @@ export default function AdminRoute({ children }: AdminRouteProps) {
 
   const isAdmin = checkIsAdmin(user);
 
-  if (!isAdmin) {
+  if (!isAdmin || (superOnly && !isSuperAdmin(user))) {
     // Non-admin staff attempting to access admin-only route are redirected to Overview
     return <Navigate to="/" replace />;
   }

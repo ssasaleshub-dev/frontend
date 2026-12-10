@@ -21,6 +21,7 @@ import AttendancePage from './pages/AttendancePage';
 import AttendanceApprovePage from './pages/AttendanceApprovePage';
 import StaffProfile from './pages/StaffProfile';
 import BiometricApprovalsPage from './pages/BiometricApprovalsPage';
+import NotificationLog from './pages/NotificationLog';
 import ReportsPage from './pages/ReportsPage';
 import NotificationsPage from './pages/NotificationsPage';
 import Integrations from './pages/Integrations';
@@ -388,6 +389,14 @@ export default function App() {
                 element={
                   <AdminRoute>
                     <ReportsPage />
+                  </AdminRoute>
+                }
+              />
+              <Route
+                path="notification-log"
+                element={
+                  <AdminRoute superOnly>
+                    <NotificationLog />
                   </AdminRoute>
                 }
               />
