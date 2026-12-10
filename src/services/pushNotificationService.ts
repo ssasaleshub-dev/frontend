@@ -4,7 +4,7 @@
  * deep linking navigation, and backend token synchronization.
  */
 
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   PushNotifications,
   Token,
@@ -28,6 +28,13 @@ const firebaseWebConfig = {
   messagingSenderId: "701029569745",
   appId: "1:701029569745:android:a6cc3a97fbe3cd8c46a1f0",
 };
+
+const NativeNotificationSettings = registerPlugin<{
+  status(): Promise<{ enabled: boolean }>;
+  open(): Promise<void>;
+}>('NotificationSettings');
+
+export type NotificationAccess = 'on' | 'off' | 'blocked' | 'unsupported';
 
 /** What a push is about. A reminder points at its event, even when it also names a lead. */
 function notificationReference(data: Record<string, any>): { referenceId?: string; referenceType?: string } {
@@ -205,6 +212,13 @@ class PushNotificationService {
         }
       );
 
+      // Register as soon as the user returns after allowing notifications in settings
+      document.addEventListener('visibilitychange', async () => {
+        if (document.visibilityState !== 'visible') return;
+        const status = await PushNotifications.checkPermissions().catch(() => null);
+        if (status?.receive === 'granted') await PushNotifications.register().catch(() => {});
+      });
+
       // 3. Check existing permission status
       const permStatus = await PushNotifications.checkPermissions().catch(() => null);
 
@@ -368,23 +382,56 @@ class PushNotificationService {
     this.lastSyncedTokenKey = null;
 
     if (token) {
-      const payload: any = {
-        token,
-        userId: currentUserId,
-        numericId: numericId ? String(numericId) : undefined,
-        platform: Capacitor.getPlatform(),
-        action: 'UNREGISTER',
-      };
-      try {
-        await axiosClient.post('/api/notifications/fcm-token/unregister', payload).catch(() => {});
-      } catch {}
-      try {
-        await axiosClient.post('/api/notifications/fcm-token/logout', payload).catch(() => {});
-      } catch {}
-      try {
-        await axiosClient.delete('/api/notifications/fcm-token', { data: payload }).catch(() => {});
-      } catch {}
+      // Read now: logout clears the saved sign-in before the request is actually sent
+      const auth = localStorage.getItem('id_token');
+      await axiosClient
+        .post('/api/notifications/fcm-token/unregister', { token }, auth ? { headers: { Authorization: `Bearer ${auth}` } } : undefined)
+        .catch(() => {});
     }
+  }
+
+  /** Whether this device can currently show reminder notifications. */
+  public async getAccess(): Promise<NotificationAccess> {
+    if (Capacitor.isNativePlatform()) {
+      const permission = await PushNotifications.checkPermissions();
+      // Older app versions have no settings plugin; fall back to the permission alone
+      const system = await NativeNotificationSettings.status().catch(() => null);
+      if (permission.receive === 'granted') return system?.enabled === false ? 'blocked' : 'on';
+      return permission.receive === 'denied' ? 'blocked' : 'off';
+    }
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    if (Notification.permission === 'granted') return 'on';
+    return Notification.permission === 'denied' ? 'blocked' : 'off';
+  }
+
+  /** Manual "turn on": asks for permission, or opens settings once the phone stops asking. */
+  public async enable(): Promise<string> {
+    if (Capacitor.isNativePlatform()) {
+      const granted = await this.requestWebPushPermission();
+      if (granted && (await this.getAccess()) === 'on') return 'Notifications are on.';
+      await NativeNotificationSettings.open();
+      return 'Turn on notifications on the settings screen, then come back.';
+    }
+    const granted = await this.requestWebPushPermission();
+    return granted
+      ? 'Notifications are on.'
+      : 'Blocked by the browser. Click the icon next to the address, allow Notifications, then reload.';
+  }
+
+  /** Asks the server to push to this user, which checks the whole delivery path. */
+  public async sendTest(): Promise<string> {
+    // Re-register first: the server may have lost or never received this device
+    this.resetSyncState();
+    if (Capacitor.isNativePlatform()) await PushNotifications.register();
+    const token = this.getStoredToken();
+    if (token) await this.syncTokenWithBackend(token);
+    const res: any = await axiosClient.post('/api/notifications/test-push', {
+      title: 'Test reminder',
+      body: 'Notifications are working on this account.',
+    });
+    return res?.devices === 0
+      ? 'The server has no device saved for you. Close the app, open it and try again.'
+      : 'Test sent. It should arrive in a few seconds.';
   }
 
   /**

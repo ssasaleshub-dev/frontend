@@ -12,6 +12,7 @@ import { BiometricSuccessModal } from '../components/biometrics/BiometricSuccess
 import { PhoneApprovalSheet } from '../components/biometrics/PhoneApprovalSheet';
 import { AttendanceCard } from '../components/attendance/AttendanceCard';
 import ReminderTonePicker from '../components/tones/ReminderTonePicker';
+import NotificationAccessCard from '../components/NotificationAccessCard';
 import { Capacitor } from '@capacitor/core';
 import attendanceVerificationService, {
   AttendanceVerification,
@@ -871,6 +872,8 @@ export default function StaffProfile() {
             </div>
           </section>
 
+          <NotificationAccessCard />
+
           {/* Reminder notification sound */}
           <div style={{ marginBottom: 16 }}>
             <ReminderTonePicker />
@@ -915,7 +918,7 @@ export default function StaffProfile() {
               >
                 Sign out
               </button>
-              <span>v1.0.61</span>
+              <span>v1.0.62</span>
             </div>
           </section>
         </main>
