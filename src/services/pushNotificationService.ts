@@ -17,6 +17,20 @@ import axiosClient from './api/axiosClient';
 import { resolveNotificationTarget } from '../utils/notificationNavigation';
 import { dispatchReminderAlertModal, isReminderNotificationType } from './reminderAlertService';
 
+/** Stays the same for this installation, so the server can drop the token it replaces. */
+function getDeviceId(): string | undefined {
+  try {
+    let id = localStorage.getItem('ssa_device_id');
+    if (!id) {
+      id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+      localStorage.setItem('ssa_device_id', id);
+    }
+    return id;
+  } catch {
+    return undefined;
+  }
+}
+
 const FCM_TOKEN_STORAGE_KEY = 'ssa_fcm_token';
 const VAPID_KEY = 'BDrOMLhjXKW08RO8-cYa5EH3aQM4SFLvDYL1HAyRiiuz4iBUaofBBU7hPIdYfokjvgMAuMsjh0HcxVF8_w_bISI';
 
@@ -343,7 +357,7 @@ class PushNotificationService {
         payload.numericId = String(numericId);
       }
 
-      await axiosClient.post('/api/notifications/fcm-token', payload);
+      await axiosClient.post('/api/notifications/fcm-token', { ...payload, deviceId: getDeviceId() });
       this.lastSyncedTokenKey = dedupKey;
       console.info('[PushNotifications] FCM token successfully synced to backend for user:', currentUserId);
     } catch {

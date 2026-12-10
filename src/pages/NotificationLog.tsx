@@ -7,6 +7,7 @@ import {
   type NotificationLogPage,
   type NotificationLogQuery,
 } from '../services/api/notificationLogService';
+import ScheduledReminders from '../components/notificationLog/ScheduledReminders';
 
 const PAGE_SIZE = 50;
 const EXPORT_LIMIT = 20000;
@@ -69,11 +70,17 @@ function Outcome({ status }: { status: string }) {
   );
 }
 
+const manyDevices = (e: NotificationLogEntry) => (e.devices ?? 1) > 1;
+
 function Details({ entry }: { entry: NotificationLogEntry }) {
   return (
     <div className="space-y-1 text-xs text-[#6b6b70] break-words">
-      <p><span className="font-semibold text-[#1c1c1e]">Message:</span> {entry.message || 'Not stored for this channel'}</p>
-      {entry.detail && <p><span className="font-semibold text-[#1c1c1e]">Detail:</span> {entry.detail}</p>}
+      <p className="font-semibold text-[#1c1c1e]">{entry.title}</p>
+      <p className="max-h-72 overflow-y-auto whitespace-pre-wrap text-[#1c1c1e]">{entry.message || (entry.message === '' ? 'Only the title was sent, with no message text.' : 'Message text was not saved for this one.')}</p>
+      {manyDevices(entry) && (
+        <p><span className="font-semibold text-[#1c1c1e]">Devices:</span> reached {entry.delivered} of {entry.devices}</p>
+      )}
+      {entry.detail && !manyDevices(entry) && <p><span className="font-semibold text-[#1c1c1e]">Detail:</span> {entry.detail}</p>}
       {entry.referenceType && (
         <p><span className="font-semibold text-[#1c1c1e]">About:</span> {eventName(entry.referenceType)} {entry.referenceId}</p>
       )}
@@ -81,7 +88,7 @@ function Details({ entry }: { entry: NotificationLogEntry }) {
   );
 }
 
-export default function NotificationLog() {
+function SentMessages() {
   const [range, setRange] = useState<Range>('7');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -165,7 +172,7 @@ export default function NotificationLog() {
           r.recipient,
           CHANNELS[r.channel] || r.channel,
           OUTCOMES[r.status] || r.status,
-          r.detail,
+          manyDevices(r) ? `Reached ${r.delivered} of ${r.devices} devices` : r.detail,
         ].map(csvCell).join(',')
       );
       const blob = new Blob(['﻿' + [header.map(csvCell).join(','), ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -194,7 +201,7 @@ export default function NotificationLog() {
   const control = 'h-9 !py-0 !text-[13px] rounded-lg border border-black/10 bg-white px-3 text-[13px] text-[#1c1c1e] outline-none focus:border-[#007aff]';
 
   return (
-    <div className="mx-auto w-full max-w-[1400px] px-4 py-4 sm:px-8 space-y-3">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[13px] text-[#6b6b70]">Every push, email and in-app alert the system has sent.</p>
         <div className="flex gap-2">
@@ -278,7 +285,10 @@ export default function NotificationLog() {
                     <span className="font-medium">{entry.title}</span>
                     {entry.message && <span className="text-[#8e8e93]"> · {entry.message}</span>}
                   </td>
-                  <td className="truncate px-3 py-2.5" title={entry.recipient}>{entry.recipient}</td>
+                  <td className="truncate px-3 py-2.5" title={entry.recipient}>
+                    {entry.recipient}
+                    {manyDevices(entry) && <span className="text-[#8e8e93]"> · {entry.devices} devices</span>}
+                  </td>
                   <td className="px-3 py-2.5">{CHANNELS[entry.channel] || entry.channel}</td>
                   <td className="px-3 py-2.5"><Outcome status={entry.status} /></td>
                 </tr>
@@ -301,7 +311,7 @@ export default function NotificationLog() {
                   <p className="min-w-0 truncate text-[14px] font-medium text-[#1c1c1e]">{entry.title}</p>
                   <Outcome status={entry.status} />
                 </div>
-                <p className="truncate text-[12px] text-[#6b6b70]">{CHANNELS[entry.channel]} to {entry.recipient}</p>
+                <p className="truncate text-[12px] text-[#6b6b70]">{CHANNELS[entry.channel]} to {entry.recipient}{manyDevices(entry) ? ` · ${entry.devices} devices` : ''}</p>
                 <p className="text-[11px] text-[#8e8e93]">{when(entry.createdAt)} · {eventName(entry.type)}</p>
               </button>
               {openId === entry.id && <div className="px-3 pb-3"><Details entry={entry} /></div>}
@@ -322,6 +332,32 @@ export default function NotificationLog() {
           <button type="button" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)} className={`${control} disabled:opacity-40`}>Next</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+export default function NotificationLog() {
+  const [tab, setTab] = useState<'sent' | 'reminders'>('sent');
+  const tabs = [
+    { value: 'sent' as const, label: 'Sent messages' },
+    { value: 'reminders' as const, label: 'Scheduled reminders' },
+  ];
+
+  return (
+    <div className="mx-auto w-full max-w-[1400px] px-4 py-4 sm:px-8 space-y-3">
+      <div className="inline-flex rounded-lg bg-black/[0.05] p-0.5">
+        {tabs.map((t) => (
+          <button
+            key={t.value}
+            type="button"
+            onClick={() => setTab(t.value)}
+            className={`rounded-md px-4 py-1.5 text-[13px] font-semibold ${tab === t.value ? 'bg-white text-[#1c1c1e] shadow-sm' : 'text-[#6b6b70]'}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tab === 'sent' ? <SentMessages /> : <ScheduledReminders />}
     </div>
   );
 }

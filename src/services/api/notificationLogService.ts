@@ -15,6 +15,9 @@ export interface NotificationLogEntry {
   detail?: string;
   referenceType?: string;
   referenceId?: string;
+  /** A push is one entry however many devices it went to. */
+  devices?: number;
+  delivered?: number;
 }
 
 export interface NotificationLogPage {
@@ -33,7 +36,39 @@ export interface NotificationLogQuery {
   size?: number;
 }
 
+export type ReminderStatus = 'WAITING' | 'SENT' | 'DONE';
+
+export interface ScheduledReminder {
+  id: string;
+  userId?: string;
+  title?: string;
+  description?: string;
+  eventDate?: string;
+  eventTime?: string;
+  remindBeforeMinutes?: number;
+  eventType?: string;
+  priority?: string;
+  candidateId?: number;
+  candidateName?: string;
+  meetingLink?: string;
+  status: ReminderStatus;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ReminderPage {
+  items: ScheduledReminder[];
+  total: number;
+}
+
 export const notificationLogService = {
+  async reminders(query: NotificationLogQuery): Promise<ReminderPage> {
+    const params = Object.fromEntries(Object.entries(query).filter(([, value]) => value !== '' && value !== undefined));
+    const data = await axiosClient.get<ReminderPage>('/api/notification-log/reminders', { params });
+    if (!data || !Array.isArray(data.items)) throw new Error('The server does not have this list yet.');
+    return data;
+  },
+
   async search(query: NotificationLogQuery): Promise<NotificationLogPage> {
     const params = Object.fromEntries(Object.entries(query).filter(([, value]) => value !== '' && value !== undefined));
     // The shared client hands back the response body itself
