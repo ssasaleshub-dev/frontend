@@ -591,7 +591,7 @@ export default function Campaigns() {
         .crm-h button { font:inherit; cursor:pointer; color:inherit; }
         .crm-h svg { fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex:none; }
         .crm-h .hd { display:flex; align-items:center; padding:14px 12px 6px 20px; }
-        .crm-h .hd h1 { flex:1; margin:0; font-size:26px; font-weight:700; letter-spacing:-.4px; }
+        .crm-h .hd h1 { flex:1; margin:0; font-size:28px; font-weight:700; letter-spacing:-.4px; }
         .crm-h .ib { width:42px; height:42px; border:0; background:none; border-radius:50%; display:grid; place-items:center; }
         .crm-h .ib svg { width:22px; height:22px; }
         .crm-h .ib:active { background:var(--soft); }
@@ -602,30 +602,30 @@ export default function Campaigns() {
         .crm-h .st { display:grid; grid-template-columns:repeat(4,auto); justify-content:space-between; gap:0; padding:16px 20px 14px; }
         .crm-h .st div { padding-right:8px; }
         .crm-h .st div+div { border-left:1px solid var(--line); padding-left:14px; }
-        .crm-h .st b { display:block; font-size:24px; font-weight:700; letter-spacing:-.4px; line-height:1.1; font-variant-numeric:tabular-nums; }
-        .crm-h .st small { font-size:12px; color:var(--muted); }
+        .crm-h .st b { display:block; font-size:24px; font-weight:700; letter-spacing:-.4px; line-height:1.15; font-variant-numeric:tabular-nums; }
+        .crm-h .st small { display:block; margin-top:2px; font-size:13px; color:var(--muted); }
         .crm-h .mix { padding:0 20px 14px; border-bottom:8px solid var(--soft); }
-        .crm-h .mix p { margin:0 0 7px; font-size:13px; color:var(--muted); }
+        .crm-h .mix p { margin:0 0 8px; font-size:14px; color:var(--muted); }
         .crm-h .mix p b { color:var(--text); font-weight:600; }
         .crm-h .mix div { display:flex; height:5px; border-radius:3px; overflow:hidden; gap:2px; }
         .crm-h .mix s { display:block; height:100%; text-decoration:none; }
         .crm-h .tabs { display:flex; padding:0 12px; border-bottom:1px solid var(--line); }
         .crm-h .tab { border:0; background:none; padding:12px 8px; margin:0 6px; font-size:14.5px; font-weight:600; color:var(--muted); border-bottom:2px solid transparent; margin-bottom:-1px; }
         .crm-h .tab.on { color:var(--text); border-color:var(--text); }
-        .crm-h .sec { padding:16px 20px 6px; font-size:12px; font-weight:600; color:var(--muted); display:flex; justify-content:space-between; }
-        .crm-h .row { display:flex; gap:14px; align-items:center; width:100%; border:0; background:none; text-align:left; padding:12px 16px 12px 20px; position:relative; }
+        .crm-h .sec { padding:16px 20px 6px; font-size:14px; font-weight:500; color:var(--muted); display:flex; justify-content:space-between; }
+        .crm-h .row { display:flex; gap:14px; align-items:center; width:100%; border:0; background:none; text-align:left; padding:14px 16px 14px 20px; position:relative; }
         .crm-h .row:active { background:var(--soft); }
         .crm-h .row+.row::before { content:""; position:absolute; top:0; left:78px; right:0; border-top:1px solid var(--line); }
         .crm-h .av { width:42px; height:42px; flex:none; display:flex; align-items:center; justify-content:center; }
         .crm-h .av i { width:36px; height:36px; border-radius:50%; display:grid; place-items:center; background:#fff; border:1px solid #e6e8eb; box-shadow:0 1px 3px rgba(0,0,0,0.08); overflow:hidden; }
         .crm-h .av i img { width:100%; height:100%; object-fit:cover; }
         .crm-h .tx { flex:1; min-width:0; }
-        .crm-h .tt { font-size:15.5px; font-weight:600; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
-        .crm-h .sb { font-size:13px; color:var(--muted); margin-top:2px; }
-        .crm-h .sb.n { font-style:italic; color:var(--faint); }
-        .crm-h .lt { font-size:12px; color:var(--faint); margin-top:1px; }
+        .crm-h .tt { font-size:16px; font-weight:600; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+        .crm-h .sb { font-size:14px; color:var(--muted); margin-top:3px; }
+        .crm-h .sb.n { font-style:normal; }
+        .crm-h .lt { font-size:14px; color:var(--muted); margin-top:1px; }
         .crm-h .nm { text-align:right; flex:none; display:flex; align-items:center; gap:6px; }
-        .crm-h .nm b { font-size:19px; font-weight:700; letter-spacing:-.3px; font-variant-numeric:tabular-nums; }
+        .crm-h .nm b { font-size:18px; font-weight:600; font-variant-numeric:tabular-nums; }
         .crm-h .nm svg { width:16px; height:16px; color:var(--faint); }
         .crm-h .em { text-align:center; color:var(--muted); padding:48px 20px; }
         .crm-h .ov { position:fixed; inset:0; background:rgba(0,0,0,.4); display:none; z-index:100; }
@@ -634,7 +634,7 @@ export default function Campaigns() {
         .crm-h .gr { width:40px; height:4px; border-radius:2px; background:#d3d6da; margin:4px auto 12px; }
         .crm-h .sh1 { padding:0 20px; }
         .crm-h .sh1 h2 { margin:0; font-size:20px; font-weight:700; line-height:1.25; letter-spacing:-.2px; overflow-wrap:anywhere; }
-        .crm-h .sh1 p { margin:4px 0 0; font-size:13px; color:var(--faint); font-style:italic; }
+        .crm-h .sh1 p { margin:4px 0 0; font-size:14px; color:var(--muted); }
         .crm-h .big { padding:14px 20px 4px; font-size:40px; font-weight:700; letter-spacing:-1px; line-height:1; }
         .crm-h .big span { font-size:15px; font-weight:400; color:var(--muted); letter-spacing:0; margin-left:6px; }
         .crm-h .kv { margin-top:10px; border-top:1px solid var(--line); }
@@ -768,7 +768,7 @@ export default function Campaigns() {
             <small>Won</small>
           </div>
           <div>
-            <b style={{ color: 'var(--faint)' }}>{organicTotal}</b>
+            <b>{organicTotal}</b>
             <small>Organic</small>
           </div>
         </div>
@@ -846,11 +846,11 @@ export default function Campaigns() {
         {/* Campaign Detail Modal (Apple HIG Frosted Sheet UI) */}
         {selectedDetail && (
           <div
-            className="ios-modal-backdrop animate-in fade-in duration-200"
+            className="ios-modal-backdrop !items-end !p-0 sm:!items-center sm:!p-4 animate-in fade-in duration-200"
             onClick={() => setSelectedDetail(null)}
           >
             <div
-              className="w-full max-w-lg max-h-[92vh] ios-material-thick rounded-3xl shadow-[0_25px_60px_-15px_rgba(0,0,0,0.25)] border border-black/[0.08] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
+              className="w-full sm:max-w-lg max-h-[92vh] ios-material-thick !rounded-b-none sm:!rounded-b-[24px] shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.25)] border border-b-0 sm:border-b border-black/[0.08] flex flex-col overflow-hidden sheet-up pb-[env(safe-area-inset-bottom)]"
               role="dialog"
               aria-modal="true"
               onClick={(e) => e.stopPropagation()}
@@ -912,10 +912,7 @@ export default function Campaigns() {
                     <div className="text-xs text-[#8e8e93] font-medium mt-0.5">Total Inquired Candidates</div>
                   </div>
                   <div className="text-right">
-                    <span className="inline-block text-xs px-2.5 py-1 rounded-full font-semibold bg-[#007aff]/10 text-[#007aff] border border-[#007aff]/20">
-                      {pc(tot(selectedDetail), T)}% of all leads
-                    </span>
-                    <div className="text-[11px] text-[#8e8e93] mt-1 font-medium">
+                    <div className="text-xs text-[#8e8e93] font-medium">
                       Last: {fmt(selectedDetail.last)}
                     </div>
                   </div>

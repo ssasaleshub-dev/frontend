@@ -420,6 +420,7 @@ class PushNotificationService {
 
   /** Manual "turn on": asks for permission, or opens settings once the phone stops asking. */
   public async enable(): Promise<string> {
+    this.resetSyncState();
     if (Capacitor.isNativePlatform()) {
       const granted = await this.requestWebPushPermission();
       if (granted && (await this.getAccess()) === 'on') return 'Notifications are on.';

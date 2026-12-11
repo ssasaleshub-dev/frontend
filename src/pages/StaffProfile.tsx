@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LogOut, Eye, EyeOff } from 'lucide-react';
+import { LogOut, Eye, EyeOff, ChevronDown } from 'lucide-react';
 import CallRecordingPlayer from '../components/calls/CallRecordingPlayer';
 import DotsLoader from '../components/common/DotsLoader';
 import { useAuth } from '../context/AuthContext';
@@ -45,6 +45,8 @@ export default function StaffProfile() {
 
   // Edit Profile State
   const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [showPersonalInfo, setShowPersonalInfo] = useState(false);
+  const [showCallTracking, setShowCallTracking] = useState(false);
   const [editFullName, setEditFullName] = useState(displayName);
   const [editEmail, setEditEmail] = useState(user?.email || '');
   const [savingProfile, setSavingProfile] = useState(false);
@@ -658,20 +660,38 @@ export default function StaffProfile() {
         <main>
           {/* Section 1: Personal Information */}
           <section className="card sec">
-            <div className="hd">
+            <div
+              className="hd"
+              style={{ cursor: 'pointer', borderBottom: showPersonalInfo ? undefined : 'none' }}
+              onClick={() => !isEditingProfile && setShowPersonalInfo((open) => !open)}
+            >
               <h3>Personal Information</h3>
-              {!isEditingProfile && (
-                <button
-                  type="button"
-                  className="lk"
-                  id="ed"
-                  onClick={() => setIsEditingProfile(true)}
-                >
-                  Edit
-                </button>
-              )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                {showPersonalInfo && !isEditingProfile && (
+                  <button
+                    type="button"
+                    className="lk"
+                    id="ed"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsEditingProfile(true);
+                    }}
+                  >
+                    Edit
+                  </button>
+                )}
+                {!isEditingProfile && (
+                  <button type="button" className="lk" aria-expanded={showPersonalInfo} aria-label="Show personal information">
+                    <ChevronDown
+                      size={18}
+                      style={{ transform: showPersonalInfo ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }}
+                    />
+                  </button>
+                )}
+              </div>
             </div>
 
+            {showPersonalInfo && (
             <div className="fl">
               <div className="f">
                 <label>Full name</label>
@@ -715,6 +735,7 @@ export default function StaffProfile() {
                 <span>{badgeInfo.deskTitle || (isAdmin ? 'Super Administrator' : 'Staff Counselor')}</span>
               </div>
             </div>
+            )}
 
             <div className={`bar ${isEditingProfile ? 'show' : ''}`} id="bar">
               <button
@@ -777,10 +798,22 @@ export default function StaffProfile() {
 
           {/* Section 1.8: Call Tracking & Recording Sync */}
           <section className="card sec">
-            <div className="hd">
+            <div
+              className="hd"
+              style={{ cursor: 'pointer', borderBottom: showCallTracking ? undefined : 'none' }}
+              onClick={() => setShowCallTracking((open) => !open)}
+            >
               <h3>Call Tracking &amp; Recordings</h3>
+              <button type="button" className="lk" aria-expanded={showCallTracking} aria-label="Show call tracking">
+                <ChevronDown
+                  size={18}
+                  style={{ transform: showCallTracking ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }}
+                />
+              </button>
             </div>
 
+            {showCallTracking && (
+            <>
             {isAndroidNative && (
               <>
                 <div className="row">
@@ -886,6 +919,8 @@ export default function StaffProfile() {
                 View Calls
               </button>
             </div>
+            </>
+            )}
           </section>
 
           <NotificationAccessCard />
@@ -934,7 +969,7 @@ export default function StaffProfile() {
               >
                 Sign out
               </button>
-              <span>v1.0.63</span>
+              <span>v1.0.65</span>
             </div>
           </section>
         </main>

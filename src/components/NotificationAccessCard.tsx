@@ -4,11 +4,11 @@ import pushNotificationService, { NotificationAccess } from '../services/pushNot
 const TEXT: Record<NotificationAccess, string> = {
   on: 'On. Reminders reach you even when the app is closed.',
   off: 'Off. You will miss reminders while the app is closed.',
-  blocked: 'Blocked. Allow notifications in your settings.',
+  blocked: 'Blocked by the phone. Turn on to open settings.',
   unsupported: 'This browser cannot show notifications.',
 };
 
-/** Lets someone who skipped or refused the permission prompt turn notifications on, and test them. */
+/** Shown only while notifications are off on the phone; lets the user turn them on. Hidden once allowed. */
 export default function NotificationAccessCard() {
   const [access, setAccess] = useState<NotificationAccess | null>(null);
   const [busy, setBusy] = useState(false);
@@ -44,7 +44,7 @@ export default function NotificationAccessCard() {
     }
   };
 
-  if (!access) return null;
+  if (!access || access === 'on') return null;
 
   return (
     <section className="card sec">
@@ -60,13 +60,14 @@ export default function NotificationAccessCard() {
         {access !== 'unsupported' && (
           <button
             type="button"
+            role="switch"
+            aria-checked={false}
+            aria-label="Reminder alerts"
             disabled={busy}
-            onClick={() =>
-              run(access === 'on' ? () => pushNotificationService.sendTest() : () => pushNotificationService.enable())
-            }
-            className="px-4 py-2 text-sm font-medium rounded-lg bg-[#007aff] text-white disabled:opacity-50 cursor-pointer"
+            onClick={() => run(() => pushNotificationService.enable())}
+            className="relative h-[31px] w-[51px] shrink-0 rounded-full bg-[#e5e5ea] transition-colors disabled:opacity-50 cursor-pointer"
           >
-            {busy ? 'Please wait…' : access === 'on' ? 'Send test' : 'Turn on'}
+            <span className="absolute top-[2px] left-[2px] h-[27px] w-[27px] rounded-full bg-white shadow" />
           </button>
         )}
       </div>
