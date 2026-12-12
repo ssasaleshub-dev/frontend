@@ -2644,7 +2644,7 @@ export default function Leads() {
               <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 overflow-x-auto no-scrollbar w-full sm:w-auto">
                 <button
                   onClick={() => handleVisaTabChange('ALL')}
-                  className={`px-2.5 py-1 rounded-md text-xs transition-all whitespace-nowrap ${
+                  className={`px-2.5 !py-0 !h-7 !min-h-0 !min-w-0 !leading-none !text-[12px] rounded-md transition-all whitespace-nowrap ${
                     visaTypeFilter === 'ALL'
                       ? 'bg-white text-slate-900 font-semibold shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -2654,7 +2654,7 @@ export default function Leads() {
                 </button>
                 <button
                   onClick={() => handleVisaTabChange('WORK_VISA')}
-                  className={`px-2.5 py-1 rounded-md text-xs transition-all whitespace-nowrap ${
+                  className={`px-2.5 !py-0 !h-7 !min-h-0 !min-w-0 !leading-none !text-[12px] rounded-md transition-all whitespace-nowrap ${
                     visaTypeFilter === 'WORK_VISA'
                       ? 'bg-white text-slate-900 font-semibold shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -2664,7 +2664,7 @@ export default function Leads() {
                 </button>
                 <button
                   onClick={() => handleVisaTabChange('STUDY_VISA')}
-                  className={`px-2.5 py-1 rounded-md text-xs transition-all whitespace-nowrap ${
+                  className={`px-2.5 !py-0 !h-7 !min-h-0 !min-w-0 !leading-none !text-[12px] rounded-md transition-all whitespace-nowrap ${
                     visaTypeFilter === 'STUDY_VISA'
                       ? 'bg-white text-slate-900 font-semibold shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -2674,7 +2674,7 @@ export default function Leads() {
                 </button>
                 <button
                   onClick={() => handleVisaTabChange('LLB_ADMISSION')}
-                  className={`px-2.5 py-1 rounded-md text-xs transition-all whitespace-nowrap ${
+                  className={`px-2.5 !py-0 !h-7 !min-h-0 !min-w-0 !leading-none !text-[12px] rounded-md transition-all whitespace-nowrap ${
                     visaTypeFilter === 'LLB_ADMISSION'
                       ? 'bg-white text-slate-900 font-semibold shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -2684,7 +2684,7 @@ export default function Leads() {
                 </button>
                 <button
                   onClick={() => handleVisaTabChange('MBA_ADMISSION')}
-                  className={`px-2.5 py-1 rounded-md text-xs transition-all whitespace-nowrap ${
+                  className={`px-2.5 !py-0 !h-7 !min-h-0 !min-w-0 !leading-none !text-[12px] rounded-md transition-all whitespace-nowrap ${
                     visaTypeFilter === 'MBA_ADMISSION'
                       ? 'bg-white text-slate-900 font-semibold shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
