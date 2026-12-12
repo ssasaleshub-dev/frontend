@@ -120,11 +120,15 @@ export const OPERATORS: Record<FieldType, Option[]> = {
     { value: 'after', label: 'is after' },
     { value: 'between', label: 'is between' },
     { value: 'last_days', label: 'is in the last (days)' },
+    { value: 'today', label: 'is today' },
+    { value: 'yesterday', label: 'is yesterday' },
+    { value: 'this_month', label: 'is this month' },
     { value: 'empty', label: 'is empty' },
   ],
 };
 
-export const needsNoValue = (op: string) => op === 'empty' || op === 'not_empty';
+export const needsNoValue = (op: string) =>
+  op === 'empty' || op === 'not_empty' || op === 'today' || op === 'yesterday' || op === 'this_month';
 
 let counter = 0;
 export const newId = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${(counter++).toString(36)}`;
@@ -173,6 +177,12 @@ export function matchesCondition(lead: Lead, c: Condition): boolean {
       return value !== '' && value > c.values[0];
     case 'between':
       return value !== '' && value >= c.values[0] && value <= c.values[1];
+    case 'today':
+      return value !== '' && value === toISTDateKey(Date.now());
+    case 'yesterday':
+      return value !== '' && value === toISTDateKey(Date.now() - 86400000);
+    case 'this_month':
+      return value !== '' && value.slice(0, 7) === toISTDateKey(Date.now()).slice(0, 7);
     case 'last_days': {
       const days = parseInt(c.values[0], 10);
       if (!Number.isFinite(days)) return true;
@@ -226,6 +236,8 @@ export interface BoardPrefs {
   columns: ColCfg[];
   conditions: Condition[];
   savedViews: SavedView[];
+  /** Fields shown in the filter form (the user can add or remove them). */
+  filterFields?: string[];
   sort: { key: string; dir: 'asc' | 'desc' };
 }
 
@@ -270,6 +282,7 @@ export function loadPrefs(login: string): BoardPrefs {
       columns,
       conditions: Array.isArray(saved.conditions) ? saved.conditions : [],
       savedViews: Array.isArray(saved.savedViews) ? saved.savedViews : [],
+      filterFields: Array.isArray(saved.filterFields) ? saved.filterFields.filter((k) => FIELD_BY_KEY[k]) : undefined,
       sort: saved.sort && FIELD_BY_KEY[saved.sort.key] ? saved.sort : base.sort,
     };
   } catch {

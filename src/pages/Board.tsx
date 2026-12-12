@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowDown, ArrowUp, Bookmark, Check, Columns3, EyeOff, Filter, MessageCircle, MoreHorizontal, Phone, Search, Settings2, Table2, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Columns3, Download, EyeOff, Filter, MessageCircle, MoreHorizontal, Phone, RefreshCw, Search, Settings2, Table2, X } from 'lucide-react';
+import adminService from '../services/api/adminService';
+import { toISTDateKey } from '../utils/dateTimeUtils';
 import crmService from '../services/api/crmService';
 import { useAuth } from '../context/AuthContext';
 import { CANONICAL_LEAD_STATUSES } from '../config/constants';
 import { encryptLeadId } from '../utils/leadIdCrypto';
 import type { Lead } from '../types';
-import FilterPanel from '../components/board/FilterPanel';
+import FilterDrawer, { DEFAULT_FILTER_FIELDS } from '../components/board/FilterDrawer';
 import CustomizePanel from '../components/board/CustomizePanel';
 import {
   BoardPrefs,
@@ -20,6 +22,16 @@ import {
 } from '../components/board/boardEngine';
 
 const CARDS_PER_COLUMN = 40;
+type Quick = 'ALL' | 'TODAY' | 'NEW' | 'UNASSIGNED' | 'MINE';
+type CardSort = 'newest' | 'oldest' | 'name';
+const STAGE_COLORS = ['#007aff', '#ff9500', '#af52de', '#34c759', '#5856d6', '#ff2d55', '#00c7be', '#8e8e93'];
+const whenOf = (l: Lead): string => (l as any).createdTime || (l as any).createdAt || '';
+const waitMin = (l: Lead) => {
+  const t = new Date(whenOf(l)).getTime();
+  return Number.isNaN(t) ? 0 : Math.max(0, Math.round((Date.now() - t) / 60000));
+};
+const waitLabel = (m: number) => (m < 60 ? m + 'm' : m < 1440 ? Math.floor(m / 60) + 'h' : Math.floor(m / 1440) + 'd');
+const initials = (s: string) => s.split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((x) => x[0]?.toUpperCase()).join('') || '?';
 const TABLE_PAGE = 50;
 
 const originalStageLabel = (status: string) => CANONICAL_LEAD_STATUSES.find((s) => s.value === status)?.label || status;
@@ -54,6 +66,14 @@ export default function Board() {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [tablePage, setTablePage] = useState(0);
   const [viewName, setViewName] = useState('');
+  const [quick, setQuick] = useState<Quick>('ALL');
+  const [cardSort, setCardSort] = useState<CardSort>('newest');
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [staff, setStaff] = useState<{ login: string; name: string }[]>([]);
+  const [updatedAt, setUpdatedAt] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
   const [showColMenu, setShowColMenu] = useState(false);
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
@@ -91,13 +111,30 @@ export default function Board() {
       const data = await crmService.getDetailedLeads();
       const list = Array.isArray(data) ? data : (data as any)?.content || [];
       setLeads(list.map(normalize));
+      setUpdatedAt(Date.now());
       setError(null);
     } catch (e: any) {
       setError(e?.message || 'Could not load leads');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
+
+  useEffect(() => {
+    adminService
+      .getUsers(0, 200)
+      .then((u: any) => {
+        const list: any[] = Array.isArray(u) ? u : u?.content || [];
+        setStaff(list.map((x) => ({ login: x.login, name: `${x.firstName || ''} ${x.lastName || ''}`.trim() || x.login })));
+      })
+      .catch(() => setStaff([]));
+  }, []);
+
+  useEffect(() => {
+    const t = setInterval(() => fetchLeads(), 60000);
+    return () => clearInterval(t);
+  }, [fetchLeads]);
 
   useEffect(() => {
     fetchLeads();
@@ -130,7 +167,27 @@ export default function Board() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const filtered = useMemo(() => applyFilters(leads, prefs.conditions, search), [leads, prefs.conditions, search]);
+  const baseFiltered = useMemo(() => applyFilters(leads, prefs.conditions, search), [leads, prefs.conditions, search]);
+  const todayKey = toISTDateKey(Date.now());
+  const quickCounts = useMemo(() => {
+    const c = { ALL: baseFiltered.length, TODAY: 0, NEW: 0, UNASSIGNED: 0, MINE: 0 };
+    for (const l of baseFiltered) {
+      if (toISTDateKey(whenOf(l)) === todayKey) c.TODAY++;
+      if (leadStatus(l) === 'CREATED') c.NEW++;
+      if (!l.assignedTo) c.UNASSIGNED++;
+      if (login && (l.assignedTo || '').toLowerCase() === login.toLowerCase()) c.MINE++;
+    }
+    return c;
+  }, [baseFiltered, todayKey, login]);
+  const filtered = useMemo(() => {
+    if (quick === 'ALL') return baseFiltered;
+    return baseFiltered.filter((l) => {
+      if (quick === 'TODAY') return toISTDateKey(whenOf(l)) === todayKey;
+      if (quick === 'NEW') return leadStatus(l) === 'CREATED';
+      if (quick === 'UNASSIGNED') return !l.assignedTo;
+      return !!login && (l.assignedTo || '').toLowerCase() === login.toLowerCase();
+    });
+  }, [baseFiltered, quick, todayKey, login]);
   const filterCount = activeConditionCount(prefs.conditions);
 
   const byStage = useMemo(() => {
@@ -140,8 +197,15 @@ export default function Board() {
       const st = leadStatus(lead);
       (map[st] || (map[st] = [])).push(lead);
     }
+    for (const k of Object.keys(map)) {
+      map[k].sort((a, b) =>
+        cardSort === 'name'
+          ? (a.customerName || '').localeCompare(b.customerName || '')
+          : (new Date(whenOf(a)).getTime() - new Date(whenOf(b)).getTime()) * (cardSort === 'newest' ? -1 : 1)
+      );
+    }
     return map;
-  }, [filtered, prefs.stages]);
+  }, [filtered, prefs.stages, cardSort]);
 
   const visibleStages = prefs.stages.filter((s) => !s.hidden);
   const hiddenCount = prefs.stages
@@ -161,7 +225,64 @@ export default function Board() {
     }
   };
 
+  const assignTo = async (leadId: string, to: string) => {
+    const lead = leads.find((l) => String(l.id) === leadId);
+    if (!lead) return false;
+    const before = lead.assignedTo || '';
+    setLeads((all) => all.map((l) => (String(l.id) === leadId ? { ...l, assignedTo: to } : l)));
+    try {
+      await crmService.assignLead(lead.id as any, to);
+      return true;
+    } catch (e: any) {
+      setLeads((all) => all.map((l) => (String(l.id) === leadId ? { ...l, assignedTo: before } : l)));
+      setToast(e?.message || 'Could not assign.');
+      return false;
+    }
+  };
+
+  const bulk = async (fn: (id: string) => Promise<unknown>, doneText: string) => {
+    const ids = [...selected];
+    setBusy(true);
+    for (let i = 0; i < ids.length; i += 5) await Promise.all(ids.slice(i, i + 5).map(fn));
+    setBusy(false);
+    setSelected(new Set());
+    setToast(ids.length + ' leads ' + doneText);
+  };
+
+  const exportCsv = () => {
+    const cell = (v: unknown) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const src = selected.size ? filtered.filter((l) => selected.has(String(l.id))) : filtered;
+    const head = ['Name', 'Phone', 'Email', 'City', 'Stage', 'Program', 'Responsible', 'Campaign', 'Created'];
+    const rows = src.map((l) => [
+      l.customerName, l.phoneNumber, l.email, l.city,
+      prefs.stages.find((s) => s.status === leadStatus(l))?.label || leadStatus(l),
+      FIELD_BY_KEY.visa.get(l), l.assignedTo, FIELD_BY_KEY.campaign.get(l), whenOf(l),
+    ]);
+    const csv = [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'board-leads.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+    setToast('Exported ' + rows.length + ' leads');
+  };
+
+  const nameOf = (lg?: string) => (lg ? staff.find((x) => x.login.toLowerCase() === lg.toLowerCase())?.name || lg : '');
+  const toggleSel = (id: string) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
   const openLead = (lead: Lead) => navigate(`/leads/${encryptLeadId(lead.id as any)}`);
+
+  const digitsOf = (lead: Lead) => {
+    const d = String(lead.phoneNumber || '').replace(/\D/g, '');
+    return d.length === 10 ? '91' + d : d;
+  };
 
   const dateText = (lead: Lead) => FIELD_BY_KEY.created.get(lead);
 
@@ -184,12 +305,13 @@ export default function Board() {
           setOverStage(null);
         }}
         onClick={() => openLead(lead)}
-        className={`relative cursor-pointer rounded-xl border border-slate-200 bg-white p-3 shadow-sm hover:border-slate-300 ${
+        style={{ borderLeftColor: STAGE_COLORS[Math.max(0, prefs.stages.findIndex((x) => x.status === leadStatus(lead))) % STAGE_COLORS.length] }}
+        className={`relative cursor-pointer rounded-2xl border border-l-[5px] border-slate-200 bg-white p-3.5 shadow-[0_2px_8px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:shadow-[0_6px_16px_rgba(15,23,42,0.14)] ${
           draggingId === id ? 'opacity-40' : ''
         }`}
       >
         <div className="flex items-start justify-between gap-2">
-          <p className="text-[14px] font-semibold text-slate-900 truncate">{lead.customerName || 'No name'}</p>
+          <p className="truncate text-[15px] font-bold text-slate-900">{lead.customerName || 'No name'}</p>
           <button
             type="button"
             aria-label="Move to another column"
@@ -198,19 +320,49 @@ export default function Board() {
               e.stopPropagation();
               setMenuFor(menuFor === id ? null : id);
             }}
-            className="-mr-1 -mt-1 h-7 w-7 shrink-0 grid place-items-center rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+            className="-mr-1 -mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
           >
             <MoreHorizontal size={16} />
           </button>
         </div>
-        {lead.phoneNumber && <p className="mt-0.5 text-[13px] text-slate-600">{lead.phoneNumber}</p>}
-        <p className="mt-1 text-[12px] text-slate-500 truncate">
+        {lead.phoneNumber && <p className="mt-0.5 text-[13px] font-semibold tabular-nums text-[#0a6cff]">{lead.phoneNumber}</p>}
+        <p className="mt-1.5 truncate text-[12px] text-slate-600">
           {[lead.city, dateText(lead)].filter(Boolean).join(' · ')}
         </p>
-        {campaign && <p className="mt-1 text-[12px] text-slate-500 truncate">{campaign}</p>}
-        <div className="mt-2 flex items-center justify-between gap-2 text-[12px] text-slate-500">
-          <span>{FIELD_BY_KEY.visa.get(lead)}</span>
-          {lead.assignedTo && <span className="truncate">{lead.assignedTo}</span>}
+        {campaign && <p className="mt-0.5 truncate text-[12px] italic text-slate-400">{campaign}</p>}
+        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-dashed border-slate-200 pt-2.5 text-[12px]">
+          <span className="flex items-center gap-1.5 font-semibold text-slate-800">
+            <span
+              className="h-2.5 w-2.5 rounded-full"
+              style={{ background: /work/i.test(FIELD_BY_KEY.visa.get(lead)) ? '#ff9500' : /llb/i.test(FIELD_BY_KEY.visa.get(lead)) ? '#af52de' : /mba/i.test(FIELD_BY_KEY.visa.get(lead)) ? '#ff2d55' : '#34c759' }}
+            />
+            {FIELD_BY_KEY.visa.get(lead)}
+          </span>
+          {lead.assignedTo ? (
+            <span className="flex min-w-0 items-center gap-1 font-medium text-slate-700" title={nameOf(lead.assignedTo)}>
+              <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-slate-900 text-[9px] font-bold text-white">{initials(nameOf(lead.assignedTo))}</span>
+              <span className="truncate">{nameOf(lead.assignedTo)}</span>
+            </span>
+          ) : (
+            <span className="font-semibold text-rose-500">No owner</span>
+          )}
+        </div>
+        <div className="mt-2 flex items-center justify-between text-[12px]" onClick={(e) => e.stopPropagation()}>
+          <span className={`font-semibold ${leadStatus(lead) === 'CREATED' && waitMin(lead) >= 240 ? 'text-red-600' : leadStatus(lead) === 'CREATED' && waitMin(lead) >= 60 ? 'text-amber-600' : 'text-slate-400'}`}>
+            {leadStatus(lead) === 'CREATED' && waitMin(lead) >= 60 ? 'Waiting ' + waitLabel(waitMin(lead)) : waitMin(lead) ? waitLabel(waitMin(lead)) + ' old' : ''}
+          </span>
+          <span className="flex gap-3.5 font-bold">
+            {digitsOf(lead) && (
+              <a href={'https://wa.me/' + digitsOf(lead)} target="_blank" rel="noreferrer" className="text-emerald-600 hover:underline">
+                WhatsApp
+              </a>
+            )}
+            {digitsOf(lead) && (
+              <a href={'tel:+' + digitsOf(lead)} className="text-[#0a6cff] hover:underline">
+                Call
+              </a>
+            )}
+          </span>
         </div>
 
         {menuFor === id && (
@@ -233,6 +385,26 @@ export default function Board() {
                 {s.label}
               </button>
             ))}
+            {staff.length > 0 && (
+              <>
+                <p className="mt-1 border-t border-slate-100 px-3 py-1 pt-2 text-[11px] font-semibold uppercase text-slate-400">Assign to</p>
+                <div className="max-h-40 overflow-y-auto">
+                  {staff.map((x) => (
+                    <button
+                      key={x.login}
+                      type="button"
+                      onClick={() => {
+                        setMenuFor(null);
+                        assignTo(id, x.login).then((ok) => ok && setToast('Assigned to ' + x.name));
+                      }}
+                      className="block w-full px-3 py-1.5 text-left text-[13px] text-slate-800 hover:bg-slate-50 cursor-pointer"
+                    >
+                      {x.name}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -241,8 +413,24 @@ export default function Board() {
 
   const board = (
     <div className="flex gap-3 overflow-x-auto pb-3 snap-x snap-mandatory sm:snap-none">
-      {visibleStages.map((stage) => {
+      {visibleStages.map((stage, si) => {
         const items = byStage[stage.status] || [];
+        if (collapsed[stage.status]) {
+          return (
+            <button
+              key={stage.status}
+              type="button"
+              onClick={() => setCollapsed((c) => ({ ...c, [stage.status]: false }))}
+              title={'Show ' + stage.label}
+              className="flex w-12 shrink-0 flex-col items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 py-3 cursor-pointer"
+            >
+              <ChevronRight size={16} className="text-slate-500" />
+              <span className="text-[13px] font-semibold text-slate-700" style={{ writingMode: 'vertical-rl' }}>
+                {stage.label} · {items.length}
+              </span>
+            </button>
+          );
+        }
         const showAll = expanded[stage.status];
         const shown = showAll ? items : items.slice(0, CARDS_PER_COLUMN);
         return (
@@ -266,9 +454,15 @@ export default function Board() {
               overStage === stage.status ? 'border-blue-400 bg-blue-50' : 'border-slate-200 bg-slate-50'
             }`}
           >
+            <div className="mx-1 mb-1 h-1 rounded-full" style={{ background: STAGE_COLORS[si % STAGE_COLORS.length] }} />
             <div className="flex items-center justify-between px-2 py-1.5">
               <h3 className="text-[14px] font-semibold text-slate-900 truncate">{stage.label}</h3>
-              <span className="text-[13px] text-slate-500">{items.length}</span>
+              <span className="flex items-center gap-1.5">
+                <span className="rounded-full bg-white px-2 py-0.5 text-[12px] font-semibold text-slate-600">{items.length}</span>
+                <button type="button" aria-label={'Collapse ' + stage.label} title="Collapse column" onClick={() => setCollapsed((c) => ({ ...c, [stage.status]: true }))} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                  <ChevronDown size={15} />
+                </button>
+              </span>
             </div>
             <div className="flex max-h-[calc(100vh-280px)] min-h-[120px] flex-col gap-2 overflow-y-auto px-1 pb-1">
               {shown.map(renderCard)}
@@ -335,14 +529,30 @@ export default function Board() {
   const table = (
     <div className="rounded-2xl border border-slate-200 bg-white">
       <div className="overflow-x-auto">
-        <table className="text-left text-[13px]" style={{ tableLayout: 'fixed', width: visibleColumns.reduce((n, c) => n + widthOf(c), 0) }}>
+        <table className="text-left text-[13px]" style={{ tableLayout: 'fixed', width: 36 + visibleColumns.reduce((n, c) => n + widthOf(c), 0) }}>
           <colgroup>
+            <col style={{ width: 36 }} />
             {visibleColumns.map((c) => (
               <col key={c.key} style={{ width: widthOf(c) }} />
             ))}
           </colgroup>
           <thead className="border-b border-slate-200 bg-slate-50">
             <tr>
+              <th className="w-9 px-3 py-2.5">
+                <input
+                  type="checkbox"
+                  aria-label="Select all on this page"
+                  checked={rows.length > 0 && rows.every((r) => selected.has(String(r.id)))}
+                  onChange={() =>
+                    setSelected((s) => {
+                      const n = new Set(s);
+                      const all = rows.every((r) => n.has(String(r.id)));
+                      rows.forEach((r) => (all ? n.delete(String(r.id)) : n.add(String(r.id))));
+                      return n;
+                    })
+                  }
+                />
+              </th>
               {visibleColumns.map((c) => (
                 <th key={c.key} className="group relative overflow-hidden whitespace-nowrap border-r border-slate-200 px-3 py-2.5 font-semibold text-slate-700 last:border-r-0">
                   <button type="button" onClick={() => sortBy(c.key)} className="inline-flex max-w-[calc(100%-22px)] items-center gap-1 cursor-pointer">
@@ -372,7 +582,10 @@ export default function Board() {
           </thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map((lead) => (
-              <tr key={String(lead.id)} onClick={() => openLead(lead)} className="cursor-pointer hover:bg-slate-50">
+              <tr key={String(lead.id)} onClick={() => openLead(lead)} className={`cursor-pointer hover:bg-slate-50 ${selected.has(String(lead.id)) ? 'bg-blue-50/50' : ''}`}>
+                <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                  <input type="checkbox" aria-label="Select lead" checked={selected.has(String(lead.id))} onChange={() => toggleSel(String(lead.id))} />
+                </td>
                 {visibleColumns.map((c) => {
                   const text = FIELD_BY_KEY[c.key].get(lead);
                   return (
@@ -385,7 +598,7 @@ export default function Board() {
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={visibleColumns.length || 1} className="px-3 py-10 text-center text-slate-500">
+                <td colSpan={(visibleColumns.length || 1) + 1} className="px-3 py-10 text-center text-slate-500">
                   No leads match.
                 </td>
               </tr>
@@ -413,11 +626,6 @@ export default function Board() {
 
 
   /* ----------------------------- phone views ----------------------------- */
-
-  const digitsOf = (lead: Lead) => {
-    const d = String(lead.phoneNumber || '').replace(/\D/g, '');
-    return d.length === 10 ? '91' + d : d;
-  };
 
   const renderMobileCard = (lead: Lead, showStage: boolean) => {
     const id = String(lead.id);
@@ -600,6 +808,28 @@ export default function Board() {
             )}
           </div>
         )}
+        {prefs.view === 'board' && !isMobile && (
+          <select aria-label="Sort cards" value={cardSort} onChange={(e) => setCardSort(e.target.value as CardSort)} className="h-9 rounded-xl border border-slate-200 bg-white px-2 !py-0 !text-[13px] text-slate-700">
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="name">Name A–Z</option>
+          </select>
+        )}
+        <button type="button" onClick={exportCsv} className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 cursor-pointer sm:h-9">
+          <Download size={15} /> <span className="hidden sm:inline">Export</span>
+        </button>
+        <button
+          type="button"
+          aria-label="Refresh"
+          title="Refresh"
+          onClick={() => {
+            setRefreshing(true);
+            fetchLeads();
+          }}
+          className="hidden h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 cursor-pointer sm:inline-flex"
+        >
+          <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
+        </button>
         <button
           type="button"
           onClick={() => setShowCustomize(true)}
@@ -610,50 +840,47 @@ export default function Board() {
       </div>
 
       {showFilters && (
-        <div className="space-y-3">
-          <FilterPanel conditions={prefs.conditions} leads={leads} onChange={(conditions) => updatePrefs({ ...prefs, conditions })} />
-
-          <div className="flex flex-wrap items-center gap-2">
-            {prefs.savedViews.map((v) => (
-              <span key={v.id} className="inline-flex items-center overflow-hidden rounded-lg border border-slate-200 bg-white text-[13px]">
-                <button
-                  type="button"
-                  onClick={() => updatePrefs({ ...prefs, conditions: v.conditions.map((c) => ({ ...c, id: newId('c') })) })}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 font-medium text-slate-800 cursor-pointer"
-                >
-                  <Bookmark size={13} /> {v.name}
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Delete saved filter ${v.name}`}
-                  title="Delete"
-                  onClick={() => updatePrefs({ ...prefs, savedViews: prefs.savedViews.filter((x) => x.id !== v.id) })}
-                  className="border-l border-slate-200 px-2 py-1.5 text-slate-500 cursor-pointer"
-                >
-                  <Trash2 size={13} />
-                </button>
-              </span>
-            ))}
-            {prefs.conditions.length > 0 && (
-              <span className="inline-flex items-center gap-2">
-                <input
-                  aria-label="Name for this saved filter"
-                  title="Name this filter to save it"
-                  value={viewName}
-                  onChange={(e) => setViewName(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && saveView()}
-                  className="h-8 w-40 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] focus:outline-none focus:border-blue-500"
-                />
-                <button type="button" onClick={saveView} disabled={!viewName.trim()} className="text-[13px] font-semibold text-[#007aff] disabled:text-slate-300 cursor-pointer">
-                  Save filter
-                </button>
-              </span>
-            )}
-          </div>
-        </div>
+        <FilterDrawer
+          conditions={prefs.conditions}
+          leads={leads}
+          login={login}
+          fields={prefs.filterFields && prefs.filterFields.length ? prefs.filterFields : DEFAULT_FILTER_FIELDS}
+          savedViews={prefs.savedViews}
+          resultCount={filtered.length}
+          onConditions={(conditions) => updatePrefs({ ...prefs, conditions })}
+          onFields={(filterFields) => updatePrefs({ ...prefs, filterFields })}
+          onSaveView={(name) =>
+            updatePrefs({ ...prefs, savedViews: [...prefs.savedViews, { id: newId('v'), name, conditions: prefs.conditions }] })
+          }
+          onDeleteView={(id) => updatePrefs({ ...prefs, savedViews: prefs.savedViews.filter((x) => x.id !== id) })}
+          onClose={() => setShowFilters(false)}
+        />
       )}
 
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1" style={{ scrollbarWidth: 'none' }}>
+        {([
+          ['ALL', 'All'],
+          ['TODAY', 'New today'],
+          ['NEW', 'Not worked yet'],
+          ['UNASSIGNED', 'Unassigned'],
+          ['MINE', 'My leads'],
+        ] as const).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setQuick(k)}
+            className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold cursor-pointer ${
+              quick === k ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700'
+            }`}
+          >
+            {label}
+            <span className={`rounded-full px-1.5 text-[11px] ${quick === k ? 'bg-white/20' : 'bg-slate-100 text-slate-500'}`}>{quickCounts[k]}</span>
+          </button>
+        ))}
+      </div>
+
       <p className="text-[13px] text-slate-500">
+        {updatedAt > 0 && <span className="float-right text-slate-400">updated {new Date(updatedAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</span>}
         {filtered.length} of {leads.length} leads
         {prefs.view === 'board' && hiddenCount > 0 && ` · ${hiddenCount} in hidden columns`}
       </p>
@@ -670,6 +897,29 @@ export default function Board() {
         table
       )}
       {isMobile && moveSheet}
+
+      {selected.size > 0 && (
+        <div className="fixed inset-x-0 bottom-20 z-[60] mx-auto flex w-fit max-w-[95vw] flex-wrap items-center gap-2 rounded-2xl bg-slate-900 px-4 py-3 text-[13px] text-white shadow-2xl sm:bottom-4">
+          <span className="font-semibold">{selected.size} selected</span>
+          <select aria-label="Move selected to stage" value="" disabled={busy} onChange={(e) => e.target.value && bulk((id) => moveLead(id, e.target.value), 'moved')} className="h-9 rounded-lg border-0 bg-white/10 px-2 !py-0 !text-[13px] text-white">
+            <option value="" className="text-slate-900">Move to stage…</option>
+            {prefs.stages.map((st) => (
+              <option key={st.status} value={st.status} className="text-slate-900">{st.label}</option>
+            ))}
+          </select>
+          {staff.length > 0 && (
+            <select aria-label="Assign selected to" value="" disabled={busy} onChange={(e) => e.target.value && bulk((id) => assignTo(id, e.target.value), 'assigned')} className="h-9 rounded-lg border-0 bg-white/10 px-2 !py-0 !text-[13px] text-white">
+              <option value="" className="text-slate-900">Assign to…</option>
+              {staff.map((x) => (
+                <option key={x.login} value={x.login} className="text-slate-900">{x.name}</option>
+              ))}
+            </select>
+          )}
+          <button type="button" onClick={exportCsv} className="inline-flex h-9 items-center gap-1 rounded-lg bg-white/10 px-3 font-semibold cursor-pointer"><Download size={14} /> Export</button>
+          <button type="button" aria-label="Clear selection" onClick={() => setSelected(new Set())} className="grid h-9 w-9 place-items-center rounded-lg bg-white/10 cursor-pointer"><X size={16} /></button>
+          {busy && <span className="text-slate-300">Working…</span>}
+        </div>
+      )}
 
       {showCustomize && (
         <CustomizePanel prefs={prefs} onChange={updatePrefs} onClose={() => setShowCustomize(false)} originalStageLabel={originalStageLabel} />

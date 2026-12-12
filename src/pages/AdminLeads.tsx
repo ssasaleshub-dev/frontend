@@ -1,0 +1,966 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  ArrowDown,
+  ArrowUp,
+  Clock,
+  Columns3,
+  Download,
+  MessageCircle,
+  Phone,
+  RefreshCw,
+  Search,
+  Shuffle,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react';
+import crmService from '../services/api/crmService';
+import adminService from '../services/api/adminService';
+import leadActivityService from '../services/api/leadActivityService';
+import { useAuth } from '../context/AuthContext';
+import { CANONICAL_LEAD_STATUSES, visaTypeLabel } from '../config/constants';
+import { encryptLeadId } from '../utils/leadIdCrypto';
+import { toISTDateKey } from '../utils/dateTimeUtils';
+import type { Lead } from '../types';
+
+const PAGE = 40;
+const COLS_KEY = 'ssa_admin_leads_cols_v1';
+
+const COLUMNS = [
+  { key: 'created', label: 'Created' },
+  { key: 'owner', label: 'Responsible' },
+  { key: 'stage', label: 'Stage' },
+  { key: 'program', label: 'Program' },
+  { key: 'comment', label: 'Comment' },
+  { key: 'source', label: 'Source information' },
+  { key: 'city', label: 'City' },
+  { key: 'email', label: 'Email' },
+] as const;
+type ColKey = (typeof COLUMNS)[number]['key'];
+const DEFAULT_COLS: ColKey[] = ['created', 'owner', 'stage', 'program', 'comment', 'source', 'city'];
+
+type Quick = 'ALL' | 'TODAY' | 'NEW' | 'UNASSIGNED' | 'ACTIVE' | 'WON';
+type SortKey = 'name' | 'created' | 'owner' | 'stage' | 'city';
+
+const ACTIVE_STAGES = ['CONTACTED', 'QUALIFIED', 'PROPOSAL_SENT', 'NEGOTIATION'];
+const WON_STAGES = ['CONVERTED', 'WON'];
+
+const statusOf = (l: Lead) => (l.status || 'CREATED').toUpperCase();
+const stageLabel = (status?: string) => {
+  const s = (status || 'CREATED').toUpperCase();
+  return CANONICAL_LEAD_STATUSES.find((x) => x.value === s)?.label || s;
+};
+const whenOf = (lead: Lead): string => lead.createdTime || (lead as any).createdAt || '';
+
+// "51 minutes ago", "3 hours ago", "2 days ago", then a plain date
+const ago = (iso: string) => {
+  const t = new Date(iso).getTime();
+  if (!iso || Number.isNaN(t)) return '';
+  const sec = Math.max(0, Math.round((Date.now() - t) / 1000));
+  if (sec < 60) return 'just now';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} minute${min === 1 ? '' : 's'} ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr} hour${hr === 1 ? '' : 's'} ago`;
+  const day = Math.floor(hr / 24);
+  if (day < 30) return `${day} day${day === 1 ? '' : 's'} ago`;
+  return new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+};
+
+const exact = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? ''
+    : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+};
+
+// Minutes a lead has been waiting with nobody working it (only for leads still at "New Lead")
+const waitingMinutes = (l: Lead) => {
+  if (statusOf(l) !== 'CREATED') return 0;
+  const t = new Date(whenOf(l)).getTime();
+  return Number.isNaN(t) ? 0 : Math.max(0, Math.round((Date.now() - t) / 60000));
+};
+const waitText = (min: number) => (min < 60 ? `${min}m` : min < 1440 ? `${Math.floor(min / 60)}h` : `${Math.floor(min / 1440)}d`);
+
+// Meta leads carry a long system note ("Captured via Meta Lead Ads Webhook | Page ID ..."); show only what a person wrote
+const cleanNote = (note?: string) =>
+  String(note || '')
+    .split('|')
+    .map((p) => p.trim())
+    .filter((p) => p && !/^captured via/i.test(p) && !/^page id/i.test(p) && !/^campaign:/i.test(p) && !/^form id/i.test(p))
+    .join(' · ');
+
+const csvCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+
+interface Staff {
+  login: string;
+  name: string;
+}
+
+export default function AdminLeads() {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [staff, setStaff] = useState<Staff[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [updatedAt, setUpdatedAt] = useState<number>(0);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const [search, setSearch] = useState('');
+  const [quick, setQuick] = useState<Quick>('ALL');
+  const [stage, setStage] = useState('ALL');
+  const [owner, setOwner] = useState('ALL');
+  const [program, setProgram] = useState('ALL');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'created', dir: 'desc' });
+  const [shown, setShown] = useState(PAGE);
+
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState('');
+  const [showCols, setShowCols] = useState(false);
+  const [showShare, setShowShare] = useState(false);
+  const [shareWith, setShareWith] = useState<string[]>([]);
+  const [cols, setCols] = useState<ColKey[]>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(COLS_KEY) || 'null');
+      if (Array.isArray(raw)) return raw.filter((k: string) => COLUMNS.some((c) => c.key === k)) as ColKey[];
+    } catch {
+      /* use the default */
+    }
+    return DEFAULT_COLS;
+  });
+  const moreRef = useRef<HTMLDivElement | null>(null);
+
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setRefreshing(true);
+    try {
+      const data = await crmService.getDetailedLeads();
+      const list: any[] = Array.isArray(data) ? data : (data as any)?.content || [];
+      setLeads(list as Lead[]);
+      setUpdatedAt(Date.now());
+      setError('');
+    } catch (e: any) {
+      setError(e?.message || 'Could not load leads');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load(true);
+    const refresh = () => load(true);
+    window.addEventListener('crm-data-updated', refresh);
+    window.addEventListener('app:pull-to-refresh', refresh);
+    const timer = setInterval(refresh, 60000);
+    return () => {
+      window.removeEventListener('crm-data-updated', refresh);
+      window.removeEventListener('app:pull-to-refresh', refresh);
+      clearInterval(timer);
+    };
+  }, [load]);
+
+  useEffect(() => {
+    adminService
+      .getUsers(0, 200)
+      .then((users) => {
+        const list: any[] = Array.isArray(users) ? users : (users as any)?.content || [];
+        setStaff(
+          list.map((u) => ({
+            login: u.login,
+            name: `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.login,
+          }))
+        );
+      })
+      .catch(() => setStaff([]));
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(''), 3500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const saveCols = (next: ColKey[]) => {
+    setCols(next);
+    try {
+      localStorage.setItem(COLS_KEY, JSON.stringify(next));
+    } catch {
+      /* not remembered, still works */
+    }
+  };
+
+  const nameOf = useCallback(
+    (login?: string) => {
+      if (!login) return '';
+      return staff.find((s) => s.login.toLowerCase() === login.toLowerCase())?.name || login;
+    },
+    [staff]
+  );
+
+  const today = toISTDateKey(Date.now());
+
+  /* ------------------------------ numbers ------------------------------ */
+
+  const stats = useMemo(() => {
+    let todayN = 0;
+    let fresh = 0;
+    let unassigned = 0;
+    let active = 0;
+    let won = 0;
+    for (const l of leads) {
+      const st = statusOf(l);
+      if (toISTDateKey(whenOf(l)) === today) todayN += 1;
+      if (st === 'CREATED') fresh += 1;
+      if (!l.assignedTo) unassigned += 1;
+      if (ACTIVE_STAGES.includes(st)) active += 1;
+      if (WON_STAGES.includes(st)) won += 1;
+    }
+    return { total: leads.length, today: todayN, fresh, unassigned, active, won };
+  }, [leads, today]);
+
+  const stageCounts = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const l of leads) m[statusOf(l)] = (m[statusOf(l)] || 0) + 1;
+    return m;
+  }, [leads]);
+
+  // How busy each person is: leads they own and how many of those nobody has started
+  const workload = useMemo(() => {
+    const m = new Map<string, { login: string; total: number; fresh: number }>();
+    for (const l of leads) {
+      if (!l.assignedTo) continue;
+      const key = l.assignedTo.toLowerCase();
+      const row = m.get(key) || { login: l.assignedTo, total: 0, fresh: 0 };
+      row.total += 1;
+      if (statusOf(l) === 'CREATED') row.fresh += 1;
+      m.set(key, row);
+    }
+    return [...m.values()].sort((a, b) => b.total - a.total);
+  }, [leads]);
+
+  const programs = useMemo(() => [...new Set(leads.map((l) => l.visaType).filter(Boolean))] as string[], [leads]);
+
+  /* ------------------------------ filtering ------------------------------ */
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = leads.filter((l) => {
+      const st = statusOf(l);
+      if (quick === 'TODAY' && toISTDateKey(whenOf(l)) !== today) return false;
+      if (quick === 'NEW' && st !== 'CREATED') return false;
+      if (quick === 'UNASSIGNED' && l.assignedTo) return false;
+      if (quick === 'ACTIVE' && !ACTIVE_STAGES.includes(st)) return false;
+      if (quick === 'WON' && !WON_STAGES.includes(st)) return false;
+      if (stage !== 'ALL' && st !== stage) return false;
+      if (owner === 'NONE' && l.assignedTo) return false;
+      if (owner !== 'ALL' && owner !== 'NONE' && (l.assignedTo || '').toLowerCase() !== owner.toLowerCase()) return false;
+      if (program !== 'ALL' && (l.visaType || '') !== program) return false;
+      if (from || to) {
+        const key = toISTDateKey(whenOf(l));
+        if (!key) return false;
+        if (from && key < from) return false;
+        if (to && key > to) return false;
+      }
+      if (!q) return true;
+      return [l.customerName, l.phoneNumber, l.email, l.city, l.campaignName, l.adSetName, l.adName, l.notes, l.assignedTo, nameOf(l.assignedTo)]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q));
+    });
+    const dir = sort.dir === 'asc' ? 1 : -1;
+    const val = (l: Lead): string | number => {
+      switch (sort.key) {
+        case 'name':
+          return (l.customerName || '').toLowerCase();
+        case 'owner':
+          return nameOf(l.assignedTo).toLowerCase();
+        case 'stage':
+          return stageLabel(l.status);
+        case 'city':
+          return (l.city || '').toLowerCase();
+        default:
+          return new Date(whenOf(l) || 0).getTime();
+      }
+    };
+    return list.sort((a, b) => {
+      const x = val(a);
+      const y = val(b);
+      return x < y ? -dir : x > y ? dir : 0;
+    });
+  }, [leads, search, quick, stage, owner, program, from, to, sort, today, nameOf]);
+
+  useEffect(() => {
+    setShown(PAGE);
+  }, [search, quick, stage, owner, program, from, to, sort]);
+
+  // Lazy loading: 40 more rows each time the end of the list comes into view
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || shown >= filtered.length) return;
+    const observer = new IntersectionObserver((entries) => entries[0]?.isIntersecting && setShown((n) => n + PAGE), {
+      rootMargin: '400px',
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [shown, filtered.length]);
+
+  const visible = filtered.slice(0, shown);
+  const filterActive = quick !== 'ALL' || stage !== 'ALL' || owner !== 'ALL' || program !== 'ALL' || !!from || !!to || !!search;
+  const clearFilters = () => {
+    setQuick('ALL');
+    setStage('ALL');
+    setOwner('ALL');
+    setProgram('ALL');
+    setFrom('');
+    setTo('');
+    setSearch('');
+  };
+
+  /* ------------------------------ actions ------------------------------ */
+
+  const logAssign = (lead: Lead, before: string, login: string) => {
+    try {
+      leadActivityService.logActivity(lead.id, {
+        userName: (user as any)?.login || 'Admin',
+        userRole: (user as any)?.authorities?.[0],
+        actionType: 'ASSIGNMENT',
+        title: 'Counselor Assignment Updated',
+        description: `Candidate dossier reassigned from ${before || 'Unassigned'} to ${login || 'Unassigned'}.`,
+        fieldChanged: 'assignedTo',
+        oldValue: before || 'Unassigned',
+        newValue: login || 'Unassigned',
+      } as any);
+    } catch {
+      /* the activity note is optional */
+    }
+  };
+
+  const assignOne = async (lead: Lead, login: string, quiet = false) => {
+    const before = lead.assignedTo || '';
+    if (before === login) return true;
+    setLeads((all) => all.map((l) => (l.id === lead.id ? { ...l, assignedTo: login } : l)));
+    try {
+      await crmService.assignLead(lead.id, login);
+      logAssign(lead, before, login);
+      if (!quiet) setToast(login ? `Assigned to ${nameOf(login)}` : 'Owner removed');
+      return true;
+    } catch (e: any) {
+      setLeads((all) => all.map((l) => (l.id === lead.id ? { ...l, assignedTo: before } : l)));
+      if (!quiet) setToast(e?.message || 'Could not assign. Please try again.');
+      return false;
+    }
+  };
+
+  const changeStage = async (lead: Lead, status: string, quiet = false) => {
+    const before = lead.status;
+    if (statusOf(lead) === status) return true;
+    setLeads((all) => all.map((l) => (l.id === lead.id ? { ...l, status } : l)));
+    try {
+      await crmService.updateLeadStatus(lead.id, status);
+      if (!quiet) setToast(`Moved to ${stageLabel(status)}`);
+      return true;
+    } catch (e: any) {
+      setLeads((all) => all.map((l) => (l.id === lead.id ? { ...l, status: before } : l)));
+      if (!quiet) setToast(e?.message || 'Could not change the stage.');
+      return false;
+    }
+  };
+
+  // Run a change over many leads, five at a time, so the server is not flooded
+  const runMany = async (items: Lead[], fn: (l: Lead) => Promise<boolean>) => {
+    let ok = 0;
+    for (let i = 0; i < items.length; i += 5) {
+      const results = await Promise.all(items.slice(i, i + 5).map(fn));
+      ok += results.filter(Boolean).length;
+    }
+    return ok;
+  };
+
+  const selectedLeads = useMemo(() => leads.filter((l) => selected.has(String(l.id))), [leads, selected]);
+
+  const bulkAssign = async (login: string) => {
+    if (!selectedLeads.length) return;
+    if (selectedLeads.length > 20 && !window.confirm(`Assign ${selectedLeads.length} leads to ${login ? nameOf(login) : 'nobody'}?`)) return;
+    setBusy(true);
+    const ok = await runMany(selectedLeads, (l) => assignOne(l, login, true));
+    setBusy(false);
+    setToast(`${ok} of ${selectedLeads.length} leads ${login ? `assigned to ${nameOf(login)}` : 'unassigned'}`);
+    setSelected(new Set());
+  };
+
+  const bulkStage = async (status: string) => {
+    if (!selectedLeads.length) return;
+    if (selectedLeads.length > 20 && !window.confirm(`Move ${selectedLeads.length} leads to ${stageLabel(status)}?`)) return;
+    setBusy(true);
+    const ok = await runMany(selectedLeads, (l) => changeStage(l, status, true));
+    setBusy(false);
+    setToast(`${ok} of ${selectedLeads.length} leads moved to ${stageLabel(status)}`);
+    setSelected(new Set());
+  };
+
+  // Share leads out evenly: round robin over the chosen people
+  const shareOut = async () => {
+    const pool = shareWith.length ? shareWith : [];
+    const items = selectedLeads.length ? selectedLeads : filtered.filter((l) => !l.assignedTo);
+    if (!pool.length || !items.length) return;
+    if (!window.confirm(`Share ${items.length} leads evenly between ${pool.length} ${pool.length === 1 ? 'person' : 'people'}?`)) return;
+    setBusy(true);
+    let ok = 0;
+    for (let i = 0; i < items.length; i += 5) {
+      const chunk = items.slice(i, i + 5);
+      const results = await Promise.all(chunk.map((l, j) => assignOne(l, pool[(i + j) % pool.length], true)));
+      ok += results.filter(Boolean).length;
+    }
+    setBusy(false);
+    setShowShare(false);
+    setShareWith([]);
+    setSelected(new Set());
+    setToast(`${ok} of ${items.length} leads shared`);
+  };
+
+  const exportCsv = () => {
+    const rows = (selectedLeads.length ? selectedLeads : filtered).map((l) => [
+      l.customerName,
+      l.phoneNumber,
+      l.email,
+      ago(whenOf(l)),
+      exact(whenOf(l)),
+      nameOf(l.assignedTo) || 'Unassigned',
+      stageLabel(l.status),
+      visaTypeLabel(l.visaType),
+      cleanNote(l.notes),
+      l.campaignName,
+      l.adSetName,
+      l.adName,
+      l.city,
+    ]);
+    const head = ['Name', 'Phone', 'Email', 'Created', 'Created on', 'Responsible', 'Stage', 'Program', 'Comment', 'Campaign', 'Ad set', 'Ad', 'City'];
+    const csv = [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `leads-${today}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setToast(`Exported ${rows.length} leads`);
+  };
+
+  const open = (lead: Lead) => navigate(`/leads/${encryptLeadId(lead.id as any)}`);
+  const toggleSort = (key: SortKey) =>
+    setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'created' ? 'desc' : 'asc' }));
+  const toggleOne = (id: string) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const allVisibleSelected = visible.length > 0 && visible.every((l) => selected.has(String(l.id)));
+  const toggleAllVisible = () =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (allVisibleSelected) visible.forEach((l) => n.delete(String(l.id)));
+      else visible.forEach((l) => n.add(String(l.id)));
+      return n;
+    });
+
+  /* ------------------------------ pieces ------------------------------ */
+
+  const selectCls =
+    'h-10 rounded-xl border border-slate-200 bg-white px-3 !py-0 !text-[13px] text-slate-800 focus:outline-none focus:border-blue-500';
+
+  const ownerSelect = (lead: Lead) => (
+    <select
+      aria-label="Responsible person"
+      value={lead.assignedTo || ''}
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => assignOne(lead, e.target.value)}
+      className="h-8 w-full max-w-[180px] rounded-lg border border-slate-200 bg-white px-2 !py-0 !text-[13px] text-slate-800 focus:outline-none focus:border-blue-500"
+    >
+      <option value="">Unassigned</option>
+      {lead.assignedTo && !staff.some((s) => s.login.toLowerCase() === lead.assignedTo!.toLowerCase()) && (
+        <option value={lead.assignedTo}>{lead.assignedTo}</option>
+      )}
+      {staff.map((s) => (
+        <option key={s.login} value={s.login}>
+          {s.name}
+        </option>
+      ))}
+    </select>
+  );
+
+  const stageSelect = (lead: Lead) => (
+    <select
+      aria-label="Stage"
+      value={statusOf(lead)}
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => changeStage(lead, e.target.value)}
+      className="h-8 rounded-lg border border-slate-200 bg-white px-2 !py-0 !text-[13px] text-slate-800 focus:outline-none focus:border-blue-500"
+    >
+      {CANONICAL_LEAD_STATUSES.map((s) => (
+        <option key={s.value} value={s.value}>
+          {s.label}
+        </option>
+      ))}
+    </select>
+  );
+
+  const contactButtons = (l: Lead) => {
+    const d = String(l.phoneNumber || '').replace(/\D/g, '');
+    if (!d) return null;
+    const full = d.length === 10 ? '91' + d : d;
+    return (
+      <span className="mt-1 inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
+        <a href={`https://wa.me/${full}`} target="_blank" rel="noreferrer" aria-label="WhatsApp" title="WhatsApp" className="grid h-7 w-7 place-items-center rounded-lg bg-emerald-50 text-emerald-700">
+          <MessageCircle size={14} />
+        </a>
+        <a href={`tel:+${full}`} aria-label="Call" title="Call" className="grid h-7 w-7 place-items-center rounded-lg bg-blue-50 text-[#007aff]">
+          <Phone size={14} />
+        </a>
+      </span>
+    );
+  };
+
+  const sortHead = (key: SortKey, label: string) => (
+    <button type="button" onClick={() => toggleSort(key)} className="inline-flex items-center gap-1 cursor-pointer uppercase">
+      {label}
+      {sort.key === key && (sort.dir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
+    </button>
+  );
+
+  const kpis: { key: Quick; label: string; value: number; hint: string; tone: string }[] = [
+    { key: 'ALL', label: 'All leads', value: stats.total, hint: 'Everything', tone: 'text-slate-900' },
+    { key: 'TODAY', label: 'New today', value: stats.today, hint: 'Arrived today', tone: 'text-[#007aff]' },
+    { key: 'NEW', label: 'Not worked yet', value: stats.fresh, hint: 'Still at New Lead', tone: 'text-amber-600' },
+    { key: 'UNASSIGNED', label: 'No responsible person', value: stats.unassigned, hint: 'Nobody owns them', tone: 'text-red-600' },
+    { key: 'ACTIVE', label: 'In progress', value: stats.active, hint: 'Being worked', tone: 'text-indigo-600' },
+    { key: 'WON', label: 'Converted / won', value: stats.won, hint: 'Closed well', tone: 'text-emerald-600' },
+  ];
+
+  const has = (k: ColKey) => cols.includes(k);
+
+  return (
+    <div className="mx-auto max-w-[1500px] space-y-5 pb-24">
+      {/* Title */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-[24px] font-bold tracking-tight text-slate-900">Leads</h1>
+          <p className="mt-1 text-[14px] text-slate-500">
+            Who is responsible for each lead
+            {updatedAt > 0 && <span className="text-slate-400"> · updated {ago(new Date(updatedAt).toISOString())}</span>}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => load()}
+            className="hidden h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 md:inline-flex cursor-pointer"
+          >
+            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} /> Refresh
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShareWith([]);
+              setShowShare(true);
+            }}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            <Shuffle size={14} /> Share out
+          </button>
+          <button
+            type="button"
+            onClick={exportCsv}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            <Download size={14} /> Export
+          </button>
+          <div className="relative hidden md:block">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowCols((s) => !s);
+              }}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              <Columns3 size={14} /> Columns
+            </button>
+            {showCols && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setShowCols(false)} />
+                <div className="absolute right-0 z-40 mt-1 w-52 rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+                  {COLUMNS.map((c) => (
+                    <label key={c.key} className="flex cursor-pointer items-center gap-2 px-3 py-2 text-[13px] text-slate-800 hover:bg-slate-50">
+                      <input
+                        type="checkbox"
+                        checked={has(c.key)}
+                        onChange={() => saveCols(has(c.key) ? cols.filter((k) => k !== c.key) : COLUMNS.map((x) => x.key).filter((k) => k === c.key || cols.includes(k)))}
+                      />
+                      {c.label}
+                    </label>
+                  ))}
+                  <button type="button" onClick={() => saveCols(DEFAULT_COLS)} className="w-full px-3 py-2 text-left text-[12px] font-medium text-slate-500 cursor-pointer">
+                    Reset columns
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Number cards: tap one to filter the list */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        {kpis.map((k) => (
+          <button
+            key={k.key}
+            type="button"
+            onClick={() => {
+              setQuick(quick === k.key ? 'ALL' : k.key);
+            }}
+            className={`rounded-2xl border p-3.5 text-left transition-colors cursor-pointer ${
+              quick === k.key ? 'border-slate-900 ring-1 ring-slate-900' : 'border-slate-200 hover:border-slate-300'
+            }`}
+          >
+            <p className="text-[12px] text-slate-500">{k.label}</p>
+            <p className={`mt-1 text-[26px] font-bold leading-none tracking-tight ${k.tone}`}>{k.value}</p>
+            <p className="mt-1.5 text-[11px] text-slate-400">{k.hint}</p>
+          </button>
+        ))}
+      </div>
+
+      {/* Who is carrying how much */}
+      {(workload.length > 0 || stats.unassigned > 0) && (
+        <div className="rounded-2xl border border-slate-200 p-3.5">
+          <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-slate-800">
+            <Users size={15} /> Workload
+            <span className="font-normal text-slate-400">tap a person to see their leads</span>
+          </div>
+          <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none' }}>
+            {stats.unassigned > 0 && (
+              <button
+                type="button"
+                onClick={() => setOwner(owner === 'NONE' ? 'ALL' : 'NONE')}
+                className={`shrink-0 rounded-xl border px-3 py-2 text-left cursor-pointer ${owner === 'NONE' ? 'border-slate-900 bg-slate-50' : 'border-slate-200'}`}
+              >
+                <p className="text-[13px] font-semibold text-red-600">Unassigned</p>
+                <p className="text-[12px] text-slate-500">{stats.unassigned} leads</p>
+              </button>
+            )}
+            {workload.map((w) => {
+              const worked = w.total - w.fresh;
+              const pct = w.total ? Math.round((worked / w.total) * 100) : 0;
+              const active = owner.toLowerCase() === w.login.toLowerCase();
+              return (
+                <button
+                  key={w.login}
+                  type="button"
+                  onClick={() => setOwner(active ? 'ALL' : w.login)}
+                  className={`w-44 shrink-0 rounded-xl border px-3 py-2 text-left cursor-pointer ${active ? 'border-slate-900 bg-slate-50' : 'border-slate-200'}`}
+                >
+                  <p className="truncate text-[13px] font-semibold text-slate-900">{nameOf(w.login)}</p>
+                  <p className="text-[12px] text-slate-500">
+                    {w.total} leads · <span className={w.fresh ? 'text-amber-600' : ''}>{w.fresh} not worked</span>
+                  </p>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                    <div className="h-full rounded-full bg-emerald-500" style={{ width: pct + '%' }} />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Stage tabs */}
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" style={{ scrollbarWidth: 'none' }}>
+        {[{ value: 'ALL', label: 'All', count: leads.length }, ...CANONICAL_LEAD_STATUSES.map((s) => ({ value: s.value as string, label: s.label as string, count: stageCounts[s.value] || 0 }))].map((t) => (
+          <button
+            key={t.value}
+            type="button"
+            onClick={() => setStage(t.value)}
+            className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold cursor-pointer ${
+              stage === t.value ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700'
+            }`}
+          >
+            {t.label}
+            <span className={`rounded-full px-1.5 text-[11px] ${stage === t.value ? 'bg-white/20' : 'bg-slate-100 text-slate-500'}`}>{t.count}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative w-full sm:w-72">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            aria-label="Search leads"
+            title="Search name, phone, email, city, campaign, notes, person"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-[14px] text-slate-800 focus:outline-none focus:border-blue-500"
+          />
+        </div>
+        <select aria-label="Responsible" value={owner} onChange={(e) => setOwner(e.target.value)} className={selectCls}>
+          <option value="ALL">Everyone</option>
+          <option value="NONE">Unassigned</option>
+          {staff.map((s) => (
+            <option key={s.login} value={s.login}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Program" value={program} onChange={(e) => setProgram(e.target.value)} className={selectCls}>
+          <option value="ALL">All programs</option>
+          {programs.map((p) => (
+            <option key={p} value={p}>
+              {visaTypeLabel(p)}
+            </option>
+          ))}
+        </select>
+        <label className="flex items-center gap-1.5 text-[12px] text-slate-500">
+          From
+          <input type="date" aria-label="Created from" value={from} onChange={(e) => setFrom(e.target.value)} className={selectCls} />
+        </label>
+        <label className="flex items-center gap-1.5 text-[12px] text-slate-500">
+          To
+          <input type="date" aria-label="Created until" value={to} onChange={(e) => setTo(e.target.value)} className={selectCls} />
+        </label>
+        {filterActive && (
+          <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#007aff] cursor-pointer">
+            <X size={14} /> Clear
+          </button>
+        )}
+        <span className="ml-auto text-[13px] text-slate-500">{filtered.length} shown</span>
+      </div>
+
+      {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
+      {loading && <p className="py-10 text-center text-sm text-slate-500">Loading…</p>}
+
+      {!loading && (
+        <>
+          {/* Wide screens: a full list */}
+          <div className="hidden overflow-x-auto md:block">
+            <table className="w-full min-w-[1100px] border-collapse text-left text-[13px]">
+              <thead>
+                <tr className="border-b border-slate-200 text-[12px] font-semibold tracking-wide text-slate-500">
+                  <th className="w-8 py-3 pr-2">
+                    <input type="checkbox" aria-label="Select all shown" checked={allVisibleSelected} onChange={toggleAllVisible} />
+                  </th>
+                  <th className="py-3 pr-4">{sortHead('name', 'Full name')}</th>
+                  {has('created') && <th className="py-3 pr-4">{sortHead('created', 'Created')}</th>}
+                  {has('owner') && <th className="py-3 pr-4">{sortHead('owner', 'Responsible')}</th>}
+                  {has('stage') && <th className="py-3 pr-4">{sortHead('stage', 'Stage')}</th>}
+                  {has('program') && <th className="py-3 pr-4 uppercase">Program</th>}
+                  {has('comment') && <th className="py-3 pr-4 uppercase">Comment</th>}
+                  {has('source') && <th className="py-3 pr-4 uppercase">Source information</th>}
+                  {has('city') && <th className="py-3 pr-4">{sortHead('city', 'City')}</th>}
+                  {has('email') && <th className="py-3 pr-4 uppercase">Email</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {visible.map((l) => {
+                  const id = String(l.id);
+                  const wait = waitingMinutes(l);
+                  const note = cleanNote(l.notes);
+                  return (
+                    <tr key={id} onClick={() => open(l)} className={`cursor-pointer align-top hover:bg-slate-50 ${selected.has(id) ? 'bg-blue-50/40' : ''}`}>
+                      <td className="py-3 pr-2" onClick={(e) => e.stopPropagation()}>
+                        <input type="checkbox" aria-label={`Select ${l.customerName || 'lead'}`} checked={selected.has(id)} onChange={() => toggleOne(id)} />
+                      </td>
+                      <td className="py-3 pr-4">
+                        <p className="font-semibold text-slate-900">{l.customerName || 'No name'}</p>
+                        <p className="text-slate-500">{l.phoneNumber}</p>
+                        {contactButtons(l)}
+                      </td>
+                      {has('created') && (
+                        <td className="py-3 pr-4 text-slate-700" title={exact(whenOf(l))}>
+                          {ago(whenOf(l))}
+                          {wait >= 60 && (
+                            <p className={`mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold ${wait >= 240 ? 'text-red-600' : 'text-amber-600'}`}>
+                              <Clock size={11} /> Waiting {waitText(wait)}
+                            </p>
+                          )}
+                        </td>
+                      )}
+                      {has('owner') && <td className="py-3 pr-4">{ownerSelect(l)}</td>}
+                      {has('stage') && <td className="py-3 pr-4">{stageSelect(l)}</td>}
+                      {has('program') && <td className="py-3 pr-4 text-slate-700">{visaTypeLabel(l.visaType)}</td>}
+                      {has('comment') && (
+                        <td className="max-w-[220px] py-3 pr-4 text-slate-600">
+                          <span className="line-clamp-3">{note || <span className="text-slate-300">—</span>}</span>
+                        </td>
+                      )}
+                      {has('source') && (
+                        <td className="max-w-[320px] py-3 pr-4 text-slate-600">
+                          {l.campaignName && (
+                            <p>
+                              <span className="text-slate-400">Campaign: </span>
+                              {l.campaignName}
+                            </p>
+                          )}
+                          {l.adSetName && (
+                            <p>
+                              <span className="text-slate-400">Ad set: </span>
+                              {l.adSetName}
+                            </p>
+                          )}
+                          {l.adName && (
+                            <p>
+                              <span className="text-slate-400">Ad: </span>
+                              {l.adName}
+                            </p>
+                          )}
+                        </td>
+                      )}
+                      {has('city') && <td className="py-3 pr-4 text-slate-700">{l.city}</td>}
+                      {has('email') && <td className="max-w-[200px] truncate py-3 pr-4 text-slate-600">{l.email}</td>}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Phones: one simple card per lead */}
+          <div className="divide-y divide-slate-100 md:hidden">
+            {visible.map((l) => {
+              const wait = waitingMinutes(l);
+              const note = cleanNote(l.notes);
+              return (
+                <div key={String(l.id)} onClick={() => open(l)} className="py-3.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-[14px] font-semibold text-slate-900">{l.customerName || 'No name'}</p>
+                      <p className="text-[14px] text-slate-500">{[l.phoneNumber, l.city].filter(Boolean).join(' · ')}</p>
+                    </div>
+                    <span className="shrink-0 text-[12px] text-slate-500">{ago(whenOf(l))}</span>
+                  </div>
+                  <p className="mt-1 text-[13px] text-slate-600">
+                    {stageLabel(l.status)} · {visaTypeLabel(l.visaType)}
+                    {wait >= 60 && <span className={`ml-2 font-semibold ${wait >= 240 ? 'text-red-600' : 'text-amber-600'}`}>Waiting {waitText(wait)}</span>}
+                  </p>
+                  {l.campaignName && <p className="mt-0.5 truncate text-[12px] text-slate-400">{l.campaignName}</p>}
+                  {note && <p className="mt-1 line-clamp-2 text-[13px] text-slate-600">{note}</p>}
+                  <div className="mt-2 flex items-center gap-2">
+                    <span className="text-[12px] text-slate-500">Responsible</span>
+                    {ownerSelect(l)}
+                    {contactButtons(l)}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {filtered.length === 0 && <p className="py-12 text-center text-[14px] text-slate-400">No leads match</p>}
+          {shown < filtered.length && <div ref={moreRef} className="h-12 w-full" aria-hidden="true" />}
+        </>
+      )}
+
+      {/* Bar that appears when leads are ticked */}
+      {selected.size > 0 && (
+        <div className="fixed inset-x-0 bottom-4 z-[60] mx-auto flex w-fit max-w-[95vw] flex-wrap items-center gap-2 rounded-2xl bg-slate-900 px-4 py-3 text-[13px] text-white shadow-2xl">
+          <span className="font-semibold">{selected.size} selected</span>
+          <select
+            aria-label="Assign selected to"
+            value=""
+            disabled={busy}
+            onChange={(e) => e.target.value !== '' && bulkAssign(e.target.value === '__none' ? '' : e.target.value)}
+            className="h-9 rounded-lg border-0 bg-white/10 px-2 !py-0 !text-[13px] text-white focus:outline-none"
+          >
+            <option value="" className="text-slate-900">Assign to…</option>
+            <option value="__none" className="text-slate-900">Remove owner</option>
+            {staff.map((s) => (
+              <option key={s.login} value={s.login} className="text-slate-900">
+                {s.name}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Move selected to stage"
+            value=""
+            disabled={busy}
+            onChange={(e) => e.target.value && bulkStage(e.target.value)}
+            className="h-9 rounded-lg border-0 bg-white/10 px-2 !py-0 !text-[13px] text-white focus:outline-none"
+          >
+            <option value="" className="text-slate-900">Move to stage…</option>
+            {CANONICAL_LEAD_STATUSES.map((s) => (
+              <option key={s.value} value={s.value} className="text-slate-900">
+                {s.label}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => {
+              setShareWith([]);
+              setShowShare(true);
+            }}
+            className="inline-flex h-9 items-center gap-1 rounded-lg bg-white/10 px-3 font-semibold cursor-pointer"
+          >
+            <UserCheck size={14} /> Share out
+          </button>
+          <button type="button" onClick={exportCsv} className="inline-flex h-9 items-center gap-1 rounded-lg bg-white/10 px-3 font-semibold cursor-pointer">
+            <Download size={14} /> Export
+          </button>
+          <button type="button" aria-label="Clear selection" onClick={() => setSelected(new Set())} className="grid h-9 w-9 place-items-center rounded-lg bg-white/10 cursor-pointer">
+            <X size={16} />
+          </button>
+          {busy && <span className="text-slate-300">Working…</span>}
+        </div>
+      )}
+
+      {/* Share leads out evenly */}
+      {showShare && (
+        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 sm:items-center" onClick={() => setShowShare(false)}>
+          <div className="max-h-[85vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 sm:max-w-md sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-[18px] font-semibold text-slate-900">Share leads out</h2>
+            <p className="mt-1 text-[13px] text-slate-500">
+              {selectedLeads.length
+                ? `${selectedLeads.length} selected leads`
+                : `${filtered.filter((l) => !l.assignedTo).length} unassigned leads in the current list`}{' '}
+              will be shared evenly, one after another, between the people you tick.
+            </p>
+            <div className="mt-3 divide-y divide-slate-100">
+              {staff.map((s) => (
+                <label key={s.login} className="flex h-12 cursor-pointer items-center gap-3 text-[14px] text-slate-900">
+                  <input
+                    type="checkbox"
+                    checked={shareWith.includes(s.login)}
+                    onChange={() => setShareWith((w) => (w.includes(s.login) ? w.filter((x) => x !== s.login) : [...w, s.login]))}
+                  />
+                  {s.name}
+                </label>
+              ))}
+              {staff.length === 0 && <p className="py-4 text-[13px] text-slate-400">No staff found.</p>}
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setShowShare(false)} className="h-11 rounded-xl px-4 text-[14px] font-semibold text-slate-600 cursor-pointer">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy || shareWith.length === 0}
+                onClick={shareOut}
+                className="h-11 rounded-xl bg-[#007aff] px-5 text-[14px] font-semibold text-white disabled:opacity-40 cursor-pointer"
+              >
+                Share out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div className="fixed bottom-24 left-1/2 z-[90] -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2 text-[13px] text-white shadow-lg">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

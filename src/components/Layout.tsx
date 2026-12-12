@@ -25,6 +25,7 @@ import {
   FileBarChart2,
   Blocks,
   Columns3,
+  ListChecks,
 } from 'lucide-react';
 import NotificationBell from './NotificationBell';
 import AppleNotificationBanner from './AppleNotificationBanner';
@@ -217,6 +218,18 @@ export default function Layout() {
 
   // Real navigation items matching actual application routes
   const navItems = [
+    // Admin only: the Leads page with who is responsible for each lead, first in the menu
+    ...(isAdmin
+      ? [
+        {
+          id: 'admin-leads',
+          label: 'Leads',
+          icon: ListChecks,
+          to: '/admin-leads',
+          exact: false,
+        },
+      ]
+      : []),
     {
       id: 'dashboards',
       label: 'Dashboards',
@@ -353,6 +366,7 @@ export default function Layout() {
     if (currentPath === '/') return { title: 'Executive Overview' };
     if (currentPath.startsWith('/leads')) return { title: 'Candidates & Leads Directory' };
     if (currentPath.startsWith('/board')) return { title: 'Lead Board' };
+    if (currentPath.startsWith('/admin-leads')) return { title: 'Leads', subtitle: 'Who is responsible for each lead' };
     if (currentPath.startsWith('/campaigns')) return { title: 'Campaigns & Ads' };
     if (currentPath.startsWith('/customers')) return { title: 'Contacts' };
     if (currentPath.startsWith('/calendar')) return { title: 'Calendar & Reminders' };

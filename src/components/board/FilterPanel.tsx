@@ -17,7 +17,7 @@ const inputClass =
   'h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-800 focus:outline-none focus:border-blue-500';
 
 /** Pick several values from a list (a status, a campaign, a city ...). */
-function MultiSelect({
+export function MultiSelect({
   options,
   values,
   onChange,

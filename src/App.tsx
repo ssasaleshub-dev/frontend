@@ -12,6 +12,7 @@ import Dashboard from './pages/Dashboard';
 import Leads from './pages/Leads';
 import Campaigns from './pages/Campaigns';
 import Board from './pages/Board';
+import AdminLeads from './pages/AdminLeads';
 import ImportLeads from './pages/ImportLeads';
 import Customers from './pages/Customers';
 import Chat from './pages/Chat';
@@ -405,6 +406,14 @@ export default function App() {
               <Route index element={<Dashboard />} />
               <Route path="leads" element={<Leads />} />
               <Route path="board" element={<Board />} />
+              <Route
+                path="admin-leads"
+                element={
+                  <AdminRoute>
+                    <AdminLeads />
+                  </AdminRoute>
+                }
+              />
               <Route path="campaigns" element={<Campaigns />} />
               <Route path="leads/:id" element={<CandidateDetail />} />
               <Route path="candidates/:id" element={<CandidateDetail />} />
