@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Bell, Clock, MessageCircle, UserPlus } from 'lucide-react';
 import reminderNotificationService, {
   NotificationItem,
 } from '../services/reminderNotificationService';
@@ -173,18 +174,12 @@ export default function NotificationsPage() {
     }
   };
 
-  const getInitial = (title: string) => {
-    if (title.includes(':')) {
-      const candidatePart = title.split(':')[1]?.trim() || '';
-      if (candidatePart.length > 0 && /[A-Za-z]/.test(candidatePart[0])) {
-        return candidatePart.charAt(0).toUpperCase();
-      }
-    }
-    const clean = title.replace(/new|lead|received|assigned|inquiry|reminder|alert/gi, '').trim();
-    if (clean.length > 0 && /[A-Za-z]/.test(clean[0])) {
-      return clean.charAt(0).toUpperCase();
-    }
-    return (title.trim().charAt(0) || 'N').toUpperCase();
+  // Icon for the round badge, picked from what the notification is about
+  const iconFor = (title: string) => {
+    if (/lead|inquiry|candidate/i.test(title)) return <UserPlus size={22} />;
+    if (/remind|follow|call|meeting|due/i.test(title)) return <Clock size={22} />;
+    if (/chat|message/i.test(title)) return <MessageCircle size={22} />;
+    return <Bell size={22} />;
   };
 
   const groupedNotifications = useMemo(() => {
@@ -324,7 +319,6 @@ export default function NotificationsPage() {
                       const cleanSub = item.message
                         ? cleanNotificationMessage(item.message, cleanTitle)
                         : '';
-                      const initial = getInitial(cleanTitle);
                       const timeStr = formatTimestamp(item.createdAt);
 
                       return (
@@ -337,7 +331,7 @@ export default function NotificationsPage() {
                             if (e.key === 'Enter') handleNotificationClick(item);
                           }}
                         >
-                          <div className="av">{initial}</div>
+                          <div className="av">{iconFor(cleanTitle)}</div>
                           <div className="bd">
                             <p className="tt">
                               <b>{cleanTitle}</b>

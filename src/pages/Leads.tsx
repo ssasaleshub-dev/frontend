@@ -356,7 +356,8 @@ export default function Leads() {
   const [sortBy, setSortBy] = useState<'NEWEST' | 'OLDEST' | 'NAME'>('NEWEST');
 
   // Pure Meta-style Mobile CRM states
-  const [mobileVisibleCount, setMobileVisibleCount] = useState<number>(30);
+  const [mobileVisibleCount, setMobileVisibleCount] = useState<number>(10);
+  const mobileSentinelRef = useRef<HTMLDivElement | null>(null);
   const [showMobileFilterDrawer, setShowMobileFilterDrawer] = useState<boolean>(false);
   const [mobileToast, setMobileToast] = useState<string | null>(null);
   const mobileToastTimerRef = useRef<any>(null);
@@ -370,7 +371,7 @@ export default function Leads() {
   };
 
   useEffect(() => {
-    setMobileVisibleCount(30);
+    setMobileVisibleCount(10);
   }, [searchTerm, statusFilter, platformFilter, visaTypeFilter]);
 
   const formatMobileStatus = (status?: string) => {
@@ -1149,6 +1150,20 @@ export default function Leads() {
   const displayedMobileLeads = useMemo(() => {
     return filteredLeads.slice(0, mobileVisibleCount);
   }, [filteredLeads, mobileVisibleCount]);
+
+  // Phone list loads 10 more each time you scroll near the end
+  useEffect(() => {
+    const el = mobileSentinelRef.current;
+    if (!el || displayedMobileLeads.length >= filteredLeads.length) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) setMobileVisibleCount((prev) => prev + 10);
+      },
+      { rootMargin: '300px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [displayedMobileLeads.length, filteredLeads.length]);
 
 
 
@@ -2386,16 +2401,8 @@ export default function Leads() {
             )}
           </div>
 
-          {/* Load More Button */}
-          {displayedMobileLeads.length < filteredLeads.length && (
-            <button
-              className="more"
-              id="mr"
-              onClick={() => setMobileVisibleCount((prev) => prev + 30)}
-            >
-              Load more
-            </button>
-          )}
+          {/* Lazy loading: the next 10 leads load by themselves as you scroll */}
+          {displayedMobileLeads.length < filteredLeads.length && <div ref={mobileSentinelRef} className="h-10 w-full" aria-hidden="true" />}
 
           {/* Floating Action Button (New Lead) */}
           <button

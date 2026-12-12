@@ -80,6 +80,71 @@ export interface AdminDashboardViewProps {
   renderVisaBadge: (visaType?: string) => React.ReactNode;
 }
 
+/** How much of the leads each staff member has picked up: worked (moved past "New Lead") vs not worked yet. */
+const StaffWorkProgress: React.FC<{ leads: Lead[] }> = ({ leads }) => {
+  const rows = useMemo(() => {
+    const map = new Map<string, { name: string; total: number; worked: number; won: number }>();
+    for (const l of leads) {
+      const who = String(l.assignedTo || '').trim();
+      const key = who ? who.toLowerCase() : '';
+      const row = map.get(key) || { name: who || 'Not assigned', total: 0, worked: 0, won: 0 };
+      row.total += 1;
+      const st = String(l.status || 'CREATED').toUpperCase();
+      if (st !== 'CREATED' && st !== 'NEW' && st !== 'NEW_LEAD') row.worked += 1;
+      if (st === 'WON' || st === 'CONVERTED') row.won += 1;
+      map.set(key, row);
+    }
+    return [...map.entries()]
+      .map(([key, r]) => ({ key, ...r, notWorked: r.total - r.worked, pct: r.total ? Math.round((r.worked / r.total) * 100) : 0 }))
+      .sort((a, b) => (a.key === '' ? 1 : b.key === '' ? -1 : b.notWorked - a.notWorked));
+  }, [leads]);
+
+  const totalWorked = rows.reduce((n, r) => n + r.worked, 0);
+  const totalLeads = rows.reduce((n, r) => n + r.total, 0);
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-lg shadow-2xs overflow-hidden">
+      <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between gap-3">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Staff Work Progress</h3>
+        <span className="text-xs text-slate-500">
+          {totalWorked} of {totalLeads} leads worked
+        </span>
+      </div>
+      {rows.length === 0 ? (
+        <p className="py-10 text-center text-xs text-slate-400">No leads yet.</p>
+      ) : (
+        <div className="divide-y divide-slate-100">
+          <div className="hidden sm:grid grid-cols-[minmax(140px,1.2fr)_repeat(4,70px)_minmax(120px,1.5fr)] gap-3 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <span>Staff</span>
+            <span className="text-right">Leads</span>
+            <span className="text-right">Worked</span>
+            <span className="text-right">Not worked</span>
+            <span className="text-right">Won</span>
+            <span>Progress</span>
+          </div>
+          {rows.map((r) => (
+            <div key={r.key || 'none'} className="px-5 py-3">
+              <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-[minmax(140px,1.2fr)_repeat(4,70px)_minmax(120px,1.5fr)] sm:items-center">
+                <p className={`col-span-2 truncate text-[14px] font-semibold sm:col-span-1 ${r.key ? 'text-slate-900' : 'text-slate-500'}`}>{r.name}</p>
+                <p className="text-[13px] text-slate-600 sm:text-right"><span className="sm:hidden text-slate-400">Leads </span><b className="text-slate-900">{r.total}</b></p>
+                <p className="text-[13px] text-slate-600 sm:text-right"><span className="sm:hidden text-slate-400">Worked </span><b className="text-emerald-700">{r.worked}</b></p>
+                <p className="text-[13px] text-slate-600 sm:text-right"><span className="sm:hidden text-slate-400">Not worked </span><b className={r.notWorked ? 'text-amber-600' : 'text-slate-900'}>{r.notWorked}</b></p>
+                <p className="text-[13px] text-slate-600 sm:text-right"><span className="sm:hidden text-slate-400">Won </span><b className="text-slate-900">{r.won}</b></p>
+                <div className="col-span-2 flex items-center gap-2 sm:col-span-1">
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+                    <div className="h-full rounded-full bg-emerald-500" style={{ width: r.pct + '%' }} />
+                  </div>
+                  <span className="w-9 text-right text-[12px] font-semibold text-slate-700">{r.pct}%</span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   allLeads,
   displayLeads,
@@ -897,287 +962,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         )}
       </div>
 
-      {/* ── Recent Candidate Inquiries Table (Admin Master Log) ── */}
-      <div className="bg-white border border-slate-200 rounded-lg shadow-2xs overflow-hidden">
-        <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-              Recent Candidate Inquiries
-            </h3>
-          </div>
-
-          <button
-            onClick={() => navigate('/leads')}
-            className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline flex items-center gap-1 transition-colors"
-          >
-            <span>View All Leads</span>
-            <ChevronRight size={14} />
-          </button>
-        </div>
-
-        {/* ── Mobile Accordion Card List (< 640px) - No Horizontal Scrolling ── */}
-        <div className="block sm:hidden divide-y divide-slate-100">
-          {recentLeads.length === 0 ? (
-            <div className="py-8 text-center text-slate-400">
-              <p className="text-xs font-medium">No candidate records in this category yet.</p>
-            </div>
-          ) : (
-            recentLeads.map((lead) => {
-              const isExpanded = expandedLeadId === lead.id;
-              const plat = (lead.platform && PLATFORMS[lead.platform]) || PLATFORMS.OTHER;
-              const stConfig = (lead.status && LEAD_STATUSES[lead.status]) || {
-                label: lead.status || 'New',
-                color: 'bg-black/[0.05] text-[#3c3c43]',
-              };
-              const cleanPhone = (lead.phoneNumber || '').replace(/[^0-9]/g, '');
-              const cleanName = (lead.customerName || `Candidate #${formatMaskedLeadRef(lead.id)}`)
-                .replace(/[\uFFFD\uFFFE\uFFFF]/g, '')
-                .trim();
-
-              return (
-                <div key={lead.id} className="transition-colors">
-                  {/* Compact Summary Header (Always fits mobile width) */}
-                  <div
-                    onClick={() => toggleExpandLead(lead.id)}
-                    className="p-3.5 flex items-center justify-between gap-2.5 cursor-pointer hover:bg-slate-50/70 select-none"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-xs text-slate-900 truncate">
-                          {cleanName}
-                        </span>
-                        <span className="text-[10px] text-slate-500 font-medium px-1.5 py-0.5 bg-slate-100 rounded shrink-0">
-                          {lead.visaType === 'WORK_VISA'
-                            ? 'Work'
-                            : lead.visaType === 'STUDY_VISA'
-                              ? 'Study'
-                              : 'Other'}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5 truncate">
-                        {lead.city && <span>{lead.city}</span>}
-                        {lead.phoneNumber && (
-                          <>
-                            {lead.city && <span>·</span>}
-                            <span className="font-mono">{lead.phoneNumber}</span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Quick WhatsApp/Call & Accordion Chevron */}
-                    <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                      {lead.phoneNumber && (
-                        <>
-                          <a
-                            href={`https://wa.me/${cleanPhone}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            title="Chat on WhatsApp"
-                            className="p-1.5 text-slate-400 hover:text-emerald-600 transition-colors"
-                          >
-                            <MessageCircle size={15} />
-                          </a>
-                          <a
-                            href={`tel:${cleanPhone}`}
-                            title="Call candidate"
-                            className="p-1.5 text-slate-400 hover:text-blue-600 transition-colors"
-                          >
-                            <Phone size={15} />
-                          </a>
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => toggleExpandLead(lead.id)}
-                        className="p-1 text-slate-400 hover:text-slate-700 transition-colors"
-                        aria-label="Toggle details"
-                      >
-                        <ChevronDown
-                          size={15}
-                          className={`transition-transform duration-200 ${isExpanded ? 'rotate-180 text-blue-600' : 'rotate-0'}`}
-                        />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Expanded Detail View (Revealed on Click) */}
-                  {isExpanded && (
-                    <div className="px-3.5 pb-3.5 pt-1 bg-slate-50/60 border-t border-slate-100 text-xs space-y-2.5 animate-in fade-in duration-150">
-                      <div className="grid grid-cols-2 gap-2 text-[11px]">
-                        <div>
-                          <span className="text-slate-400 block text-[10px] uppercase font-semibold">Email</span>
-                          <span className="text-slate-800 break-all">{lead.email || '—'}</span>
-                        </div>
-                        <div>
-                          <span className="text-slate-400 block text-[10px] uppercase font-semibold">Visa Program</span>
-                          <span className="text-slate-800 font-medium">
-                            {lead.visaType === 'WORK_VISA'
-                              ? 'Work Visa'
-                              : lead.visaType === 'STUDY_VISA'
-                                ? 'Study Visa'
-                                : 'Other Visa'}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-slate-400 block text-[10px] uppercase font-semibold">Education & Age</span>
-                          <span className="text-slate-800">
-                            {lead.educationalQualification || '—'}{lead.age ? ` (${lead.age} yrs)` : ''}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-slate-400 block text-[10px] uppercase font-semibold">Source & Campaign</span>
-                          <span className="text-slate-800">
-                            {plat.label} {lead.campaignName ? `· ${lead.campaignName}` : ''}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-200/60">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] text-slate-400 uppercase font-semibold">Stage:</span>
-                          <button
-                            type="button"
-                            onClick={() => onOpenStatusModal(lead)}
-                            className="text-xs font-semibold text-blue-600 hover:underline"
-                          >
-                            {stConfig.label} ✎
-                          </button>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`)}
-                          className="text-xs font-semibold text-slate-700 hover:text-blue-600 flex items-center gap-0.5"
-                        >
-                          <span>Full Profile</span>
-                          <ChevronRight size={13} />
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        {/* ── Desktop Table (>= 640px) ── */}
-        <div className="hidden sm:block overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
-                <th className="py-3 px-4">Candidate</th>
-                <th className="py-3 px-4">Phone & City</th>
-                <th className="py-3 px-4">Visa Program</th>
-                <th className="py-3 px-4">Qualification & Age</th>
-                <th className="py-3 px-4">Source & Campaign</th>
-                <th className="py-3 px-4">Lifecycle Stage</th>
-                <th className="py-3 px-4 text-right">Quick Contact</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {recentLeads.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-12 text-center text-[#8e8e93]">
-                    <p className="text-xs font-medium text-[#1c1c1e]">No candidate records in this category yet.</p>
-                  </td>
-                </tr>
-              ) : (
-                recentLeads.map((lead) => {
-                  const plat = (lead.platform && PLATFORMS[lead.platform]) || PLATFORMS.OTHER;
-                  const stConfig = (lead.status && LEAD_STATUSES[lead.status]) || {
-                    label: lead.status || 'New',
-                    color: 'bg-black/[0.05] text-[#3c3c43]',
-                  };
-
-                  return (
-                    <tr
-                      key={lead.id}
-                      className="hover:bg-[#007aff]/[0.03] transition-colors cursor-pointer group"
-                      onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`)}
-                    >
-                      {/* Candidate */}
-                      <td className="py-3.5 px-4">
-                        <div className="font-semibold text-[#1c1c1e] group-hover:text-[#007aff] transition-colors break-words">
-                          {lead.customerName || `Candidate #${formatMaskedLeadRef(lead.id)}`}
-                        </div>
-                        {lead.email && (
-                          <div className="text-[11px] text-[#8e8e93] truncate max-w-[160px]">{lead.email}</div>
-                        )}
-                      </td>
-
-                      {/* Phone & City */}
-                      <td className="py-3.5 px-4">
-                        <div className="font-mono text-[#1c1c1e] font-medium">{lead.phoneNumber || '—'}</div>
-                        {(lead.city || lead.location) && (
-                          <div className="text-[11px] text-[#8e8e93] capitalize">{lead.city || lead.location}</div>
-                        )}
-                      </td>
-
-                      {/* Visa Program */}
-                      <td className="py-3.5 px-4">{renderVisaBadge(lead.visaType)}</td>
-
-                      {/* Qualification & Age */}
-                      <td className="py-3.5 px-4">
-                        <div className="font-medium text-[#1c1c1e]">{lead.educationalQualification || '—'}</div>
-                        {lead.age && <div className="text-[11px] text-[#8e8e93]">{lead.age}</div>}
-                      </td>
-
-                      {/* Source & Campaign */}
-                      <td className="py-3.5 px-4">
-                        <div className="text-xs font-medium text-[#1c1c1e]">{plat.label}</div>
-                        <div
-                          className="text-[11px] text-[#8e8e93] truncate max-w-[120px] mt-0.5"
-                          title={lead.campaignName}
-                        >
-                          {lead.campaignName || 'Direct'}
-                        </div>
-                      </td>
-
-                      {/* Lifecycle Stage (Click to update) */}
-                      <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
-                        <span
-                          onClick={() => onOpenStatusModal(lead)}
-                          className="text-xs text-[#1c1c1e] hover:text-[#007aff] hover:underline cursor-pointer font-medium"
-                          title="Click to update stage"
-                        >
-                          {stConfig.label}
-                        </span>
-                      </td>
-
-                      {/* Quick Contact */}
-                      <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1">
-                          {lead.phoneNumber && (
-                            <>
-                              <a
-                                href={`https://wa.me/${lead.phoneNumber.replace(/[^0-9]/g, '')}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                title="Chat on WhatsApp"
-                                className="w-7 h-7 rounded flex items-center justify-center text-slate-400 hover:text-emerald-600 hover:bg-slate-100 transition-colors"
-                              >
-                                <MessageCircle size={15} />
-                              </a>
-                              <a
-                                href={`tel:${lead.phoneNumber}`}
-                                title="Call candidate"
-                                className="w-7 h-7 rounded flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-slate-100 transition-colors"
-                              >
-                                <Phone size={15} />
-                              </a>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {/* ── Staff work progress (admin only) ── */}
+      <StaffWorkProgress leads={allLeads} />
     </div>
   );
 };

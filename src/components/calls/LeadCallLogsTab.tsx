@@ -90,7 +90,11 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
       loadLogs();
     };
     window.addEventListener('ssa-call-logs-updated', handleRefresh);
-    return () => window.removeEventListener('ssa-call-logs-updated', handleRefresh);
+    window.addEventListener('app:pull-to-refresh', handleRefresh);
+    return () => {
+      window.removeEventListener('ssa-call-logs-updated', handleRefresh);
+      window.removeEventListener('app:pull-to-refresh', handleRefresh);
+    };
   }, [loadLogs]);
 
   const startEdit = (log: CallLogDTO) => {

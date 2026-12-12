@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowDown, ArrowUp, Bookmark, Columns3, EyeOff, Filter, MoreHorizontal, Search, Settings2, Table2, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bookmark, Check, Columns3, EyeOff, Filter, MessageCircle, MoreHorizontal, Phone, Search, Settings2, Table2, Trash2 } from 'lucide-react';
 import crmService from '../services/api/crmService';
 import { useAuth } from '../context/AuthContext';
 import { CANONICAL_LEAD_STATUSES } from '../config/constants';
@@ -57,6 +57,18 @@ export default function Board() {
   const [showColMenu, setShowColMenu] = useState(false);
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
+
+  // Phones get a simpler layout: one column at a time, big tap targets, a bottom sheet to move a lead
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches);
+  const [mobileStage, setMobileStage] = useState<string | null>(null);
+  const [moveSheetFor, setMoveSheetFor] = useState<string | null>(null);
+  const [mobileCount, setMobileCount] = useState(10);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 639px)');
+    const onChange = () => setIsMobile(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   // Reload this person's own settings if the logged-in user changes, or once they arrive from the account
   useEffect(() => {
@@ -399,6 +411,121 @@ export default function Board() {
     </div>
   );
 
+
+  /* ----------------------------- phone views ----------------------------- */
+
+  const digitsOf = (lead: Lead) => {
+    const d = String(lead.phoneNumber || '').replace(/\D/g, '');
+    return d.length === 10 ? '91' + d : d;
+  };
+
+  const renderMobileCard = (lead: Lead, showStage: boolean) => {
+    const id = String(lead.id);
+    const campaign = FIELD_BY_KEY.campaign.get(lead);
+    const visa = FIELD_BY_KEY.visa.get(lead);
+    const stageLabel = prefs.stages.find((st) => st.status === leadStatus(lead))?.label || '';
+    const digits = digitsOf(lead);
+    return (
+      <div key={id} onClick={() => openLead(lead)} className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm active:bg-slate-50">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="truncate text-[16px] font-semibold text-slate-900">{lead.customerName || 'No name'}</p>
+            {lead.phoneNumber && <p className="mt-0.5 text-[14px] text-slate-600">{lead.phoneNumber}</p>}
+          </div>
+          {visa && <span className="shrink-0 rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-[#007aff]">{visa}</span>}
+        </div>
+        <p className="mt-1.5 truncate text-[12px] text-slate-500">{[lead.city, dateText(lead)].filter(Boolean).join(' · ')}</p>
+        {campaign && <p className="mt-0.5 truncate text-[12px] text-slate-400">{campaign}</p>}
+        {showStage && stageLabel && <p className="mt-1.5 text-[12px] font-semibold text-slate-700">{stageLabel}</p>}
+        <div className="mt-3 flex gap-2" onClick={(e) => e.stopPropagation()}>
+          {digits && (
+            <a href={'https://wa.me/' + digits} target="_blank" rel="noreferrer" aria-label="WhatsApp" className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-50 text-[13px] font-semibold text-emerald-700">
+              <MessageCircle size={16} /> WhatsApp
+            </a>
+          )}
+          {digits && (
+            <a href={'tel:+' + digits} aria-label="Call" className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-50 text-[13px] font-semibold text-[#007aff]">
+              <Phone size={16} /> Call
+            </a>
+          )}
+          <button type="button" aria-label="Move to another stage" onClick={() => setMoveSheetFor(id)} className="inline-flex h-10 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700 cursor-pointer">
+            <MoreHorizontal size={18} />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const currentStage = visibleStages.find((st) => st.status === mobileStage) || visibleStages[0];
+  const mobileItems = currentStage ? byStage[currentStage.status] || [] : [];
+
+  const mobileBoard = (
+    <div className="space-y-3">
+      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" style={{ scrollbarWidth: 'none' }}>
+        {visibleStages.map((st) => {
+          const active = currentStage?.status === st.status;
+          return (
+            <button
+              key={st.status}
+              type="button"
+              onClick={() => {
+                setMobileStage(st.status);
+                setMobileCount(10);
+              }}
+              className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold cursor-pointer ${
+                active ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 border border-slate-200'
+              }`}
+            >
+              {st.label}
+              <span className={`rounded-full px-1.5 text-[11px] ${active ? 'bg-white/20' : 'bg-slate-100 text-slate-500'}`}>{(byStage[st.status] || []).length}</span>
+            </button>
+          );
+        })}
+      </div>
+      {mobileItems.slice(0, mobileCount).map((l) => renderMobileCard(l, false))}
+      {mobileItems.length === 0 && <p className="py-12 text-center text-[14px] text-slate-400">No leads in this stage</p>}
+      {mobileItems.length > mobileCount && <LazyMore onVisible={() => setMobileCount((c) => c + 10)} />}
+      {visibleStages.length === 0 && <p className="py-10 text-sm text-slate-500">All columns are hidden. Open Customize to show them.</p>}
+    </div>
+  );
+
+  const mobileTable = (
+    <div className="space-y-3">
+      {sorted.slice(0, mobileCount).map((l) => renderMobileCard(l, true))}
+      {sorted.length === 0 && <p className="py-12 text-center text-[14px] text-slate-400">No leads match</p>}
+      {sorted.length > mobileCount && <LazyMore onVisible={() => setMobileCount((c) => c + 10)} />}
+    </div>
+  );
+
+  const moveSheetLead = moveSheetFor ? leads.find((l) => String(l.id) === moveSheetFor) : undefined;
+  const moveSheet = moveSheetLead && (
+    <div className="fixed inset-0 z-[80] flex items-end bg-black/40" onClick={() => setMoveSheetFor(null)}>
+      <div className="max-h-[75vh] w-full overflow-y-auto rounded-t-3xl bg-white px-4 pb-8 pt-3" onClick={(e) => e.stopPropagation()}>
+        <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-300" />
+        <p className="text-[16px] font-semibold text-slate-900">Move {moveSheetLead.customerName || 'lead'} to</p>
+        <div className="mt-2 divide-y divide-slate-100">
+          {prefs.stages.map((st) => {
+            const here = st.status === leadStatus(moveSheetLead);
+            return (
+              <button
+                key={st.status}
+                type="button"
+                onClick={() => {
+                  setMoveSheetFor(null);
+                  if (!here) moveLead(String(moveSheetLead.id), st.status);
+                }}
+                className="flex h-12 w-full items-center justify-between text-left text-[15px] text-slate-900 cursor-pointer"
+              >
+                {st.label}
+                {here && <Check size={18} className="text-[#007aff]" />}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+
   /* ------------------------------ layout ------------------------------ */
 
   const saveView = () => {
@@ -411,7 +538,7 @@ export default function Board() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-xl bg-slate-100 p-1">
+        <div className="flex w-full rounded-xl bg-slate-100 p-1 sm:inline-flex sm:w-auto">
           {([
             ['board', 'Board', Columns3],
             ['table', 'Table', Table2],
@@ -420,7 +547,7 @@ export default function Board() {
               key={key}
               type="button"
               onClick={() => updatePrefs({ ...prefs, view: key })}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold cursor-pointer ${
+              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-semibold cursor-pointer sm:flex-none sm:py-1.5 ${
                 prefs.view === key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
               }`}
             >
@@ -429,21 +556,21 @@ export default function Board() {
           ))}
         </div>
 
-        <div className="relative min-w-[160px] flex-1 sm:max-w-xs">
+        <div className="relative w-full min-w-[160px] sm:w-auto sm:flex-1 sm:max-w-xs">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             aria-label="Search leads"
             title="Search name, phone, city, campaign"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-[13px] text-slate-800 focus:outline-none focus:border-blue-500"
+            className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-[14px] sm:h-9 sm:text-[13px] text-slate-800 focus:outline-none focus:border-blue-500"
           />
         </div>
 
         <button
           type="button"
           onClick={() => setShowFilters((s) => !s)}
-          className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[13px] font-semibold cursor-pointer ${
+          className={`inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 text-[13px] font-semibold cursor-pointer sm:h-9 sm:flex-none ${
             showFilters || filterCount ? 'border-blue-500 text-[#007aff] bg-blue-50' : 'border-slate-200 text-slate-700 bg-white'
           }`}
         >
@@ -476,7 +603,7 @@ export default function Board() {
         <button
           type="button"
           onClick={() => setShowCustomize(true)}
-          className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 cursor-pointer"
+          className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 cursor-pointer sm:h-9 sm:flex-none"
         >
           <Settings2 size={15} /> Customize
         </button>
@@ -533,7 +660,16 @@ export default function Board() {
 
       {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
 
-      {loading ? <p className="py-10 text-center text-sm text-slate-500">Loading…</p> : prefs.view === 'board' ? board : table}
+      {loading ? (
+        <p className="py-10 text-center text-sm text-slate-500">Loading…</p>
+      ) : isMobile ? (
+        prefs.view === 'board' ? mobileBoard : mobileTable
+      ) : prefs.view === 'board' ? (
+        board
+      ) : (
+        table
+      )}
+      {isMobile && moveSheet}
 
       {showCustomize && (
         <CustomizePanel prefs={prefs} onChange={updatePrefs} onClose={() => setShowCustomize(false)} originalStageLabel={originalStageLabel} />
@@ -546,4 +682,17 @@ export default function Board() {
       )}
     </div>
   );
+}
+
+/** Invisible marker: when it scrolls into view the next 10 leads load, so no button is needed. */
+function LazyMore({ onVisible }: { onVisible: () => void }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new IntersectionObserver((entries) => entries[0]?.isIntersecting && onVisible(), { rootMargin: '300px' });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [onVisible]);
+  return <div ref={ref} className="h-10 w-full" aria-hidden="true" />;
 }

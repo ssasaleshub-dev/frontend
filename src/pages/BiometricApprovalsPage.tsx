@@ -69,6 +69,13 @@ export default function BiometricApprovalsPage() {
     loadData();
   }, [activeTab]);
 
+  // Swipe down on the phone refreshes this list
+  useEffect(() => {
+    const refresh = () => loadData();
+    window.addEventListener('app:pull-to-refresh', refresh);
+    return () => window.removeEventListener('app:pull-to-refresh', refresh);
+  }, [activeTab]);
+
   // Copy biometric key to clipboard
   const handleCopyKey = async (keyStr: string) => {
     try {
@@ -202,6 +209,7 @@ export default function BiometricApprovalsPage() {
 
           <button
             type="button"
+            title="Refresh"
             onClick={loadData}
             disabled={loading}
             className="px-3.5 py-2 rounded-md bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-medium shadow-xs transition-colors flex items-center gap-1.5 self-end sm:self-auto"

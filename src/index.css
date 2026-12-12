@@ -1011,3 +1011,169 @@ html[data-mode="dark"] .app-sidebar {
   --color-slate-500: #64748b; --color-slate-600: #475569; --color-slate-700: #334155; --color-slate-800: #1e293b; --color-slate-900: #0f172a; --color-slate-950: #020617;
 }
 html[data-mode="dark"] .app-sidebar .text-\[\#8e8e93\], html[data-mode="dark"] .app-sidebar .text-\[\#86868b\] { color: #94a3b8 !important; }
+
+/* Phones have no side panel, so the Tinted style colours the top bar instead */
+@media (max-width: 767px) {
+  html[data-sidebar="tinted"] .app-topbar {
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 60%),
+      linear-gradient(170deg, color-mix(in srgb, var(--ios-blue) 58%, #0b1020), color-mix(in srgb, var(--ios-blue) 34%, #060912)) !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+    box-shadow: none !important;
+  }
+  html[data-sidebar="tinted"] .app-topbar h1,
+  html[data-sidebar="tinted"] .app-topbar button,
+  html[data-sidebar="tinted"] .app-topbar svg { color: #fff !important; }
+}
+
+/* Staff Home on phones: seamless full-width page instead of boxed cards */
+@media (max-width: 767px) {
+  .staff-home { margin: -14px -14px -80px; padding-bottom: 100px; min-height: 100vh; }
+  .staff-home > div.rounded-2xl {
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+  }
+  .staff-home > div.rounded-2xl:not(:first-child) { border-top: 1px solid rgba(60, 60, 67, 0.12) !important; }
+  /* The four numbers sit in one row like a stats strip: big number, small label, a bar under the chosen one */
+  .staff-home > .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; padding: 4px 8px 12px; margin-top: 0; }
+  .staff-home > .grid > div {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    position: relative;
+    padding: 10px 2px 12px;
+    border: 0 !important;
+    border-radius: 0;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  .staff-home > .grid > div > :nth-child(2) { order: 1; margin-top: 0; font-size: 26px; line-height: 1.1; font-weight: 700; }
+  .staff-home > .grid > div > :nth-child(1) { order: 2; margin-top: 4px; font-size: 11.5px; line-height: 1.25; font-weight: 500; color: #6b6b70; white-space: normal; text-overflow: clip; overflow: visible; }
+  .staff-home > .grid > div > :nth-child(3) { display: none; }
+  .staff-home > .grid > div.border-slate-900::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    width: 28px;
+    height: 3px;
+    margin-left: -14px;
+    border-radius: 3px;
+    background: var(--ios-blue, #007aff);
+  }
+}
+
+/* On phones the page refreshes by swiping down, so the Refresh buttons are hidden */
+@media (max-width: 767px) {
+  button[title^="Refresh"], button[aria-label="Refresh"] { display: none !important; }
+}
+
+/* ---- Dark mode: the phone pages (.crm-*) have a few fixed light colours of their own ---- */
+html[data-mode="dark"] .crm-k, html[data-mode="dark"] .crm-h, html[data-mode="dark"] .crm-t, html[data-mode="dark"] .crm-l,
+html[data-mode="dark"] .crm-m, html[data-mode="dark"] .crm-a, html[data-mode="dark"] .crm-p, html[data-mode="dark"] .crm-n {
+  --soft: #1f232a; --track: #2b3039; --surface: var(--app-card);
+}
+/* Chat */
+html[data-mode="dark"] .crm-t .sec { background: var(--card); }
+html[data-mode="dark"] .crm-t .av { background: var(--track); color: var(--text); }
+html[data-mode="dark"] .crm-t .av.g { background: var(--blue-soft); color: var(--ios-blue); }
+html[data-mode="dark"] .crm-t .av i { border-color: var(--card); }
+html[data-mode="dark"] .crm-t .ms { background: var(--bg); }
+html[data-mode="dark"] .crm-t .day span, html[data-mode="dark"] .crm-t .em .ic, html[data-mode="dark"] .crm-t .ib:hover { background: var(--track); }
+html[data-mode="dark"] .crm-t .m:not(.me) .bb { background: var(--track); border-color: var(--line); color: var(--text); }
+html[data-mode="dark"] .crm-t .sr input:focus, html[data-mode="dark"] .crm-t textarea:focus { background: var(--hover); }
+html[data-mode="dark"] .crm-t .app.open .cp, html[data-mode="dark"] .crm-t .cp { background: var(--card); }
+html[data-mode="dark"] .crm-t input, html[data-mode="dark"] .crm-t textarea { background: var(--hover); color: var(--text); }
+/* Leads list */
+html[data-mode="dark"] .crm-k .sb:focus-within, html[data-mode="dark"] .crm-k .more, html[data-mode="dark"] .crm-k .sheet,
+html[data-mode="dark"] .crm-k .chip, html[data-mode="dark"] .crm-k .ft button { background: var(--card); color: var(--text); }
+html[data-mode="dark"] .crm-k img[src*="/icons/"] { filter: invert(1) brightness(1.15); }
+/* Lead details */
+html[data-mode="dark"] .crm-l select { background: var(--hover); color: var(--text); border-color: var(--line); }
+html[data-mode="dark"] .crm-l .tag { background: var(--track); color: var(--text); border-color: var(--line); }
+html[data-mode="dark"] .crm-l .prog s, html[data-mode="dark"] .crm-l .st:not(.done):not(.cur) { background: var(--track); color: var(--muted); }
+html[data-mode="dark"] .crm-l .tab em, html[data-mode="dark"] .crm-l .tab i { background: var(--track); color: var(--muted); }
+html[data-mode="dark"] .crm-l .tab.on i, html[data-mode="dark"] .crm-l .tab.on em { background: var(--blue-soft); color: var(--ios-blue); }
+html[data-mode="dark"] .crm-l input, html[data-mode="dark"] .crm-l textarea { background: var(--hover); color: var(--text); border-color: var(--line); }
+/* Profile, notifications, attendance, contacts */
+html[data-mode="dark"] .crm-p .f input, html[data-mode="dark"] .crm-p .bd input { background: var(--hover); color: var(--text); border-color: var(--line); }
+html[data-mode="dark"] .crm-p .bar { background: var(--card); }
+html[data-mode="dark"] .crm-n, html[data-mode="dark"] .crm-n .card { background: var(--bg); }
+html[data-mode="dark"] .crm-n .tab { background: transparent; color: var(--text); }
+html[data-mode="dark"] .crm-n .tab.on { background: var(--track); border-color: var(--track); }
+html[data-mode="dark"] .crm-n .it.un, html[data-mode="dark"] .crm-n .it.un:hover { background: color-mix(in srgb, var(--ios-blue) 14%, transparent); }
+html[data-mode="dark"] .crm-n .gh { background: transparent; }
+html[data-mode="dark"] .crm-a .seg button.on { background: var(--track); color: var(--text); }
+html[data-mode="dark"] .crm-m .bar, html[data-mode="dark"] .crm-m .row, html[data-mode="dark"] .crm-m .empty, html[data-mode="dark"] .crm-m .more { background: var(--card); color: var(--text); border-color: var(--line); }
+/* Campaigns */
+html[data-mode="dark"] .crm-h .av i { background: var(--track); border-color: var(--line); }
+html[data-mode="dark"] .crm-h .sr input:focus { background: var(--hover); }
+html[data-mode="dark"] .crm-h .cbar-track { background: var(--track); }
+
+/* Phones: Instagram-like type. System font, 14px body, 600 for names and headings, grey #737373 for the small text */
+@media (max-width: 767px) {
+  .crm-k, .crm-h, .crm-n, .crm-p, .crm-l, .crm-t, .crm-a {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 14px;
+    line-height: 18px;
+    --text: #262626;
+    --muted: #737373;
+    --faint: #8e8e8e;
+    letter-spacing: 0;
+  }
+  html[data-mode="dark"] .crm-k, html[data-mode="dark"] .crm-h, html[data-mode="dark"] .crm-n, html[data-mode="dark"] .crm-p,
+  html[data-mode="dark"] .crm-l, html[data-mode="dark"] .crm-t, html[data-mode="dark"] .crm-a { --text: #f5f5f5; --muted: #a8a8a8; --faint: #8e8e8e; }
+  /* Page titles */
+  .crm-k .hd h1, .crm-h .hd h1, .crm-n .hd h1 { font-size: 24px; line-height: 30px; font-weight: 700; letter-spacing: -0.3px; }
+  /* Section headings */
+  .crm-h .sec, .crm-n .gh { font-size: 16px; line-height: 20px; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: 0; }
+  /* Campaigns */
+  .crm-h .st b { font-size: 16px; font-weight: 600; letter-spacing: 0; line-height: 20px; }
+  .crm-h .st small, .crm-h .mix p { font-size: 14px; line-height: 18px; }
+  .crm-h .tt { font-size: 14px; line-height: 18px; font-weight: 600; }
+  .crm-h .sb, .crm-h .lt { font-size: 14px; line-height: 18px; font-weight: 400; margin-top: 2px; }
+  .crm-h .row .nm b { font-size: 16px; line-height: 20px; font-weight: 600; letter-spacing: 0; }
+  .crm-h .row .nm small, .crm-h .cbar span { font-size: 12px; line-height: 16px; }
+  /* Notifications */
+  .crm-n .tt { font-size: 14px; line-height: 18px; }
+  .crm-n .tt b, .crm-n .it:not(.un) .tt b { font-weight: 600; }
+  .crm-n .sb { font-size: 14px; line-height: 18px; opacity: 1; color: var(--muted); }
+  .crm-n .tm { font-size: 14px; line-height: 18px; margin-top: 2px; }
+  .crm-n .tab { font-size: 14px; font-weight: 600; }
+  /* Leads list */
+  .crm-k .nm { font-size: 14px; line-height: 18px; font-weight: 600; }
+  .crm-k .vs { font-size: 14px; font-weight: 400; color: var(--muted); }
+  .crm-k .l2, .crm-k .l3 { font-size: 14px; line-height: 18px; }
+  .crm-k .tab { font-size: 14px; }
+  /* Profile and lead details */
+  .crm-p .hd h3, .crm-l .card h3 { font-size: 16px; font-weight: 600; }
+  .crm-p .f label, .crm-l .f .l { font-size: 14px; }
+  .crm-p .f span, .crm-l .f .v { font-size: 14px; font-weight: 600; }
+  .crm-p .me h1, .crm-l .who h1 { font-size: 20px; font-weight: 600; }
+}
+
+/* Phones, every page: seamless like Instagram. White page, boxed cards become plain sections with a thin line */
+@media (max-width: 767px) {
+  html:not([data-mode="dark"]) body, html:not([data-mode="dark"]) #root { background-color: #fff; }
+  html[data-theme]:not([data-mode="dark"]) .bg-\[\#f4f5f7\], html[data-theme]:not([data-mode="dark"]) .bg-\[\#f2f2f7\],
+  html[data-theme]:not([data-mode="dark"]) #root { background-color: #fff; }
+  html[data-theme]:not([data-mode="dark"]) .crm-k, html[data-theme]:not([data-mode="dark"]) .crm-p,
+  html[data-theme]:not([data-mode="dark"]) .crm-n, html[data-theme]:not([data-mode="dark"]) .crm-t,
+  html[data-theme]:not([data-mode="dark"]) .crm-a, html[data-theme]:not([data-mode="dark"]) .crm-l,
+  html[data-theme]:not([data-mode="dark"]) .crm-h, html[data-theme]:not([data-mode="dark"]) .crm-m { --bg: #fff; }
+  main :is(div, ul, ol, article)[class*="bg-white"][class*="border"]:is([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-2xl"], [class*="rounded-md"]):not([class*="shadow-lg"]):not([class*="shadow-xl"]):not([class*="shadow-2xl"]):not(.ios-modal-card),
+  main section[class*="bg-white"][class*="border"]:is([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-2xl"]) {
+    border-width: 0 0 1px 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  main div[class*="bg-slate-50"][class*="border"]:is([class*="rounded-xl"], [class*="rounded-2xl"]):not([class*="shadow-lg"]):not([class*="shadow-xl"]) {
+    border-width: 0 0 1px 0;
+    border-radius: 0;
+    box-shadow: none;
+    background-color: transparent;
+  }
+}

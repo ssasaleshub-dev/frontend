@@ -66,6 +66,12 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'ALL' | 'UNCONTACTED' | 'COUNSELING' | 'IN_PROCESS' | 'CONVERTED'>('ALL');
+  // Lazy loading: 10 leads first, 10 more each time the end of the list scrolls into view
+  const [visibleCount, setVisibleCount] = useState(10);
+  const moreRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    setVisibleCount(10);
+  }, [activeTab, searchQuery]);
 
   // Counselor name & desk identification
   const staffName = currentUser?.firstName || currentUser?.login || 'Counselor';
@@ -163,6 +169,19 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
     });
   }, [tabLeads, searchQuery]);
 
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || filteredLeads.length <= visibleCount) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) setVisibleCount((c) => c + 10);
+      },
+      { rootMargin: '300px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [filteredLeads.length, visibleCount]);
+
   const renderRecentCard = (lead: Lead) => {
     const cleanPhone = (lead.phoneNumber || '').replace(/[^0-9]/g, '');
     const cleanName = (lead.customerName || `Candidate #${formatMaskedLeadRef(lead.id)}`)
@@ -239,7 +258,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="staff-home bg-white md:bg-transparent space-y-6 max-w-7xl mx-auto pb-12">
       {/* ── Operational Staff Greeting & Desk Header ── */}
       <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-2xs">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
@@ -509,7 +528,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
               </p>
             </li>
           ) : (
-            filteredLeads.slice(0, 20).map((lead) => {
+            filteredLeads.slice(0, visibleCount).map((lead) => {
               const cleanPhone = (lead.phoneNumber || '').replace(/[^0-9]/g, '');
               const statusKey = (lead.status || 'CREATED').toUpperCase();
               const stageLabel = (lead.status && LEAD_STATUSES[lead.status]?.label) || lead.status || 'New Lead';
@@ -601,7 +620,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredLeads.slice(0, 20).map((lead) => {
+                filteredLeads.slice(0, visibleCount).map((lead) => {
                   const cleanPhone = (lead.phoneNumber || '').replace(/[^0-9]/g, '');
                   const stConfig = (lead.status && LEAD_STATUSES[lead.status]) || {
                     label: lead.status || 'New Lead',
@@ -695,20 +714,11 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
           </table>
         </div>
 
-        {/* Table Footer */}
-        <div className="p-3.5 bg-slate-50/70 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 text-xs text-slate-500">
-          <span className="text-center sm:text-left">
-            Showing {Math.min(filteredLeads.length, 20)} of {filteredLeads.length} candidates
-          </span>
-          <button
-            type="button"
-            onClick={() => navigate('/leads')}
-            className="h-11 sm:h-auto rounded-xl sm:rounded-none bg-white sm:bg-transparent border border-slate-200 sm:border-0 font-semibold text-sm sm:text-xs text-blue-600 hover:text-blue-700 sm:hover:underline flex items-center justify-center gap-1 cursor-pointer"
-          >
-            <span>View all leads</span>
-            <ChevronRight size={14} />
-          </button>
-        </div>
+        {/* Lazy loading: the next 10 leads load by themselves near the end of the list */}
+        {filteredLeads.length > visibleCount && <div ref={moreRef} className="h-12 w-full" aria-hidden="true" />}
+        <p className="py-3 text-center text-xs text-slate-400">
+          Showing {Math.min(filteredLeads.length, visibleCount)} of {filteredLeads.length} candidates
+        </p>
       </div>
     </div>
   );

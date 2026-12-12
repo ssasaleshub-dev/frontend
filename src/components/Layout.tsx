@@ -34,6 +34,7 @@ import teamChatWebSocket from '../services/websocket/teamChatWebSocket';
 import PullToRefresh from './common/PullToRefresh';
 import notificationBannerService from '../services/banner/notificationBannerService';
 import playIPhoneNotificationSound from '../utils/appleSound';
+import MobileTabIcon from './MobileTabIcon';
 import { refreshReminderTone } from '../utils/reminderTone';
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
@@ -381,7 +382,7 @@ export default function Layout() {
       <AppleNotificationBanner />
 
       {/* Mobile Top Bar - Solid Opaque White (Zero Bleed-through) - Kept on all pages */}
-      <div className="md:hidden bg-white text-slate-900 px-4 py-3 flex items-center justify-between sticky top-0 z-40 border-b border-black/[0.08] shadow-2xs">
+      <div className={`app-topbar ${currentPath === '/' ? '' : '!hidden '}md:hidden bg-white text-slate-900 px-4 py-3 flex items-center justify-between sticky top-0 z-40 border-b border-black/[0.08] shadow-2xs`}>
         <div className="flex items-center gap-2.5">
           <img src={brandLogo} alt="SSA Logo" className="w-8 h-8 rounded-xl object-cover shadow-xs border border-black/[0.06]" />
           <h1 className="font-bold text-sm tracking-tight text-slate-900 leading-tight">SSA SalesHub CRM</h1>
@@ -713,10 +714,10 @@ export default function Layout() {
       )}
 
       {/* ── Mobile Bottom Navigation Bar (Docked Edge-to-Edge) ── */}
-      <nav className={`mobile-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-black/[0.08] shadow-[0_-2px_10px_rgba(0,0,0,0.03)] ${isChatOpen ? '!hidden pointer-events-none' : ''}`}>
+      <nav className={`mobile-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-black/[0.1] ${isChatOpen ? '!hidden pointer-events-none' : ''}`}>
         <div
-          className="flex items-center justify-around px-0.5 pt-1.5"
-          style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 8px)' }}
+          className="flex items-center justify-around px-1"
+          style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
         >
           {bottomNavItems.map((item) => {
             const Icon = item.icon;
@@ -727,14 +728,14 @@ export default function Layout() {
               <NavLink
                 key={item.id}
                 to={item.to}
+                aria-label={item.label}
                 onClick={() => setMobileMenuOpen(false)}
-                className={`flex flex-col items-center justify-center gap-0.5 py-1 px-0.5 flex-1 min-w-0 transition-colors duration-150 ${isActive ? 'text-[#007aff]' : 'text-[#8e8e93] hover:text-slate-700'
-                  }`}
+                className="relative flex h-[52px] flex-1 min-w-0 items-center justify-center active:scale-90 transition-transform duration-100"
+                style={{ color: isActive ? 'var(--ios-blue, #007aff)' : '#6b6b70' }}
               >
-                <Icon size={20} strokeWidth={isActive ? 2.2 : 1.7} className="shrink-0" />
-                <span className={`text-[10px] font-semibold leading-tight tracking-tight truncate max-w-full text-center ${isActive ? 'text-[#007aff]' : 'text-[#8e8e93]'}`}>
-                  {item.label}
-                </span>
+                <MobileTabIcon id={item.id} active={isActive} />
+                <span className="sr-only">{item.label}</span>
+                {isActive && <span className="absolute bottom-1.5 h-1 w-1 rounded-full" style={{ background: 'var(--ios-blue, #007aff)' }} />}
               </NavLink>
             );
           })}

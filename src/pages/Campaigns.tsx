@@ -828,6 +828,43 @@ export default function Campaigns() {
           }
         }
       `}</style>
+      <style>{`
+        .crm-h .m-only { display: none; }
+        @media (max-width: 767px) {
+          .crm-h { max-width: none; }
+          .crm-h .m-only { display: block; }
+          .crm-h .hd { padding: 18px 20px 2px; }
+          .crm-h .hd h1 { font-size: 32px; font-weight: 800; letter-spacing: -0.6px; }
+          .crm-h .st { padding: 12px 20px 12px; }
+          .crm-h .mix { padding: 0 20px 14px; border-bottom: 1px solid var(--line); }
+          .crm-h .sec { padding: 16px 20px 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+          /* Seamless list: plain rows with a hairline between them, no cards */
+          .crm-h .row {
+            display: grid;
+            grid-template-columns: 44px minmax(0, 1fr) auto;
+            grid-template-areas: "av tx nm" ". bar bar";
+            gap: 8px 14px;
+            align-items: center;
+            width: 100%;
+            margin: 0;
+            padding: 14px 20px;
+            border-radius: 0;
+            background: none;
+          }
+          .crm-h .row .av { grid-area: av; width: 44px; height: 44px; }
+          .crm-h .row .av i { width: 44px; height: 44px; }
+          .crm-h .row .tx { grid-area: tx; }
+          .crm-h .row .nm { grid-area: nm; flex-direction: column; align-items: flex-end; gap: 0; }
+          .crm-h .row .nm b { font-size: 24px; font-weight: 700; line-height: 1; letter-spacing: -0.4px; }
+          .crm-h .row .nm small { font-size: 12px; color: var(--muted); margin-top: 3px; }
+          .crm-h .row .nm svg { display: none; }
+          .crm-h .row + .row::before { left: 78px; }
+          .crm-h .cbar { grid-area: bar; }
+          .crm-h .cbar-track { display: flex; height: 4px; border-radius: 2px; overflow: hidden; gap: 2px; background: var(--line); }
+          .crm-h .cbar-track s { display: block; height: 100%; text-decoration: none; }
+          .crm-h .cbar span { display: block; margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+        }
+      `}</style>
 
       <div className="crm-h" id="crmH">
         {/* Header */}
@@ -916,7 +953,16 @@ export default function Campaigns() {
 
                     <div className="nm">
                       <b>{total}</b>
+                      <small className="m-only">leads</small>
                       {CH}
+                    </div>
+
+                    <div className="m-only cbar">
+                      <div className="cbar-track">
+                        <s style={{ width: `${pc(c.fb, total)}%`, background: 'var(--fb)' }}></s>
+                        <s style={{ width: `${pc(c.ig, total)}%`, background: 'var(--ig)' }}></s>
+                      </div>
+                      <span>{pc(total, T)}% of all leads</span>
                     </div>
                   </button>
                 );
