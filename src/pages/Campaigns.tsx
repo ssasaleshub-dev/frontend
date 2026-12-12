@@ -889,7 +889,7 @@ export default function Campaigns() {
                     key={c.key}
                     type="button"
                     className="row"
-                    onClick={() => setSelectedDetail(c)}
+                    onClick={() => openCampaign(c.key)}
                   >
                     <div className="av">
                       <i>

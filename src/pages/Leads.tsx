@@ -2195,6 +2195,12 @@ export default function Leads() {
                 Candidates<span id="tot">{deskAndPlatformScopedLeads.length}</span>
               </h1>
               <i></i>
+              <button className="ib" aria-label="Open board" onClick={() => navigate('/board')}>
+                <svg viewBox="0 0 24 24">
+                  <rect x="3.5" y="4" width="17" height="16" rx="2.5" />
+                  <path d="M9.2 4v16M14.8 4v16" />
+                </svg>
+              </button>
               <button
                 className={`ib ${visaTypeFilter !== 'ALL' || sortBy !== 'NEWEST' ? 'f' : ''}`}
                 id="bf"
@@ -2225,6 +2231,23 @@ export default function Leads() {
                   style={{ outline: 'none', boxShadow: 'none', border: 'none' }}
                 />
               </label>
+            </div>
+            <div className="tabs" aria-label="Program" style={{ paddingBottom: 2 }}>
+              {([
+                ['ALL', 'All leads', () => true],
+                ['WORK_VISA', 'Work Visa', (l: Lead) => isWorkVisaType(l.visaType)],
+                ['STUDY_VISA', 'USA Visa', (l: Lead) => isStudyVisaType(l.visaType)],
+                ['LLB_ADMISSION', 'LLB', (l: Lead) => isLlbType(l.visaType)],
+                ['MBA_ADMISSION', 'MBA', (l: Lead) => isMbaType(l.visaType)],
+              ] as Array<[string, string, (l: Lead) => boolean]>).map(([value, label, test]) => (
+                <button
+                  key={value}
+                  className={`tab ${visaTypeFilter === value ? 'on' : ''}`}
+                  onClick={() => setVisaTypeFilter(value)}
+                >
+                  {label}<i>{roleScopedLeads.filter(test).length}</i>
+                </button>
+              ))}
             </div>
             <div className="tabs" id="tb">
               <button

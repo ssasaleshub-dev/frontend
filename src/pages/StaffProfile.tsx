@@ -975,7 +975,7 @@ export default function StaffProfile() {
               >
                 Sign out
               </button>
-              <span>v1.0.65</span>
+              <span>v1.0.66</span>
             </div>
           </section>
         </main>
