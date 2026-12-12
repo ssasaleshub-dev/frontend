@@ -13,6 +13,7 @@ import { PhoneApprovalSheet } from '../components/biometrics/PhoneApprovalSheet'
 import { AttendanceCard } from '../components/attendance/AttendanceCard';
 import ReminderTonePicker from '../components/tones/ReminderTonePicker';
 import NotificationAccessCard from '../components/NotificationAccessCard';
+import AppearanceCard from '../components/AppearanceCard';
 import { Capacitor } from '@capacitor/core';
 import attendanceVerificationService, {
   AttendanceVerification,
@@ -924,6 +925,8 @@ export default function StaffProfile() {
           </section>
 
           <NotificationAccessCard />
+
+          <AppearanceCard />
 
           {/* Reminder notification sound */}
           <div style={{ marginBottom: 16 }}>

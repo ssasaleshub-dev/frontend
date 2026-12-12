@@ -179,68 +179,34 @@ export function isDomesticAdmissionType(vt?: string | null): boolean {
   return upper.includes('DOMESTIC') || upper.includes('COLLEGE') || upper.includes('ADMISSION');
 }
 
+export function isLlbType(vt?: string | null): boolean {
+  return !!vt && vt.toUpperCase().includes('LLB');
+}
+
+export function isMbaType(vt?: string | null): boolean {
+  return !!vt && vt.toUpperCase().includes('MBA');
+}
+
+/** Name shown for a stored visa type. STUDY_VISA is the USA visa desk. */
+export function visaTypeLabel(vt?: string | null): string {
+  if (isWorkVisaType(vt)) return 'Work Visa';
+  if (isStudyVisaType(vt)) return 'USA Visa';
+  if (isLlbType(vt)) return 'LLB';
+  if (isMbaType(vt)) return 'MBA';
+  return 'Other';
+}
+
 export function isOtherVisaType(vt?: string | null): boolean {
   if (!vt) return false;
   return !isStudyVisaType(vt) && !isWorkVisaType(vt) && !isDomesticAdmissionType(vt);
 }
 
 /**
- * Filter leads based on the logged-in counselor's role:
- * - Admin: sees all leads across all visa types
- * - ROLE_WORK_VISA: sees WORK_VISA leads or leads assigned to them
- * - ROLE_STUDY_VISA: sees STUDY_VISA leads or leads assigned to them
- * - ROLE_DOMESTIC_COLLEGE_ADMISSION: sees Domestic College Admission leads or leads assigned to them
- * - ROLE_OTHER_VISA: sees 3rd category / OTHER_VISA leads or leads assigned to them
+ * Every signed-in staff member sees all leads. Roles no longer limit the lead list; the function
+ * stays so the pages that call it keep working.
  */
-export function filterLeadsByUserRole(leads: any[] = [], currentUser: any = null): any[] {
-  if (!leads || !Array.isArray(leads)) return [];
-  if (!currentUser) return leads;
-
-  const authorities: string[] = currentUser.authorities || [];
-  const userLogin = (currentUser.login || '').toLowerCase();
-
-  // ROLE_ADMIN: Super Administrator can see all leads
-  if (authorities.includes(USER_ROLES.ADMIN)) {
-    return leads;
-  }
-
-  // ROLE_STUDY_VISA: Staff handling Study Visa leads
-  if (authorities.includes(USER_ROLES.STUDY_VISA_COUNSELOR)) {
-    return leads.filter((lead) => {
-      const isStudy = isStudyVisaType(lead.visaType);
-      const isAssigned = (lead.assignedTo || '').toLowerCase() === userLogin;
-      return isStudy || isAssigned;
-    });
-  }
-
-  // ROLE_WORK_VISA: Staff handling Work Visa leads
-  if (authorities.includes(USER_ROLES.WORK_VISA_COUNSELOR)) {
-    return leads.filter((lead) => {
-      const isWork = isWorkVisaType(lead.visaType);
-      const isAssigned = (lead.assignedTo || '').toLowerCase() === userLogin;
-      return isWork || isAssigned;
-    });
-  }
-
-  // ROLE_DOMESTIC_COLLEGE_ADMISSION: Staff handling domestic college admission leads
-  if (authorities.includes(USER_ROLES.DOMESTIC_COLLEGE_ADMISSION)) {
-    return leads.filter((lead) => {
-      const isDomestic = isDomesticAdmissionType(lead.visaType);
-      const isAssigned = (lead.assignedTo || '').toLowerCase() === userLogin;
-      return isDomestic || isAssigned;
-    });
-  }
-
-  // ROLE_OTHER_VISA: Staff handling 3rd category / Other Visa leads
-  if (authorities.includes(USER_ROLES.OTHER_VISA_COUNSELOR)) {
-    return leads.filter((lead) => {
-      const isOther = isOtherVisaType(lead.visaType);
-      const isAssigned = (lead.assignedTo || '').toLowerCase() === userLogin;
-      return isOther || isAssigned;
-    });
-  }
-
-  return leads.filter((lead) => (lead.assignedTo || '').toLowerCase() === userLogin);
+export function filterLeadsByUserRole(leads: any[] = [], _currentUser: any = null): any[] {
+  return Array.isArray(leads) ? leads : [];
 }
 
 export const PREDEFINED_DOCUMENT_TYPE_GROUPS: Array<{ label: string; options: string[] }> = [

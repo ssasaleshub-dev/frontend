@@ -54,6 +54,9 @@ import {
   isStudyVisaType,
   isWorkVisaType,
   isOtherVisaType,
+  isLlbType,
+  isMbaType,
+  visaTypeLabel,
 } from '../config/constants';
 import {
   isAdmin as checkIsAdmin,
@@ -333,13 +336,8 @@ export default function Leads() {
   const isOtherVisaCounselor = !isAdmin && isOtherVisa;
 
   // Determine user's desk scope
-  const roleDesk: string = useMemo(() => {
-    if (isAdmin) return 'ALL';
-    if (isStudyVisa) return 'STUDY_VISA';
-    if (isWorkVisa) return 'WORK_VISA';
-    if (isOtherVisa) return 'OTHER_VISA';
-    return 'ALL';
-  }, [isAdmin, isStudyVisa, isWorkVisa, isOtherVisa]);
+  // Every staff member sees all leads, so no desk is forced on anyone
+  const roleDesk: string = 'ALL';
 
   const [rawLeads, setRawLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -352,7 +350,7 @@ export default function Leads() {
   const [platformFilter, setPlatformFilter] = useState<string>('ALL');
   const [visaTypeFilter, setVisaTypeFilter] = useState<string>(() => {
     const queryParam = searchParams.get('visaType');
-    if (isAdmin && queryParam) return queryParam;
+    if (queryParam) return queryParam;
     return roleDesk;
   });
   const [sortBy, setSortBy] = useState<'NEWEST' | 'OLDEST' | 'NAME'>('NEWEST');
@@ -764,7 +762,7 @@ export default function Leads() {
     setLoading(true);
     setError(null);
     try {
-      const activeParam = !isAdmin ? roleDesk : (typeof typeParam === 'string' ? typeParam : visaTypeFilter);
+      const activeParam = typeof typeParam === 'string' ? typeParam : visaTypeFilter;
       const data = await crmService.getDetailedLeads(
         activeParam && activeParam !== 'ALL' ? activeParam : undefined
       );
@@ -788,7 +786,6 @@ export default function Leads() {
   }, [visaTypeFilter, isAdmin, roleDesk]);
 
   const handleVisaTabChange = (vt: string) => {
-    if (!isAdmin) return; // Non-admin cannot switch desks
     setVisaTypeFilter(vt);
     fetchLeads(vt);
   };
@@ -855,6 +852,8 @@ export default function Leads() {
         if (visaTypeFilter === 'STUDY_VISA' && !isStudyVisaType(lead.visaType)) return false;
         if (visaTypeFilter === 'WORK_VISA' && !isWorkVisaType(lead.visaType)) return false;
         if (visaTypeFilter === 'OTHER_VISA' && !isOtherVisaType(lead.visaType)) return false;
+        if (visaTypeFilter === 'LLB_ADMISSION' && !isLlbType(lead.visaType)) return false;
+        if (visaTypeFilter === 'MBA_ADMISSION' && !isMbaType(lead.visaType)) return false;
       }
 
       // Platform filter
@@ -1999,16 +1998,9 @@ export default function Leads() {
         </span>
       );
     }
-    if (t === 'STUDY_VISA') {
-      return (
-        <span className="text-xs font-medium text-[#1c1c1e]">
-          Study Visa
-        </span>
-      );
-    }
     return (
       <span className="text-xs font-medium text-[#1c1c1e]">
-        {t === 'OTHER_VISA' ? 'Other Visa' : type || 'Other Visa'}
+        {visaTypeLabel(type)}
       </span>
     );
   };
@@ -2308,9 +2300,7 @@ export default function Leads() {
                 const initial = getCandidateInitial(candidateName);
                 const p = CRM_PAL[(candidateName.charCodeAt(0) || 0) % CRM_PAL.length];
 
-                const isStudy = lead.visaType === 'STUDY_VISA';
-                const isOther = lead.visaType === 'OTHER_VISA';
-                const visaLabel = isStudy ? 'Study Visa' : isOther ? 'Other Visa' : 'Work Visa';
+                const visaLabel = visaTypeLabel(lead.visaType);
                 const statusLabel = formatMobileStatus(lead.status);
                 const city = lead.city || lead.state || 'Tamil Nadu';
                 const dateFormatted = formatCrmKDate(lead.createdAt || lead.createdTime || lead.inquiryDate);
@@ -2414,8 +2404,9 @@ export default function Leads() {
                 {[
                   ['ALL', 'All'],
                   ['WORK_VISA', 'Work visa'],
-                  ['STUDY_VISA', 'Study visa'],
-                  ['OTHER_VISA', 'Other'],
+                  ['STUDY_VISA', 'USA visa'],
+                  ['LLB_ADMISSION', 'LLB leads'],
+                  ['MBA_ADMISSION', 'MBA leads'],
                 ].map(([v, label]) => (
                   <button
                     key={v}
@@ -2649,7 +2640,7 @@ export default function Leads() {
         <div className={`${showMobileFilters ? 'flex' : 'hidden'} md:flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-slate-100`}>
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
             {/* Visa Desk Filter Buttons */}
-            {isAdmin && (
+            {(
               <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 overflow-x-auto no-scrollbar w-full sm:w-auto">
                 <button
                   onClick={() => handleVisaTabChange('ALL')}
@@ -2659,7 +2650,7 @@ export default function Leads() {
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  All Programs
+                  All Leads
                 </button>
                 <button
                   onClick={() => handleVisaTabChange('WORK_VISA')}
@@ -2679,17 +2670,27 @@ export default function Leads() {
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Study Visa
+                  USA Visa
                 </button>
                 <button
-                  onClick={() => handleVisaTabChange('OTHER_VISA')}
+                  onClick={() => handleVisaTabChange('LLB_ADMISSION')}
                   className={`px-2.5 py-1 rounded-md text-xs transition-all whitespace-nowrap ${
-                    visaTypeFilter === 'OTHER_VISA'
+                    visaTypeFilter === 'LLB_ADMISSION'
                       ? 'bg-white text-slate-900 font-semibold shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Other Visa
+                  LLB Leads
+                </button>
+                <button
+                  onClick={() => handleVisaTabChange('MBA_ADMISSION')}
+                  className={`px-2.5 py-1 rounded-md text-xs transition-all whitespace-nowrap ${
+                    visaTypeFilter === 'MBA_ADMISSION'
+                      ? 'bg-white text-slate-900 font-semibold shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  MBA Leads
                 </button>
               </div>
             )}
@@ -3280,7 +3281,7 @@ export default function Leads() {
                               {cleanName}
                             </span>
                             <span className="text-[10px] font-medium text-slate-500 shrink-0">
-                              · {lead.visaType === 'WORK_VISA' ? 'Work Visa' : lead.visaType === 'STUDY_VISA' ? 'Study Visa' : 'Other Visa'}
+                              · {visaTypeLabel(lead.visaType)}
                             </span>
                           </div>
 
@@ -3458,7 +3459,7 @@ export default function Leads() {
                   <select
                     value={pageSize}
                     onChange={(e) => setPageSize(Number(e.target.value))}
-                    className="h-7 px-2 bg-white hover:bg-slate-50 border border-slate-300 rounded-md text-xs font-medium text-slate-700 shadow-2xs focus:outline-none focus:border-blue-500 transition-colors cursor-pointer"
+                    className="h-8 min-w-[68px] !py-0 !leading-none !text-[13px] px-2 bg-white hover:bg-slate-50 border border-slate-300 rounded-md text-xs font-medium text-slate-700 shadow-2xs focus:outline-none focus:border-blue-500 transition-colors cursor-pointer"
                   >
                     <option value={10}>10</option>
                     <option value={25}>25</option>
@@ -3954,8 +3955,9 @@ export default function Leads() {
                     <div className="flex flex-wrap gap-1.5">
                       {[
                         { label: 'Work Visa', visa: 'WORK_VISA', icon: <Briefcase size={12} /> },
-                        { label: 'Study Visa', visa: 'STUDY_VISA', icon: <GraduationCap size={12} /> },
-                        { label: 'Other / Tourist', visa: 'OTHER_VISA', icon: <Globe size={12} /> },
+                        { label: 'USA Visa', visa: 'STUDY_VISA', icon: <GraduationCap size={12} /> },
+                        { label: 'LLB Leads', visa: 'LLB_ADMISSION', icon: <Globe size={12} /> },
+                        { label: 'MBA Leads', visa: 'MBA_ADMISSION', icon: <Globe size={12} /> },
                       ].map((preset) => (
                         <button
                           key={preset.visa}
@@ -4061,8 +4063,9 @@ export default function Leads() {
                         className="w-full px-3 py-2 bg-white border border-slate-300 hover:border-slate-400 focus:border-blue-500 rounded-md text-xs text-slate-800 shadow-2xs transition-all cursor-pointer font-medium"
                       >
                         <option value="WORK_VISA">Work Visa</option>
-                        <option value="STUDY_VISA">Study Visa</option>
-                        <option value="OTHER_VISA">Other Visa / Tourist</option>
+                        <option value="STUDY_VISA">USA Visa</option>
+                        <option value="LLB_ADMISSION">LLB Leads</option>
+                        <option value="MBA_ADMISSION">MBA Leads</option>
                       </select>
                     </div>
 
@@ -4268,7 +4271,7 @@ export default function Leads() {
                           >
                             <option value="AUTO">Auto-detect from Campaign & AdSet</option>
                             <option value="WORK_VISA">Force Work Visa</option>
-                            <option value="STUDY_VISA">Force Study Visa</option>
+                            <option value="STUDY_VISA">Force USA Visa</option>
                             <option value="OTHER_VISA">Force Other Visa</option>
                           </select>
                         </div>
@@ -4369,7 +4372,7 @@ export default function Leads() {
                                         ? 'bg-[#f0fdf4] text-[#166534] border-[#bbf7d0]'
                                         : 'bg-[#fffbeb] text-[#92400e] border-[#fde68a]'
                                       }`}>
-                                      {currentVisa === 'WORK_VISA' ? 'Work Visa' : currentVisa === 'STUDY_VISA' ? 'Study Visa' : 'Other Visa'}
+                                      {visaTypeLabel(currentVisa)}
                                     </span>
                                   </td>
                                   <td className="py-2 px-3 border-l border-[#f1f5f9]">

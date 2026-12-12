@@ -11,6 +11,7 @@ import AdminRoute from './components/common/AdminRoute';
 import Dashboard from './pages/Dashboard';
 import Leads from './pages/Leads';
 import Campaigns from './pages/Campaigns';
+import Board from './pages/Board';
 import ImportLeads from './pages/ImportLeads';
 import Customers from './pages/Customers';
 import Chat from './pages/Chat';
@@ -34,12 +35,55 @@ import PostCallOutcomeModal from './components/calls/PostCallOutcomeModal';
 import ReminderAlertModal from './components/ReminderAlertModal';
 import { useAuth } from './context/AuthContext';
 import { isAdmin as checkIsAdmin } from './utils/rbac';
+import { loadUserSettings, saveUserSetting, stopUserSettingsSync } from './services/userSettings';
+import { applyServerAppearance, hasLocalAppearance, persistAppearance, resetAppearanceLocal } from './theme/appTheme';
+import { hasLocalPrefs, importPrefs } from './components/board/boardEngine';
 
 /** The attendance roster is for admins; staff have their attendance on the Profile page. */
 function AttendanceRoute() {
   const { user, loading } = useAuth();
   if (loading) return <AppPageLoader message="Loading..." />;
   return checkIsAdmin(user) ? <AttendancePage /> : <Navigate to="/profile" replace />;
+}
+
+/** Loads the signed-in user's saved settings (appearance, board layout) from their account. */
+function UserSettingsSync() {
+  const { user, isAuthenticated } = useAuth();
+  const login = ((user as any)?.login || '').toLowerCase();
+
+  React.useEffect(() => {
+    if (!isAuthenticated || !login) {
+      stopUserSettingsSync();
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      const owner = localStorage.getItem('ssa_settings_owner');
+      if (owner && owner !== login) resetAppearanceLocal();
+      localStorage.setItem('ssa_settings_owner', login);
+
+      const saved = await loadUserSettings();
+      if (cancelled) return;
+
+      if (saved.appearance) applyServerAppearance(saved.appearance);
+      else if (hasLocalAppearance()) persistAppearance(); // first time: keep the look this device already had
+
+      if (saved.board_prefs) importPrefs(login, saved.board_prefs);
+      else if (hasLocalPrefs(login)) {
+        try {
+          saveUserSetting('board_prefs', JSON.parse(localStorage.getItem(`ssa_board_prefs_v1:${login}`) || 'null'));
+        } catch {
+          /* ignore */
+        }
+      }
+      window.dispatchEvent(new Event('ssa-settings-loaded'));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, login]);
+
+  return null;
 }
 
 function PushNotificationListener() {
@@ -54,6 +98,10 @@ function PushNotificationListener() {
       const path = event.detail?.path;
       const state = event.detail?.state;
       if (path) {
+        // Not signed in yet: remember where the tap should go and open it right after login
+        if (!localStorage.getItem('id_token')) {
+          try { sessionStorage.setItem('ssa_pending_nav', path); } catch { /* ignore */ }
+        }
         navigate(path, state ? { state } : undefined);
       }
     };
@@ -333,6 +381,7 @@ export default function App() {
       <AlertProvider>
         <BrowserRouter>
           <PushNotificationListener />
+          <UserSettingsSync />
           <MobileKeyboardManager />
           <ModalScrollLockManager />
           <PostCallOutcomeModal />
@@ -355,6 +404,7 @@ export default function App() {
             >
               <Route index element={<Dashboard />} />
               <Route path="leads" element={<Leads />} />
+              <Route path="board" element={<Board />} />
               <Route path="campaigns" element={<Campaigns />} />
               <Route path="leads/:id" element={<CandidateDetail />} />
               <Route path="candidates/:id" element={<CandidateDetail />} />

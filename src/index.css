@@ -811,3 +811,203 @@ textarea,
 @keyframes sheet-fade { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
 .sheet-up { animation: sheet-up 0.3s cubic-bezier(0.32, 0.72, 0, 1); }
 @media (min-width: 640px) { .sheet-up { animation: sheet-fade 0.2s ease-out; } }
+
+/* ---- App themes (see src/theme/appTheme.ts) ---------------------------------
+   Tailwind blue/indigo shades and the accent variables are swapped from script.
+   These rules cover the places that use a fixed hex colour instead. */
+html[data-theme] { --app-page: color-mix(in srgb, var(--ios-blue) 6%, #f4f5f7); }
+html[data-theme],
+html[data-theme] body,
+html[data-theme] #root { background-color: var(--app-page); }
+html[data-theme] .crm-page, html[data-theme] .crm-k, html[data-theme] .crm-p, html[data-theme] .crm-n,
+html[data-theme] .crm-t, html[data-theme] .crm-a, html[data-theme] .crm-l, html[data-theme] .crm-h, html[data-theme] .crm-m {
+  --blue: var(--ios-blue); --blue-soft: var(--primary-soft); --primary: var(--ios-blue);
+}
+html[data-theme] .bg-\[\#007aff\], html[data-theme] .bg-\[\#0866ff\] { background-color: var(--ios-blue); }
+html[data-theme] .bg-\[\#0071e3\], html[data-theme] .hover\:bg-\[\#0071e3\]:hover { background-color: var(--ios-blue-hover); }
+html[data-theme] .text-\[\#007aff\], html[data-theme] .text-\[\#0866ff\] { color: var(--ios-blue); }
+html[data-theme] .text-\[\#0071e3\] { color: var(--ios-blue-hover); }
+html[data-theme] .border-\[\#007aff\] { border-color: var(--ios-blue); }
+html[data-theme] .border-\[\#0071e3\] { border-color: var(--ios-blue-hover); }
+html[data-theme] .ring-\[\#007aff\], html[data-theme] .ring-\[\#0866ff\] { --tw-ring-color: var(--ios-blue); }
+html[data-theme] .ring-\[\#0071e3\] { --tw-ring-color: var(--ios-blue-hover); }
+html[data-theme] .from-\[\#007aff\] { --tw-gradient-from: var(--ios-blue); }
+
+/* ---- Liquid Glass side panel (see src/theme/appTheme.ts) -------------------- */
+html[data-sidebar] .app-sidebar {
+  border-right: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.28), 8px 0 32px rgba(10, 20, 40, 0.16);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+}
+html[data-sidebar="clear"] .app-sidebar {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 38%),
+    rgba(13, 22, 39, 0.9);
+}
+html[data-sidebar="tinted"] .app-sidebar {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 40%),
+    linear-gradient(170deg, color-mix(in srgb, var(--ios-blue) 58%, #0b1020), color-mix(in srgb, var(--ios-blue) 28%, #060912));
+}
+/* On the tinted glass the selected item is a frosted pill, not a second solid colour */
+html[data-sidebar="tinted"] .app-sidebar .bg-\[\#007aff\] {
+  background-color: rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 2px 10px rgba(0, 0, 0, 0.12);
+}
+
+/* ---- Dark mode (see src/theme/appTheme.ts) ----------------------------------
+   Tailwind's white and slate shades are flipped, so every screen that uses them
+   turns dark without being edited one by one. */
+html[data-mode="dark"] {
+  color-scheme: dark;
+  --app-page: color-mix(in srgb, var(--ios-blue) 7%, #0d0f13);
+  --app-card: color-mix(in srgb, var(--ios-blue) 5%, #171a20);
+  --color-slate-50: #14171c;
+  --color-slate-100: #1f232a;
+  --color-slate-200: #2b3039;
+  --color-slate-300: #3a404b;
+  --color-slate-400: #7c8594;
+  --color-slate-500: #9aa3b2;
+  --color-slate-600: #b4bcc9;
+  --color-slate-700: #cbd2dc;
+  --color-slate-800: #e0e5ec;
+  --color-slate-900: #f1f4f8;
+  --color-slate-950: #fafbfc;
+  --color-gray-50: #14171c;
+  --color-gray-100: #1f232a;
+  --color-gray-200: #2b3039;
+  --color-gray-300: #3a404b;
+  --color-gray-400: #7c8594;
+  --color-gray-500: #9aa3b2;
+  --color-gray-600: #b4bcc9;
+  --color-gray-700: #cbd2dc;
+  --color-gray-800: #e0e5ec;
+  --color-gray-900: #f1f4f8;
+  --color-gray-950: #fafbfc;
+  --color-zinc-50: #14171c;
+  --color-zinc-100: #1f232a;
+  --color-zinc-200: #2b3039;
+  --color-zinc-300: #3a404b;
+  --color-zinc-400: #7c8594;
+  --color-zinc-500: #9aa3b2;
+  --color-zinc-600: #b4bcc9;
+  --color-zinc-700: #cbd2dc;
+  --color-zinc-800: #e0e5ec;
+  --color-zinc-900: #f1f4f8;
+  --color-zinc-950: #fafbfc;
+  --color-neutral-50: #14171c;
+  --color-neutral-100: #1f232a;
+  --color-neutral-200: #2b3039;
+  --color-neutral-300: #3a404b;
+  --color-neutral-400: #7c8594;
+  --color-neutral-500: #9aa3b2;
+  --color-neutral-600: #b4bcc9;
+  --color-neutral-700: #cbd2dc;
+  --color-neutral-800: #e0e5ec;
+  --color-neutral-900: #f1f4f8;
+  --color-neutral-950: #fafbfc;
+  --color-stone-50: #14171c;
+  --color-stone-100: #1f232a;
+  --color-stone-200: #2b3039;
+  --color-stone-300: #3a404b;
+  --color-stone-400: #7c8594;
+  --color-stone-500: #9aa3b2;
+  --color-stone-600: #b4bcc9;
+  --color-stone-700: #cbd2dc;
+  --color-stone-800: #e0e5ec;
+  --color-stone-900: #f1f4f8;
+  --color-stone-950: #fafbfc;
+}
+html[data-mode="dark"], html[data-mode="dark"] body, html[data-mode="dark"] #root { background-color: var(--app-page); color: #e6eaf0; }
+html[data-mode="dark"] h1, html[data-mode="dark"] h2, html[data-mode="dark"] h3, html[data-mode="dark"] h4, html[data-mode="dark"] h5, html[data-mode="dark"] h6 { color: #f1f4f8; }
+html[data-mode="dark"] .crm-page, html[data-mode="dark"] .crm-k, html[data-mode="dark"] .crm-p, html[data-mode="dark"] .crm-n,
+html[data-mode="dark"] .crm-t, html[data-mode="dark"] .crm-a, html[data-mode="dark"] .crm-l, html[data-mode="dark"] .crm-h, html[data-mode="dark"] .crm-m {
+  color-scheme: dark;
+  --bg: var(--app-page); --card: var(--app-card); --line: #2b3039; --text: #e6eaf0; --muted: #98a1b0; --faint: #7c8594;
+  --hover: #1f232a; --track: #2b3039; --blue-soft: color-mix(in srgb, var(--ios-blue) 20%, transparent); --primary-soft: color-mix(in srgb, var(--ios-blue) 20%, transparent);
+  --ios-label: #e6eaf0;
+}
+html[data-mode="dark"] .crm-p .card, html[data-mode="dark"] .crm-p aside, html[data-mode="dark"] .crm-p .sec { background: var(--card); }
+/* Fixed light greys used around the app */
+html[data-mode="dark"] .bg-\[\#f2f2f7\], html[data-mode="dark"] .bg-\[\#f4f5f7\] { background-color: var(--app-page); }
+html[data-mode="dark"] .bg-\[\#e5e5ea\], html[data-mode="dark"] .bg-\[\#edf2f9\] { background-color: #2b3039; }
+html[data-mode="dark"] .text-\[\#1c1c1e\], html[data-mode="dark"] .text-\[\#1d1d1f\], html[data-mode="dark"] .text-\[\#172B4D\], html[data-mode="dark"] .text-\[\#1e293b\], html[data-mode="dark"] .text-\[\#3c3c43\] { color: #e6eaf0; }
+html[data-mode="dark"] .text-\[\#8e8e93\], html[data-mode="dark"] .text-\[\#86868b\], html[data-mode="dark"] .text-\[\#6b6b70\], html[data-mode="dark"] .text-\[\#636366\], html[data-mode="dark"] .text-\[\#64748b\] { color: #98a1b0; }
+/* Solid dark buttons stay dark instead of turning light */
+html[data-mode="dark"] .bg-slate-900, html[data-mode="dark"] .bg-slate-950 { background-color: #2b3039; }
+html[data-mode="dark"] .bg-slate-800, html[data-mode="dark"] .hover\:bg-slate-800:hover { background-color: #343a46; }
+/* Soft coloured chips: a dim tint with a light label */
+html[data-mode="dark"] .bg-blue-50, html[data-mode="dark"] .bg-blue-100 { background-color: color-mix(in srgb, var(--ios-blue) 18%, transparent); }
+html[data-mode="dark"] .text-blue-600, html[data-mode="dark"] .text-blue-700, html[data-mode="dark"] .text-blue-800 { color: color-mix(in srgb, var(--ios-blue) 55%, white); }
+html[data-mode="dark"] .border-blue-100, html[data-mode="dark"] .border-blue-200 { border-color: color-mix(in srgb, var(--ios-blue) 35%, transparent); }
+html[data-mode="dark"] .bg-indigo-50, html[data-mode="dark"] .bg-indigo-100 { background-color: color-mix(in srgb, var(--ios-blue) 18%, transparent); }
+html[data-mode="dark"] .text-indigo-600, html[data-mode="dark"] .text-indigo-700, html[data-mode="dark"] .text-indigo-800 { color: color-mix(in srgb, var(--ios-blue) 55%, white); }
+html[data-mode="dark"] .border-indigo-100, html[data-mode="dark"] .border-indigo-200 { border-color: color-mix(in srgb, var(--ios-blue) 35%, transparent); }
+html[data-mode="dark"] .bg-sky-50, html[data-mode="dark"] .bg-sky-100 { background-color: color-mix(in srgb, var(--color-sky-500) 18%, transparent); }
+html[data-mode="dark"] .text-sky-600, html[data-mode="dark"] .text-sky-700, html[data-mode="dark"] .text-sky-800 { color: color-mix(in srgb, var(--color-sky-500) 55%, white); }
+html[data-mode="dark"] .border-sky-100, html[data-mode="dark"] .border-sky-200 { border-color: color-mix(in srgb, var(--color-sky-500) 35%, transparent); }
+html[data-mode="dark"] .bg-cyan-50, html[data-mode="dark"] .bg-cyan-100 { background-color: color-mix(in srgb, var(--color-cyan-500) 18%, transparent); }
+html[data-mode="dark"] .text-cyan-600, html[data-mode="dark"] .text-cyan-700, html[data-mode="dark"] .text-cyan-800 { color: color-mix(in srgb, var(--color-cyan-500) 55%, white); }
+html[data-mode="dark"] .border-cyan-100, html[data-mode="dark"] .border-cyan-200 { border-color: color-mix(in srgb, var(--color-cyan-500) 35%, transparent); }
+html[data-mode="dark"] .bg-teal-50, html[data-mode="dark"] .bg-teal-100 { background-color: color-mix(in srgb, var(--color-teal-500) 18%, transparent); }
+html[data-mode="dark"] .text-teal-600, html[data-mode="dark"] .text-teal-700, html[data-mode="dark"] .text-teal-800 { color: color-mix(in srgb, var(--color-teal-500) 55%, white); }
+html[data-mode="dark"] .border-teal-100, html[data-mode="dark"] .border-teal-200 { border-color: color-mix(in srgb, var(--color-teal-500) 35%, transparent); }
+html[data-mode="dark"] .bg-red-50, html[data-mode="dark"] .bg-red-100 { background-color: color-mix(in srgb, var(--color-red-500) 18%, transparent); }
+html[data-mode="dark"] .text-red-600, html[data-mode="dark"] .text-red-700, html[data-mode="dark"] .text-red-800, html[data-mode="dark"] .text-red-900 { color: var(--color-red-300); }
+html[data-mode="dark"] .border-red-100, html[data-mode="dark"] .border-red-200 { border-color: color-mix(in srgb, var(--color-red-500) 35%, transparent); }
+html[data-mode="dark"] .bg-green-50, html[data-mode="dark"] .bg-green-100 { background-color: color-mix(in srgb, var(--color-green-500) 18%, transparent); }
+html[data-mode="dark"] .text-green-600, html[data-mode="dark"] .text-green-700, html[data-mode="dark"] .text-green-800, html[data-mode="dark"] .text-green-900 { color: var(--color-green-300); }
+html[data-mode="dark"] .border-green-100, html[data-mode="dark"] .border-green-200 { border-color: color-mix(in srgb, var(--color-green-500) 35%, transparent); }
+html[data-mode="dark"] .bg-emerald-50, html[data-mode="dark"] .bg-emerald-100 { background-color: color-mix(in srgb, var(--color-emerald-500) 18%, transparent); }
+html[data-mode="dark"] .text-emerald-600, html[data-mode="dark"] .text-emerald-700, html[data-mode="dark"] .text-emerald-800, html[data-mode="dark"] .text-emerald-900 { color: var(--color-emerald-300); }
+html[data-mode="dark"] .border-emerald-100, html[data-mode="dark"] .border-emerald-200 { border-color: color-mix(in srgb, var(--color-emerald-500) 35%, transparent); }
+html[data-mode="dark"] .bg-amber-50, html[data-mode="dark"] .bg-amber-100 { background-color: color-mix(in srgb, var(--color-amber-500) 18%, transparent); }
+html[data-mode="dark"] .text-amber-600, html[data-mode="dark"] .text-amber-700, html[data-mode="dark"] .text-amber-800, html[data-mode="dark"] .text-amber-900 { color: var(--color-amber-300); }
+html[data-mode="dark"] .border-amber-100, html[data-mode="dark"] .border-amber-200 { border-color: color-mix(in srgb, var(--color-amber-500) 35%, transparent); }
+html[data-mode="dark"] .bg-yellow-50, html[data-mode="dark"] .bg-yellow-100 { background-color: color-mix(in srgb, var(--color-yellow-500) 18%, transparent); }
+html[data-mode="dark"] .text-yellow-600, html[data-mode="dark"] .text-yellow-700, html[data-mode="dark"] .text-yellow-800, html[data-mode="dark"] .text-yellow-900 { color: var(--color-yellow-300); }
+html[data-mode="dark"] .border-yellow-100, html[data-mode="dark"] .border-yellow-200 { border-color: color-mix(in srgb, var(--color-yellow-500) 35%, transparent); }
+html[data-mode="dark"] .bg-orange-50, html[data-mode="dark"] .bg-orange-100 { background-color: color-mix(in srgb, var(--color-orange-500) 18%, transparent); }
+html[data-mode="dark"] .text-orange-600, html[data-mode="dark"] .text-orange-700, html[data-mode="dark"] .text-orange-800, html[data-mode="dark"] .text-orange-900 { color: var(--color-orange-300); }
+html[data-mode="dark"] .border-orange-100, html[data-mode="dark"] .border-orange-200 { border-color: color-mix(in srgb, var(--color-orange-500) 35%, transparent); }
+html[data-mode="dark"] .bg-purple-50, html[data-mode="dark"] .bg-purple-100 { background-color: color-mix(in srgb, var(--color-purple-500) 18%, transparent); }
+html[data-mode="dark"] .text-purple-600, html[data-mode="dark"] .text-purple-700, html[data-mode="dark"] .text-purple-800, html[data-mode="dark"] .text-purple-900 { color: var(--color-purple-300); }
+html[data-mode="dark"] .border-purple-100, html[data-mode="dark"] .border-purple-200 { border-color: color-mix(in srgb, var(--color-purple-500) 35%, transparent); }
+html[data-mode="dark"] .bg-violet-50, html[data-mode="dark"] .bg-violet-100 { background-color: color-mix(in srgb, var(--color-violet-500) 18%, transparent); }
+html[data-mode="dark"] .text-violet-600, html[data-mode="dark"] .text-violet-700, html[data-mode="dark"] .text-violet-800, html[data-mode="dark"] .text-violet-900 { color: var(--color-violet-300); }
+html[data-mode="dark"] .border-violet-100, html[data-mode="dark"] .border-violet-200 { border-color: color-mix(in srgb, var(--color-violet-500) 35%, transparent); }
+html[data-mode="dark"] .bg-rose-50, html[data-mode="dark"] .bg-rose-100 { background-color: color-mix(in srgb, var(--color-rose-500) 18%, transparent); }
+html[data-mode="dark"] .text-rose-600, html[data-mode="dark"] .text-rose-700, html[data-mode="dark"] .text-rose-800, html[data-mode="dark"] .text-rose-900 { color: var(--color-rose-300); }
+html[data-mode="dark"] .border-rose-100, html[data-mode="dark"] .border-rose-200 { border-color: color-mix(in srgb, var(--color-rose-500) 35%, transparent); }
+html[data-mode="dark"] .bg-pink-50, html[data-mode="dark"] .bg-pink-100 { background-color: color-mix(in srgb, var(--color-pink-500) 18%, transparent); }
+html[data-mode="dark"] .text-pink-600, html[data-mode="dark"] .text-pink-700, html[data-mode="dark"] .text-pink-800, html[data-mode="dark"] .text-pink-900 { color: var(--color-pink-300); }
+html[data-mode="dark"] .border-pink-100, html[data-mode="dark"] .border-pink-200 { border-color: color-mix(in srgb, var(--color-pink-500) 35%, transparent); }
+html[data-mode="dark"] .bg-lime-50, html[data-mode="dark"] .bg-lime-100 { background-color: color-mix(in srgb, var(--color-lime-500) 18%, transparent); }
+html[data-mode="dark"] .text-lime-600, html[data-mode="dark"] .text-lime-700, html[data-mode="dark"] .text-lime-800, html[data-mode="dark"] .text-lime-900 { color: var(--color-lime-300); }
+html[data-mode="dark"] .border-lime-100, html[data-mode="dark"] .border-lime-200 { border-color: color-mix(in srgb, var(--color-lime-500) 35%, transparent); }
+html[data-mode="dark"] input, html[data-mode="dark"] select, html[data-mode="dark"] textarea { color-scheme: dark; }
+html[data-mode="dark"] .app-sidebar { box-shadow: inset -1px 0 0 rgba(255,255,255,.06); }
+
+/* Light mode: let the chosen look tint the page and the cards' background */
+html[data-theme]:not([data-mode="dark"]) .crm-page, html[data-theme]:not([data-mode="dark"]) .crm-k, html[data-theme]:not([data-mode="dark"]) .crm-p,
+html[data-theme]:not([data-mode="dark"]) .crm-n, html[data-theme]:not([data-mode="dark"]) .crm-t, html[data-theme]:not([data-mode="dark"]) .crm-a,
+html[data-theme]:not([data-mode="dark"]) .crm-l, html[data-theme]:not([data-mode="dark"]) .crm-h, html[data-theme]:not([data-mode="dark"]) .crm-m { --bg: var(--app-page); }
+html[data-theme]:not([data-mode="dark"]) .bg-\[\#f2f2f7\], html[data-theme]:not([data-mode="dark"]) .bg-\[\#f4f5f7\] { background-color: var(--app-page); }
+
+/* ---- Dark mode fixes ---------------------------------------------------------- */
+html[data-mode="dark"] .bg-white, html[data-mode="dark"] .hover\:bg-white:hover { background-color: var(--app-card); }
+html[data-mode="dark"] :not(.app-sidebar *)[class*="bg-white/"] { background-color: color-mix(in srgb, var(--app-card) 88%, transparent); }
+html[data-mode="dark"] .border-white { border-color: var(--app-card); }
+/* The app forces black text on a few greys; in dark mode they need to be light */
+html[data-mode="dark"] .text-\[\#86868b\], html[data-mode="dark"] .text-\[\#8e8e93\] { color: #98a1b0 !important; }
+html[data-mode="dark"] .ios-search-field, html[data-mode="dark"] .ios-search-field:focus { background-color: var(--app-card) !important; color: #e6eaf0 !important; border-color: #3a404b !important; }
+html[data-mode="dark"] .zoho-btn:hover:not(:disabled), html[data-mode="dark"] .ios-btn-gray:hover:not(:disabled) { background-color: #2b3039; color: #e6eaf0; }
+html[data-mode="dark"] .ios-message-received { background-color: #2b3039; color: #e6eaf0; }
+html[data-mode="dark"] .ios-bg { background-color: var(--app-page); }
+/* The side panel is always dark, so it keeps Tailwind's normal light-on-dark greys */
+html[data-mode="dark"] .app-sidebar {
+  --color-slate-50: #f8fafc; --color-slate-100: #f1f5f9; --color-slate-200: #e2e8f0; --color-slate-300: #cbd5e1; --color-slate-400: #94a3b8;
+  --color-slate-500: #64748b; --color-slate-600: #475569; --color-slate-700: #334155; --color-slate-800: #1e293b; --color-slate-900: #0f172a; --color-slate-950: #020617;
+}
+html[data-mode="dark"] .app-sidebar .text-\[\#8e8e93\], html[data-mode="dark"] .app-sidebar .text-\[\#86868b\] { color: #94a3b8 !important; }

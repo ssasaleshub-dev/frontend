@@ -63,6 +63,14 @@ export const crmService = {
     const params = visaType && visaType !== 'ALL' ? { visaType } : undefined;
     return axiosClient.get(API_ENDPOINTS.LEADS_DETAILED, params ? { params } : undefined);
   },
+  /** Program an admin has set for each Meta campaign: [{ campaignId, visaType }] */
+  getCampaignPrograms: (): Promise<Array<{ campaignId: number; visaType: string }>> =>
+    axiosClient.get('/api/campaign-programs'),
+
+  /** Admin only. Sets the program for a campaign and moves its existing leads; "AUTO" clears it. */
+  setCampaignProgram: (campaignId: number, visaType: string): Promise<{ updatedLeads: number }> =>
+    axiosClient.put(`/api/campaign-programs/${campaignId}`, { visaType }),
+
   getDetailedLeadById: (id: string | number): Promise<Lead> =>
     axiosClient.get(`${API_ENDPOINTS.LEADS_DETAILED}/${id}`),
 

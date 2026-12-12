@@ -119,6 +119,14 @@ export function resolveNotificationTarget(
   // 1. Explicit internal URL/route (validate `/leads/:id` tokens before navigating)
   const explicitUrl = item.url || item.route;
   if (explicitUrl && typeof explicitUrl === 'string' && explicitUrl.trim().startsWith('/')) {
+    // A bare "/leads" with a real lead id means "open that lead", not just the list
+    const bareList = /^\/(?:leads|candidates)\/?$/i.test(explicitUrl.trim());
+    const exactLeadId = bareList && type !== 'NEW_LEAD_BATCH' && refType !== 'LEAD_BATCH'
+      ? resolveValidLeadId(item.leadId)
+      : null;
+    if (exactLeadId) {
+      return { path: `/leads/${encryptLeadId(exactLeadId)}` };
+    }
     return { path: normalizeLeadUrl(explicitUrl) };
   }
 

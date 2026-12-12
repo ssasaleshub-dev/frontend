@@ -131,7 +131,9 @@ export default function Login() {
     setLoading(true);
     try {
       await login(username, password, rememberMe);
-      navigate('/');
+      const pending = sessionStorage.getItem('ssa_pending_nav');
+      sessionStorage.removeItem('ssa_pending_nav');
+      navigate(pending && pending.startsWith('/') ? pending : '/');
     } catch (err: any) {
       setError(
         typeof err === 'string'

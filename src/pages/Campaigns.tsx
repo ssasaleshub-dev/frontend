@@ -14,6 +14,8 @@ import {
 import crmService from '../services/api/crmService';
 import { CampaignsSkeleton } from '../components/common/SkeletonLoader';
 import { useAuth } from '../context/AuthContext';
+import { useAlert } from '../context/AlertContext';
+import { isAdmin as checkIsAdmin } from '../utils/rbac';
 import { Lead } from '../types';
 import {
   PLATFORMS,
@@ -66,8 +68,21 @@ const CH = (
   </svg>
 );
 
+const PROGRAM_CHOICES: Array<[string, string]> = [
+  ['AUTO', 'Not set (guess from the name)'],
+  ['WORK_VISA', 'Work Visa'],
+  ['STUDY_VISA', 'USA Visa'],
+  ['LLB_ADMISSION', 'LLB'],
+  ['MBA_ADMISSION', 'MBA'],
+  ['DOMESTIC_COLLEGE_ADMISSION', 'Other college admission'],
+];
+
 export default function Campaigns() {
   const { user: currentUser } = useAuth();
+  const isAdminUser = checkIsAdmin(currentUser);
+  const { showAlert, showConfirm } = useAlert();
+  const [programs, setPrograms] = useState<Record<number, string>>({});
+  const [savingProgram, setSavingProgram] = useState(false);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -255,6 +270,55 @@ export default function Campaigns() {
     [campaigns, selectedKey]
   );
 
+  const selectedCampaignId = useMemo(() => {
+    const id = selectedCampaign?.leads.find((l: any) => l.campaignId)?.campaignId;
+    return id ? Number(id) : null;
+  }, [selectedCampaign]);
+
+  useEffect(() => {
+    if (!isAdminUser) return;
+    crmService
+      .getCampaignPrograms()
+      .then((list) => setPrograms(Object.fromEntries((list || []).map((p) => [p.campaignId, p.visaType]))))
+      .catch(() => {});
+  }, [isAdminUser]);
+
+  const changeProgram = async (value: string) => {
+    if (!selectedCampaignId || !selectedCampaign) return;
+    const label = PROGRAM_CHOICES.find(([v]) => v === value)?.[1] || value;
+    const confirmed = await showConfirm({
+      title: 'Program',
+      message:
+        value === 'AUTO'
+          ? 'Clear the program for this campaign? Leads already filed stay as they are.'
+          : `Set "${selectedCampaign.name}" to ${label}? All ${selectedCampaign.leads.length} leads from this campaign will move to ${label}, and new leads will too.`,
+      confirmText: 'Yes, set it',
+    });
+    if (!confirmed) return;
+    setSavingProgram(true);
+    try {
+      const res = await crmService.setCampaignProgram(selectedCampaignId, value);
+      setPrograms((p) => {
+        const next = { ...p };
+        if (value === 'AUTO') delete next[selectedCampaignId];
+        else next[selectedCampaignId] = value;
+        return next;
+      });
+      showAlert({
+        title: 'Program',
+        message: value === 'AUTO' ? 'Program cleared.' : `Done. ${res?.updatedLeads ?? 0} leads moved to ${label}.`,
+        icon: 'success',
+        buttonText: 'Done',
+        autoCloseMs: 2500,
+      });
+      window.dispatchEvent(new Event('crm-data-updated'));
+    } catch (e: any) {
+      showAlert({ title: 'Program', message: e?.message || 'Could not save the program.' });
+    } finally {
+      setSavingProgram(false);
+    }
+  };
+
   const selectedCampaignLeads = useMemo(() => {
     if (!selectedCampaign) return [];
     const q = candidateSearch.trim().toLowerCase();
@@ -347,6 +411,24 @@ export default function Campaigns() {
                 {selectedCampaign.leads.length === 1 ? '' : 's'}
                 {selectedCampaign.note ? ` · ${selectedCampaign.note}` : ''}
               </p>
+              {isAdminUser && selectedCampaignId && (
+                <label className="mt-3 flex items-center gap-2 text-xs text-slate-600">
+                  Program
+                  <select
+                    aria-label="Program for this campaign"
+                    value={programs[selectedCampaignId] || 'AUTO'}
+                    disabled={savingProgram}
+                    onChange={(e) => changeProgram(e.target.value)}
+                    className="h-8 min-w-[190px] rounded-lg border border-slate-300 bg-white px-2 !py-0 !text-[13px] text-slate-800 focus:outline-none focus:border-blue-500"
+                  >
+                    {PROGRAM_CHOICES.map(([v, label]) => (
+                      <option key={v} value={v}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
             <div className="flex items-center gap-3 text-xs text-slate-600 flex-wrap self-center">
               <span>
