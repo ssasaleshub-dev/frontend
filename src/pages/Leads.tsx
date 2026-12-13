@@ -379,10 +379,12 @@ export default function Leads() {
     if (s === 'NEW_LEAD' || s === 'CREATED') return 'New Lead';
     if (s === 'CONTACTED') return 'Contacted';
     if (s === 'QUALIFIED') return 'Qualified';
-    if (s === 'PROPOSAL_SENT') return 'Docs Requested';
-    if (s === 'NEGOTIATION') return 'In Process';
-    if (s === 'CONVERTED' || s === 'WON') return 'Converted';
-    if (s === 'LOST') return 'Closed Lost';
+    if (s === 'COUNSELLING_COMPLETED') return 'Counselling Completed';
+    if (s === 'PROPOSAL_SENT') return 'Documents Received';
+    if (s === 'NEGOTIATION') return 'Application Started';
+    if (s === 'CONVERTED') return 'Admission Confirmed';
+    if (s === 'WON') return 'Visa Success';
+    if (s === 'LOST') return 'Lost';
     return s;
   };
 
@@ -873,10 +875,12 @@ export default function Leads() {
       { label: 'New Lead', value: 'CREATED', count: deskAndPlatformScopedLeads.filter(l => (l.status || 'CREATED') === 'CREATED' || l.status === 'NEW' || l.status === 'NEW_LEAD').length },
       { label: 'Contacted', value: 'CONTACTED', count: deskAndPlatformScopedLeads.filter(l => l.status === 'CONTACTED').length },
       { label: 'Qualified', value: 'QUALIFIED', count: deskAndPlatformScopedLeads.filter(l => l.status === 'QUALIFIED').length },
-      { label: 'Docs Requested', value: 'PROPOSAL_SENT', count: deskAndPlatformScopedLeads.filter(l => l.status === 'PROPOSAL_SENT').length },
-      { label: 'In Process', value: 'NEGOTIATION', count: deskAndPlatformScopedLeads.filter(l => l.status === 'NEGOTIATION').length },
-      { label: 'Converted', value: 'CONVERTED', count: deskAndPlatformScopedLeads.filter(l => l.status === 'CONVERTED' || l.status === 'WON').length },
-      { label: 'Closed Lost', value: 'LOST', count: deskAndPlatformScopedLeads.filter(l => l.status === 'LOST').length },
+      { label: 'Counselling Completed', value: 'COUNSELLING_COMPLETED', count: deskAndPlatformScopedLeads.filter(l => l.status === 'COUNSELLING_COMPLETED').length },
+      { label: 'Documents Received', value: 'PROPOSAL_SENT', count: deskAndPlatformScopedLeads.filter(l => l.status === 'PROPOSAL_SENT').length },
+      { label: 'Application Started', value: 'NEGOTIATION', count: deskAndPlatformScopedLeads.filter(l => l.status === 'NEGOTIATION').length },
+      { label: 'Admission Confirmed', value: 'CONVERTED', count: deskAndPlatformScopedLeads.filter(l => l.status === 'CONVERTED').length },
+      { label: 'Visa Success', value: 'WON', count: deskAndPlatformScopedLeads.filter(l => l.status === 'WON').length },
+      { label: 'Lost', value: 'LOST', count: deskAndPlatformScopedLeads.filter(l => l.status === 'LOST').length },
     ];
   }, [deskAndPlatformScopedLeads]);
 
@@ -2035,23 +2039,27 @@ export default function Leads() {
       dotColor = 'bg-[#5856d6]';
       textColor = 'text-[#5856d6]';
     } else if (s === 'CONVERTED') {
-      label = 'Converted';
+      label = 'Admission Confirmed';
       dotColor = 'bg-[#34c759]';
       textColor = 'text-emerald-700 font-semibold';
     } else if (s === 'WON') {
-      label = 'Visa Approved';
+      label = 'Visa Success';
       dotColor = 'bg-[#34c759]';
       textColor = 'text-emerald-700 font-semibold';
+    } else if (s === 'COUNSELLING_COMPLETED') {
+      label = 'Counselling Completed';
+      dotColor = 'bg-[#5856d6]';
+      textColor = 'text-[#5856d6]';
     } else if (s === 'PROPOSAL_SENT') {
-      label = 'Docs Requested';
+      label = 'Documents Received';
       dotColor = 'bg-[#0284c7]';
       textColor = 'text-[#0284c7]';
     } else if (s === 'NEGOTIATION') {
-      label = 'In Process';
+      label = 'Application Started';
       dotColor = 'bg-[#ff9500]';
       textColor = 'text-[#ff9500]';
     } else if (s === 'LOST') {
-      label = 'Lost / Closed';
+      label = 'Lost';
       dotColor = 'bg-[#ff3b30]';
       textColor = 'text-[#ff3b30]';
     }
@@ -2184,15 +2192,18 @@ export default function Leads() {
         return { label: 'Contacted', bg: '#FEF3C7', text: '#92400E', dot: '#F59E0B', border: '#FDE68A' };
       case 'QUALIFIED':
         return { label: 'Qualified', bg: '#F3E8FF', text: '#6B21A8', dot: '#A855F7', border: '#E9D5FF' };
+      case 'COUNSELLING_COMPLETED':
+        return { label: 'Counselling Completed', bg: '#F3E8FF', text: '#6B21A8', dot: '#A855F7', border: '#E9D5FF' };
       case 'PROPOSAL_SENT':
-        return { label: 'Docs Requested', bg: '#E0E7FF', text: '#3730A3', dot: '#6366F1', border: '#C7D2FE' };
+        return { label: 'Documents Received', bg: '#E0E7FF', text: '#3730A3', dot: '#6366F1', border: '#C7D2FE' };
       case 'NEGOTIATION':
-        return { label: 'In Process', bg: '#ECFDF5', text: '#065F46', dot: '#10B981', border: '#A7F3D0' };
+        return { label: 'Application Started', bg: '#ECFDF5', text: '#065F46', dot: '#10B981', border: '#A7F3D0' };
       case 'CONVERTED':
+        return { label: 'Admission Confirmed', bg: '#DCFCE7', text: '#166534', dot: '#22C55E', border: '#BBF7D0' };
       case 'WON':
-        return { label: 'Visa Won', bg: '#DCFCE7', text: '#166534', dot: '#22C55E', border: '#BBF7D0' };
+        return { label: 'Visa Success', bg: '#DCFCE7', text: '#166534', dot: '#22C55E', border: '#BBF7D0' };
       case 'LOST':
-        return { label: 'Closed Lost', bg: '#FEE2E2', text: '#991B1B', dot: '#EF4444', border: '#FECACA' };
+        return { label: 'Lost', bg: '#FEE2E2', text: '#991B1B', dot: '#EF4444', border: '#FECACA' };
       default:
         return { label: formatMobileStatus(status), bg: '#F1F5F9', text: '#475569', dot: '#94A3B8', border: '#E2E8F0' };
     }

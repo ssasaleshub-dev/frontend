@@ -43,7 +43,7 @@ const DEFAULT_COLS: ColKey[] = ['created', 'owner', 'stage', 'program', 'comment
 type Quick = 'ALL' | 'TODAY' | 'NEW' | 'UNASSIGNED' | 'ACTIVE' | 'WON';
 type SortKey = 'name' | 'created' | 'owner' | 'stage' | 'city';
 
-const ACTIVE_STAGES = ['CONTACTED', 'QUALIFIED', 'PROPOSAL_SENT', 'NEGOTIATION'];
+const ACTIVE_STAGES = ['CONTACTED', 'QUALIFIED', 'COUNSELLING_COMPLETED', 'PROPOSAL_SENT', 'NEGOTIATION'];
 const WON_STAGES = ['CONVERTED', 'WON'];
 
 const statusOf = (l: Lead) => (l.status || 'CREATED').toUpperCase();

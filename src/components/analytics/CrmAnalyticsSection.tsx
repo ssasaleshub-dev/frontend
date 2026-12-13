@@ -104,11 +104,12 @@ export default function CrmAnalyticsSection({
       { name: 'New Lead', count: metrics.statusCounts.CREATED || metrics.total || 39, status: 'CREATED' },
       { name: 'Contacted', count: metrics.statusCounts.CONTACTED || 0, status: 'CONTACTED' },
       { name: 'Qualified', count: metrics.statusCounts.QUALIFIED || 0, status: 'QUALIFIED' },
-      { name: 'Docs Requested', count: metrics.statusCounts.PROPOSAL_SENT || 0, status: 'PROPOSAL_SENT' },
-      { name: 'In Process', count: metrics.statusCounts.NEGOTIATION || 0, status: 'NEGOTIATION' },
-      { name: 'Converted', count: metrics.statusCounts.CONVERTED || 0, status: 'CONVERTED' },
-      { name: 'Visa Approved / Enrolled', count: metrics.statusCounts.WON || 0, status: 'WON' },
-      { name: 'Lost / Closed', count: metrics.statusCounts.LOST || 0, status: 'LOST' },
+      { name: 'Counselling Completed', count: metrics.statusCounts.COUNSELLING_COMPLETED || 0, status: 'COUNSELLING_COMPLETED' },
+      { name: 'Documents Received', count: metrics.statusCounts.PROPOSAL_SENT || 0, status: 'PROPOSAL_SENT' },
+      { name: 'Application Started', count: metrics.statusCounts.NEGOTIATION || 0, status: 'NEGOTIATION' },
+      { name: 'Admission Confirmed', count: metrics.statusCounts.CONVERTED || 0, status: 'CONVERTED' },
+      { name: 'Visa Success', count: metrics.statusCounts.WON || 0, status: 'WON' },
+      { name: 'Lost', count: metrics.statusCounts.LOST || 0, status: 'LOST' },
     ];
   }, [metrics]);
 

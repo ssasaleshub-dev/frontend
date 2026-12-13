@@ -1747,11 +1747,12 @@ export default function CandidateDetail() {
     { key: 'CREATED', label: 'New Lead' },
     { key: 'CONTACTED', label: 'Contacted' },
     { key: 'QUALIFIED', label: 'Qualified' },
-    { key: 'PROPOSAL_SENT', label: 'Docs Requested' },
-    { key: 'NEGOTIATION', label: 'In Process' },
-    { key: 'CONVERTED', label: 'Converted' },
-    { key: 'WON', label: 'Closed Won' },
-    { key: 'LOST', label: 'Closed Lost' },
+    { key: 'COUNSELLING_COMPLETED', label: 'Counselling Completed' },
+    { key: 'PROPOSAL_SENT', label: 'Documents Received' },
+    { key: 'NEGOTIATION', label: 'Application Started' },
+    { key: 'CONVERTED', label: 'Admission Confirmed' },
+    { key: 'WON', label: 'Visa Success' },
+    { key: 'LOST', label: 'Lost' },
   ];
 
   const currentStatus = (lead.status || 'CREATED').toUpperCase();

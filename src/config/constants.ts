@@ -123,21 +123,23 @@ export const LEAD_STATUSES: Record<string, { label: string; color: string }> = {
   CREATED: { label: 'New Lead', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
   CONTACTED: { label: 'Contacted', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
   QUALIFIED: { label: 'Qualified', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
-  PROPOSAL_SENT: { label: 'Docs Requested', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
-  NEGOTIATION: { label: 'In Process', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
-  CONVERTED: { label: 'Converted', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
-  WON: { label: 'Visa Approved / Enrolled', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
-  LOST: { label: 'Lost / Closed', color: 'bg-black/[0.04] text-[#8e8e93] border-black/[0.06]' },
+  COUNSELLING_COMPLETED: { label: 'Counselling Completed', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
+  PROPOSAL_SENT: { label: 'Documents Received', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
+  NEGOTIATION: { label: 'Application Started', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
+  CONVERTED: { label: 'Admission Confirmed', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
+  WON: { label: 'Visa Success', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
+  LOST: { label: 'Lost', color: 'bg-black/[0.04] text-[#8e8e93] border-black/[0.06]' },
 };
 
 export const CANONICAL_LEAD_STATUSES = [
   { value: 'CREATED', label: 'New Lead', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
   { value: 'CONTACTED', label: 'Contacted', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
   { value: 'QUALIFIED', label: 'Qualified', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
-  { value: 'PROPOSAL_SENT', label: 'Docs Requested', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
-  { value: 'NEGOTIATION', label: 'In Process', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
-  { value: 'CONVERTED', label: 'Converted', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
-  { value: 'WON', label: 'Visa Approved', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
+  { value: 'COUNSELLING_COMPLETED', label: 'Counselling Completed', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
+  { value: 'PROPOSAL_SENT', label: 'Documents Received', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
+  { value: 'NEGOTIATION', label: 'Application Started', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
+  { value: 'CONVERTED', label: 'Admission Confirmed', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
+  { value: 'WON', label: 'Visa Success', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]' },
   { value: 'LOST', label: 'Lost', color: 'bg-black/[0.04] text-[#8e8e93] border-black/[0.06]' },
 ] as const;
 

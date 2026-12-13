@@ -240,20 +240,24 @@ export const IosLeadList: React.FC<IosLeadListProps> = ({
             stageLabel = 'Qualified';
             stageDotColor = 'bg-[#5856d6]';
             stageTextColor = 'text-[#5856d6]';
+          } else if (stage === 'COUNSELLING_COMPLETED') {
+            stageLabel = 'Counselling Completed';
+            stageDotColor = 'bg-[#5856d6]';
+            stageTextColor = 'text-[#5856d6]';
           } else if (stage === 'PROPOSAL_SENT') {
-            stageLabel = 'Docs Requested';
+            stageLabel = 'Documents Received';
             stageDotColor = 'bg-[#0284c7]';
             stageTextColor = 'text-[#0284c7]';
           } else if (stage === 'NEGOTIATION') {
-            stageLabel = 'In Process';
+            stageLabel = 'Application Started';
             stageDotColor = 'bg-[#ff9500]';
             stageTextColor = 'text-[#ff9500]';
           } else if (stage === 'CONVERTED' || stage === 'WON') {
-            stageLabel = stage === 'WON' ? 'Visa Approved' : 'Converted';
+            stageLabel = stage === 'WON' ? 'Visa Success' : 'Admission Confirmed';
             stageDotColor = 'bg-[#34c759]';
             stageTextColor = 'text-[#248a3d] font-semibold';
           } else if (stage === 'LOST') {
-            stageLabel = 'Lost / Closed';
+            stageLabel = 'Lost';
             stageDotColor = 'bg-[#ff3b30]';
             stageTextColor = 'text-[#ff3b30]';
           }
