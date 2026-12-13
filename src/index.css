@@ -1177,3 +1177,11 @@ html[data-mode="dark"] .crm-h .cbar-track { background: var(--track); }
     background-color: transparent;
   }
 }
+
+/* Refresh buttons are removed everywhere: pages refresh by themselves (and by swiping down on phones) */
+button[title^="Refresh"],
+button[aria-label="Refresh"],
+button:has(> svg.lucide-refresh-cw:only-child),
+button:has(> svg.lucide-rotate-cw:only-child) {
+  display: none !important;
+}

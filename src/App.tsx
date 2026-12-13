@@ -13,6 +13,7 @@ import Leads from './pages/Leads';
 import Campaigns from './pages/Campaigns';
 import Board from './pages/Board';
 import AdminLeads from './pages/AdminLeads';
+import MetaTracking from './pages/MetaTracking';
 import ImportLeads from './pages/ImportLeads';
 import Customers from './pages/Customers';
 import Chat from './pages/Chat';
@@ -411,6 +412,14 @@ export default function App() {
                 element={
                   <AdminRoute>
                     <AdminLeads />
+                  </AdminRoute>
+                }
+              />
+              <Route
+                path="meta-tracking"
+                element={
+                  <AdminRoute>
+                    <MetaTracking />
                   </AdminRoute>
                 }
               />

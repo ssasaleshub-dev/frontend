@@ -3196,194 +3196,89 @@ export default function CandidateDetail() {
       {showMergeModal && lead && duplicateLeads.length > 0 && (() => {
         const activeDup = duplicateLeads.find((d) => String(d.id) === String(selectedMergeDupId)) || duplicateLeads[0];
         return (
-          <div className="ios-modal-backdrop animate-in fade-in duration-200">
+          <div className="ios-modal-backdrop animate-in fade-in duration-200" onClick={() => setShowMergeModal(false)}>
             <div
-              className="w-full max-w-2xl ios-material-thick rounded-3xl shadow-[0_25px_60px_-15px_rgba(0,0,0,0.25)] border border-black/[0.08] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200 my-auto"
+              className="w-full max-w-lg rounded-2xl bg-white shadow-xl my-auto overflow-hidden"
               role="dialog"
               aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
             >
-              {/* Grabber handle */}
-              <div className="pt-3 pb-1">
-                <div className="ios-sheet-grabber" />
+              <div className="px-6 pt-6 pb-2 text-center">
+                <h3 className="text-[19px] font-semibold text-slate-900">Merge these two leads?</h3>
+                <p className="mt-1 text-[14px] text-slate-500">They share the same phone number.</p>
               </div>
 
-              {/* Modal Header */}
-              <div className="px-6 py-4 flex items-center justify-between border-b border-black/[0.06]">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-600 flex items-center justify-center shrink-0">
-                    <GitMerge size={20} />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-semibold text-[#1c1c1e] leading-tight tracking-tight">
-                      Merge Duplicate Candidates
-                    </h3>
-                    <p className="text-[12px] text-[#8e8e93] mt-0.5">
-                      Consolidate candidate records sharing contact ({lead.phoneNumber || lead.email})
-                    </p>
-                  </div>
-                </div>
+              <div className="px-5 pb-2 max-h-[65vh] overflow-y-auto">
+                {duplicateLeads.length > 1 && (
+                  <select
+                    aria-label="Duplicate to merge"
+                    value={selectedMergeDupId || activeDup.id}
+                    onChange={(e) => setSelectedMergeDupId(e.target.value)}
+                    className="mb-3 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[13px] text-slate-800"
+                  >
+                    {duplicateLeads.map((dup) => (
+                      <option key={dup.id} value={dup.id}>
+                        #{dup.id} - {dup.customerName || dup.fullName} ({dup.phoneNumber || dup.email})
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {(() => {
+                  const nice = (v: any) => String(v || '').toLowerCase().split('_').filter(Boolean).map((w: string) => w[0].toUpperCase() + w.slice(1)).join(' ');
+                  const stageOf = (l: any) => LEAD_STATUSES[l.status || '']?.label || nice(l.status);
+                  const card = (l: any, keep: boolean) => (
+                    <div className={`min-w-0 rounded-xl p-3 ${keep ? 'border-2 border-slate-900' : 'border border-slate-200'}`}>
+                      <div className="text-[12px] font-medium text-slate-500">{keep ? 'Keep' : 'Delete'} · #{l.id}</div>
+                      <div className="mt-1 break-words text-[15px] font-semibold text-slate-900">{l.customerName || l.fullName || '—'}</div>
+                      <dl className="mt-2 space-y-1.5 text-[13px]">
+                        {([
+                          ['Phone', l.phoneNumber],
+                          ['Email', l.email],
+                          ['Program', nice(l.visaType)],
+                          ['Stage', stageOf(l)],
+                        ] as [string, any][]).map(([k, v]) => (
+                          <div key={k}>
+                            <dt className="text-[11px] text-slate-400">{k}</dt>
+                            <dd className="break-all text-slate-800">{v || '—'}</dd>
+                          </div>
+                        ))}
+                        <div>
+                          <dt className="text-[11px] text-slate-400">Notes</dt>
+                          <dd className="line-clamp-3 break-words text-slate-600">{l.notes || '—'}</dd>
+                        </div>
+                      </dl>
+                    </div>
+                  );
+                  return (
+                    <div className="grid grid-cols-2 gap-3">
+                      {card(lead, true)}
+                      {card(activeDup, false)}
+                    </div>
+                  );
+                })()}
+
+                <p className="mt-3 text-center text-[12px] text-slate-400">
+                  Notes are copied into the lead you keep. This cannot be undone.
+                </p>
+              </div>
+
+              <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 px-5 py-3">
                 <button
                   type="button"
                   onClick={() => setShowMergeModal(false)}
-                  className="w-8 h-8 rounded-full bg-[#f2f2f7] hover:bg-[#e5e5ea] text-[#8e8e93] hover:text-[#1c1c1e] flex items-center justify-center transition-colors cursor-pointer"
-                  title="Close dialog"
+                  className="rounded-lg px-4 py-2 text-[14px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
                 >
-                  <X size={15} />
+                  Cancel
                 </button>
-              </div>
-
-              {/* Modal Content */}
-              <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
-                {/* Duplicate Switcher if multiple duplicates */}
-                {duplicateLeads.length > 1 && (
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-[#1c1c1e]">
-                      Select Duplicate Record to Merge:
-                    </label>
-                    <select
-                      value={selectedMergeDupId || activeDup.id}
-                      onChange={(e) => setSelectedMergeDupId(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-800"
-                    >
-                      {duplicateLeads.map((dup) => (
-                        <option key={dup.id} value={dup.id}>
-                          #{dup.id} - {dup.customerName || dup.fullName} ({dup.phoneNumber || dup.email})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                {/* Side-by-Side Comparison */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  {/* Primary Record (Will Be Kept) */}
-                  <div className="p-4 rounded-2xl bg-white border-2 border-[#007aff]/30 shadow-xs space-y-2.5">
-                    <div className="flex items-center justify-between pb-2 border-b border-black/[0.06]">
-                      <span className="font-bold text-[#007aff] uppercase tracking-wider text-[10px]">
-                        Primary Record (Keep)
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-[#007aff]/10 text-[#007aff] font-semibold text-[10px]">
-                        Lead #{lead.id}
-                      </span>
-                    </div>
-
-                    <div>
-                      <span className="text-[11px] text-[#8e8e93] block">Candidate Name</span>
-                      <p className="font-semibold text-[#1c1c1e] text-[13px]">{lead.customerName || lead.fullName || 'Candidate'}</p>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <span className="text-[11px] text-[#8e8e93] block">Phone</span>
-                        <p className="font-medium text-[#1c1c1e]">{lead.phoneNumber || '—'}</p>
-                      </div>
-                      <div>
-                        <span className="text-[11px] text-[#8e8e93] block">Email</span>
-                        <p className="font-medium text-[#1c1c1e] truncate">{lead.email || '—'}</p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <span className="text-[11px] text-[#8e8e93] block">Program</span>
-                        <p className="font-medium text-[#1c1c1e]">{lead.visaType || 'Work Visa'}</p>
-                      </div>
-                      <div>
-                        <span className="text-[11px] text-[#8e8e93] block">Status</span>
-                        <p className="font-medium text-[#1c1c1e]">{lead.status || 'Created'}</p>
-                      </div>
-                    </div>
-
-                    <div>
-                      <span className="text-[11px] text-[#8e8e93] block">Notes & Remarks</span>
-                      <p className="text-[11px] text-[#515154] line-clamp-3 bg-black/[0.02] p-2 rounded-lg mt-0.5">
-                        {lead.notes || 'No notes on primary record'}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Duplicate Record (Will Be Merged & Removed) */}
-                  <div className="p-4 rounded-2xl bg-[#fff9f2] border border-amber-300 shadow-xs space-y-2.5">
-                    <div className="flex items-center justify-between pb-2 border-b border-amber-200">
-                      <span className="font-bold text-amber-700 uppercase tracking-wider text-[10px]">
-                        Duplicate Record (To Merge)
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold text-[10px]">
-                        Lead #{activeDup.id}
-                      </span>
-                    </div>
-
-                    <div>
-                      <span className="text-[11px] text-amber-700 block">Candidate Name</span>
-                      <p className="font-semibold text-amber-950 text-[13px]">{activeDup.customerName || activeDup.fullName || 'Candidate'}</p>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <span className="text-[11px] text-amber-700 block">Phone</span>
-                        <p className="font-medium text-amber-950">{activeDup.phoneNumber || '—'}</p>
-                      </div>
-                      <div>
-                        <span className="text-[11px] text-amber-700 block">Email</span>
-                        <p className="font-medium text-amber-950 truncate">{activeDup.email || '—'}</p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <span className="text-[11px] text-amber-700 block">Program</span>
-                        <p className="font-medium text-amber-950">{activeDup.visaType || 'Work Visa'}</p>
-                      </div>
-                      <div>
-                        <span className="text-[11px] text-amber-700 block">Status</span>
-                        <p className="font-medium text-amber-950">{activeDup.status || 'Created'}</p>
-                      </div>
-                    </div>
-
-                    <div>
-                      <span className="text-[11px] text-amber-700 block">Notes & Remarks</span>
-                      <p className="text-[11px] text-amber-900 line-clamp-3 bg-amber-100/50 p-2 rounded-lg mt-0.5">
-                        {activeDup.notes || 'No notes on duplicate record'}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Merge Action Plan Summary */}
-                <div className="p-3 bg-black/[0.03] rounded-2xl space-y-1.5 text-xs text-[#515154]">
-                  <p className="font-semibold text-[#1c1c1e] text-[12px]">What will happen when you merge:</p>
-                  <ul className="space-y-1 text-[11px] list-disc list-inside">
-                    <li>All counselor remarks & notes from Duplicate #{activeDup.id} will be appended into this profile.</li>
-                    <li>Any missing contact details (email or city) will be carried over to this record.</li>
-                    <li>A merge audit log will be written to this candidate's activity history.</li>
-                    <li>The duplicate record #{activeDup.id} will be safely deleted to avoid duplicate counts.</li>
-                  </ul>
-                </div>
-
-                {/* Primary Action Button */}
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    disabled={mergingLead}
-                    onClick={() => handleMergeDuplicate(activeDup)}
-                    className="w-full py-3 bg-[#007aff] hover:bg-[#0062cc] active:scale-[0.99] text-white font-semibold rounded-2xl text-xs shadow-xs hover:shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                  >
-                    <GitMerge size={15} />
-                    <span>{mergingLead ? 'Merging Records...' : `Confirm & Merge Lead #${activeDup.id} into Primary`}</span>
-                  </button>
-                </div>
-
-                {/* Footer Bar */}
-                <div className="flex items-center justify-between pt-3 border-t border-black/[0.06] text-xs text-[#8e8e93]">
-                  <span>Action cannot be undone</span>
-                  <button
-                    type="button"
-                    onClick={() => setShowMergeModal(false)}
-                    className="px-4 py-1.5 rounded-xl bg-black/[0.06] hover:bg-black/[0.1] text-xs font-semibold text-[#1c1c1e] transition-colors cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  disabled={mergingLead}
+                  onClick={() => handleMergeDuplicate(activeDup)}
+                  className="rounded-lg bg-[#007aff] px-4 py-2 text-[14px] font-semibold text-white hover:bg-[#0062cc] disabled:opacity-50 cursor-pointer"
+                >
+                  {mergingLead ? 'Merging…' : 'Merge'}
+                </button>
               </div>
             </div>
           </div>

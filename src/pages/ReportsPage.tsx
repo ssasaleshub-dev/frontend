@@ -926,9 +926,19 @@ export default function ReportsPage() {
                               fill={p.inflowVal > 0 ? '#0052cc' : '#cbd5e1'}
                               stroke="#ffffff"
                               strokeWidth="2"
-                              className="cursor-pointer transition-all hover:scale-150"
+                              className="pointer-events-none"
+                            />
+                          )}
+                          {/* Big invisible circle that catches the mouse, so the tooltip does not flicker on the small dot */}
+                          {(metricFocus === 'BOTH' || metricFocus === 'INFLOW') && (
+                            <circle
+                              cx={p.x}
+                              cy={p.y}
+                              r={14}
+                              fill="transparent"
+                              className="cursor-pointer"
                               onMouseEnter={() => setHoveredPoint(p)}
-                              onMouseLeave={() => setHoveredPoint(null)}
+                              onMouseLeave={() => setHoveredPoint((cur: any) => (cur?.date === p.date ? null : cur))}
                             />
                           )}
                           {(metricFocus === 'BOTH' || metricFocus === 'WON') && p.wonVal > 0 && (
@@ -969,9 +979,9 @@ export default function ReportsPage() {
                                 height={barH}
                                 fill="#0052cc"
                                 rx="3"
-                                className="cursor-pointer transition-opacity hover:opacity-85"
+                                className="cursor-pointer"
                                 onMouseEnter={() => setHoveredPoint(p)}
-                                onMouseLeave={() => setHoveredPoint(null)}
+                                onMouseLeave={() => setHoveredPoint((cur: any) => (cur?.date === p.date ? null : cur))}
                               />
                             )}
                             {(metricFocus === 'BOTH' || metricFocus === 'WON') && p.wonVal > 0 && (
@@ -994,7 +1004,7 @@ export default function ReportsPage() {
                 {/* Interactive Tooltip Float */}
                 {hoveredPoint && (
                   <div
-                    className="absolute z-20 bg-slate-900 text-white rounded-lg px-3 py-2 text-xs shadow-xl pointer-events-none transform -translate-x-1/2 -translate-y-full transition-all"
+                    className="absolute z-20 bg-slate-900 text-white rounded-lg px-3 py-2 text-xs shadow-xl pointer-events-none transform -translate-x-1/2 -translate-y-full"
                     style={{
                       left: `${(hoveredPoint.x / chartWidth) * 100}%`,
                       top: `${Math.max(20, (hoveredPoint.y / chartHeight) * 100)}%`,

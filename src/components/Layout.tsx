@@ -22,6 +22,7 @@ import {
   Fingerprint,
   ScrollText,
   BarChart3,
+  Radio,
   FileBarChart2,
   Blocks,
   Columns3,
@@ -303,6 +304,13 @@ export default function Layout() {
     ...(isAdmin
       ? [
         {
+          id: 'meta-tracking',
+          label: 'Meta Tracking',
+          icon: Radio,
+          to: '/meta-tracking',
+          exact: false,
+        },
+        {
           id: 'reports',
           label: 'Executive Reports',
           icon: FileBarChart2,
@@ -366,6 +374,7 @@ export default function Layout() {
     if (currentPath === '/') return { title: 'Executive Overview' };
     if (currentPath.startsWith('/leads')) return { title: 'Candidates & Leads Directory' };
     if (currentPath.startsWith('/board')) return { title: 'Lead Board' };
+    if (currentPath.startsWith('/meta-tracking')) return { title: 'Meta Tracking', subtitle: 'Leads and events sent to Meta' };
     if (currentPath.startsWith('/admin-leads')) return { title: 'Leads', subtitle: 'Who is responsible for each lead' };
     if (currentPath.startsWith('/campaigns')) return { title: 'Campaigns & Ads' };
     if (currentPath.startsWith('/customers')) return { title: 'Contacts' };
