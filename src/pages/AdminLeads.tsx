@@ -115,6 +115,10 @@ export default function AdminLeads() {
   const [program, setProgram] = useState('ALL');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [month, setMonth] = useState('ALL');
+  const [showMonths, setShowMonths] = useState(false);
+  const [showCamps, setShowCamps] = useState(false);
+  const [campMonth, setCampMonth] = useState('ALL');
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'created', dir: 'desc' });
   const [shown, setShown] = useState(PAGE);
 
@@ -245,6 +249,36 @@ export default function AdminLeads() {
 
   const programs = useMemo(() => [...new Set(leads.map((l) => l.visaType).filter(Boolean))] as string[], [leads]);
 
+  // Every month that has leads, newest first, with how many
+  const months = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of leads) {
+      const k = toISTDateKey(whenOf(l)).slice(0, 7);
+      if (k) m.set(k, (m.get(k) || 0) + 1);
+    }
+    return [...m.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1));
+  }, [leads]);
+  const monthLabel = (k: string) => new Date(k + '-15T12:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+
+  // Campaign report: one row per campaign, for all time or one month
+  const campaignRows = useMemo(() => {
+    const m = new Map<string, { name: string; total: number; fresh: number; active: number; won: number; unassigned: number; leads: Lead[] }>();
+    for (const l of leads) {
+      if (campMonth !== 'ALL' && toISTDateKey(whenOf(l)).slice(0, 7) !== campMonth) continue;
+      const name = l.campaignName || 'No campaign';
+      const r = m.get(name) || { name, total: 0, fresh: 0, active: 0, won: 0, unassigned: 0, leads: [] };
+      const st = statusOf(l);
+      r.total += 1;
+      if (st === 'CREATED') r.fresh += 1;
+      if (ACTIVE_STAGES.includes(st)) r.active += 1;
+      if (WON_STAGES.includes(st)) r.won += 1;
+      if (!l.assignedTo) r.unassigned += 1;
+      r.leads.push(l);
+      m.set(name, r);
+    }
+    return [...m.values()].sort((a, b) => b.total - a.total);
+  }, [leads, campMonth]);
+
   /* ------------------------------ filtering ------------------------------ */
 
   const filtered = useMemo(() => {
@@ -260,6 +294,7 @@ export default function AdminLeads() {
       if (owner === 'NONE' && l.assignedTo) return false;
       if (owner !== 'ALL' && owner !== 'NONE' && (l.assignedTo || '').toLowerCase() !== owner.toLowerCase()) return false;
       if (program !== 'ALL' && (l.visaType || '') !== program) return false;
+      if (month !== 'ALL' && toISTDateKey(whenOf(l)).slice(0, 7) !== month) return false;
       if (from || to) {
         const key = toISTDateKey(whenOf(l));
         if (!key) return false;
@@ -291,11 +326,11 @@ export default function AdminLeads() {
       const y = val(b);
       return x < y ? -dir : x > y ? dir : 0;
     });
-  }, [leads, search, quick, stage, owner, program, from, to, sort, today, nameOf]);
+  }, [leads, search, quick, stage, owner, program, month, from, to, sort, today, nameOf]);
 
   useEffect(() => {
     setShown(PAGE);
-  }, [search, quick, stage, owner, program, from, to, sort]);
+  }, [search, quick, stage, owner, program, month, from, to, sort]);
 
   // Lazy loading: 40 more rows each time the end of the list comes into view
   useEffect(() => {
@@ -309,7 +344,7 @@ export default function AdminLeads() {
   }, [shown, filtered.length]);
 
   const visible = filtered.slice(0, shown);
-  const filterActive = quick !== 'ALL' || stage !== 'ALL' || owner !== 'ALL' || program !== 'ALL' || !!from || !!to || !!search;
+  const filterActive = month !== 'ALL' || quick !== 'ALL' || stage !== 'ALL' || owner !== 'ALL' || program !== 'ALL' || !!from || !!to || !!search;
   const clearFilters = () => {
     setQuick('ALL');
     setStage('ALL');
@@ -317,6 +352,7 @@ export default function AdminLeads() {
     setProgram('ALL');
     setFrom('');
     setTo('');
+    setMonth('ALL');
     setSearch('');
   };
 
@@ -422,12 +458,12 @@ export default function AdminLeads() {
     setToast(`${ok} of ${items.length} leads shared`);
   };
 
-  const exportCsv = () => {
-    const rows = (selectedLeads.length ? selectedLeads : filtered).map((l) => [
+  const downloadCsv = (list: Lead[], name: string) => {
+    const rows = list.map((l) => [
+      toISTDateKey(whenOf(l)).slice(0, 7),
       l.customerName,
       l.phoneNumber,
       l.email,
-      ago(whenOf(l)),
       exact(whenOf(l)),
       nameOf(l.assignedTo) || 'Unassigned',
       stageLabel(l.status),
@@ -438,16 +474,43 @@ export default function AdminLeads() {
       l.adName,
       l.city,
     ]);
-    const head = ['Name', 'Phone', 'Email', 'Created', 'Created on', 'Responsible', 'Stage', 'Program', 'Comment', 'Campaign', 'Ad set', 'Ad', 'City'];
+    const head = ['Month', 'Name', 'Phone', 'Email', 'Created on', 'Responsible', 'Stage', 'Program', 'Comment', 'Campaign', 'Ad set', 'Ad', 'City'];
     const csv = [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `leads-${today}.csv`;
+    a.download = name;
     a.click();
     URL.revokeObjectURL(url);
     setToast(`Exported ${rows.length} leads`);
   };
+
+  const downloadCampaignReport = () => {
+    const head = ['Campaign', 'Month', 'Leads', 'Not worked', 'In progress', 'Won', 'No owner', 'Win %'];
+    const rows = campaignRows.map((r) => [r.name, campMonth === 'ALL' ? 'All months' : monthLabel(campMonth), r.total, r.fresh, r.active, r.won, r.unassigned, r.total ? Math.round((r.won / r.total) * 100) + '%' : '0%']);
+    const csv = [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `campaign-report-${campMonth === 'ALL' ? 'all' : campMonth}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  const safeName = (n: string) => n.replace(/[^a-z0-9]+/gi, '_').slice(0, 50);
+  // Batch: one lead file per campaign (browsers may ask permission to download several files)
+  const downloadCampaignBatch = async () => {
+    for (const r of campaignRows) {
+      downloadCsv(r.leads, `campaign-${safeName(r.name)}-${campMonth === 'ALL' ? 'all' : campMonth}.csv`);
+      await new Promise((res) => setTimeout(res, 400));
+    }
+  };
+
+  const exportCsv = () => downloadCsv(selectedLeads.length ? selectedLeads : filtered, `leads-${month !== 'ALL' ? month : today}.csv`);
+  const exportMonth = (k: string) =>
+    downloadCsv(
+      leads.filter((l) => toISTDateKey(whenOf(l)).slice(0, 7) === k),
+      `leads-${k}.csv`
+    );
 
   const open = (lead: Lead) => navigate(`/leads/${encryptLeadId(lead.id as any)}`);
   const toggleSort = (key: SortKey) =>
@@ -578,6 +641,20 @@ export default function AdminLeads() {
             className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
             <Download size={14} /> Export
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowMonths(true)}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            <Download size={14} /> Export by month
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCamps(true)}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            <Users size={14} /> Campaign report
           </button>
           <div className="relative hidden md:block">
             <button
@@ -720,6 +797,14 @@ export default function AdminLeads() {
           {programs.map((p) => (
             <option key={p} value={p}>
               {visaTypeLabel(p)}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} className={selectCls}>
+          <option value="ALL">All months</option>
+          {months.map(([k, n]) => (
+            <option key={k} value={k}>
+              {monthLabel(k)} ({n})
             </option>
           ))}
         </select>
@@ -950,6 +1035,104 @@ export default function AdminLeads() {
                 className="h-11 rounded-xl bg-[#007aff] px-5 text-[14px] font-semibold text-white disabled:opacity-40 cursor-pointer"
               >
                 Share out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showCamps && (
+        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 sm:items-center" onClick={() => setShowCamps(false)}>
+          <div className="max-h-[88vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 sm:max-w-4xl sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[18px] font-semibold text-slate-900">Campaign report</h2>
+              <select aria-label="Month" value={campMonth} onChange={(e) => setCampMonth(e.target.value)} className={selectCls}>
+                <option value="ALL">All months</option>
+                {months.map(([k, n]) => (
+                  <option key={k} value={k}>
+                    {monthLabel(k)} ({n})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-[13px]">
+                <thead>
+                  <tr className="border-b border-slate-200 text-[12px] font-semibold uppercase text-slate-500">
+                    <th className="py-2 pr-3">Campaign</th>
+                    <th className="py-2 pr-3 text-right">Leads</th>
+                    <th className="py-2 pr-3 text-right">Not worked</th>
+                    <th className="py-2 pr-3 text-right">In progress</th>
+                    <th className="py-2 pr-3 text-right">Won</th>
+                    <th className="py-2 pr-3 text-right">No owner</th>
+                    <th className="py-2 pr-3 text-right">Win %</th>
+                    <th className="py-2" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {campaignRows.map((r) => (
+                    <tr key={r.name}>
+                      <td className="max-w-[260px] py-2.5 pr-3 font-medium text-slate-900">{r.name}</td>
+                      <td className="py-2.5 pr-3 text-right font-semibold">{r.total}</td>
+                      <td className="py-2.5 pr-3 text-right text-amber-600">{r.fresh}</td>
+                      <td className="py-2.5 pr-3 text-right text-indigo-600">{r.active}</td>
+                      <td className="py-2.5 pr-3 text-right text-emerald-600">{r.won}</td>
+                      <td className="py-2.5 pr-3 text-right text-red-600">{r.unassigned}</td>
+                      <td className="py-2.5 pr-3 text-right">{r.total ? Math.round((r.won / r.total) * 100) : 0}%</td>
+                      <td className="py-2.5 text-right">
+                        <button type="button" onClick={() => downloadCsv(r.leads, `campaign-${safeName(r.name)}-${campMonth === 'ALL' ? 'all' : campMonth}.csv`)} className="text-[13px] font-semibold text-[#007aff] cursor-pointer">
+                          Leads
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {campaignRows.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="py-6 text-center text-slate-400">No leads in this month.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => setShowCamps(false)} className="h-11 rounded-xl px-4 text-[14px] font-semibold text-slate-600 cursor-pointer">
+                Close
+              </button>
+              <button type="button" onClick={downloadCampaignBatch} disabled={!campaignRows.length} className="h-11 rounded-xl border border-slate-200 px-4 text-[14px] font-semibold text-slate-800 disabled:opacity-40 cursor-pointer">
+                Batch: one file per campaign
+              </button>
+              <button type="button" onClick={downloadCampaignReport} disabled={!campaignRows.length} className="h-11 rounded-xl bg-[#007aff] px-5 text-[14px] font-semibold text-white disabled:opacity-40 cursor-pointer">
+                Download report
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showMonths && (
+        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 sm:items-center" onClick={() => setShowMonths(false)}>
+          <div className="max-h-[85vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 sm:max-w-md sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-[18px] font-semibold text-slate-900">Export by month</h2>
+            <p className="mt-1 text-[13px] text-slate-500">Download one file for each month, or everything in one file.</p>
+            <div className="mt-3 divide-y divide-slate-100">
+              {months.map(([k, n]) => (
+                <div key={k} className="flex h-12 items-center justify-between text-[14px] text-slate-900">
+                  <span>
+                    {monthLabel(k)} <span className="text-slate-400">· {n} leads</span>
+                  </span>
+                  <button type="button" onClick={() => exportMonth(k)} className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#007aff] cursor-pointer">
+                    <Download size={14} /> Download
+                  </button>
+                </div>
+              ))}
+              {months.length === 0 && <p className="py-4 text-[13px] text-slate-400">No leads yet.</p>}
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setShowMonths(false)} className="h-11 rounded-xl px-4 text-[14px] font-semibold text-slate-600 cursor-pointer">
+                Close
+              </button>
+              <button type="button" onClick={() => downloadCsv(leads, 'leads-all-months.csv')} className="h-11 rounded-xl bg-[#007aff] px-5 text-[14px] font-semibold text-white cursor-pointer">
+                All months in one file
               </button>
             </div>
           </div>
