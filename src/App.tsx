@@ -6,31 +6,7 @@ import { AlertProvider } from './context/AlertContext';
 import ProtectedRoute from './components/common/ProtectedRoute';
 import AppPageLoader from './components/common/AppPageLoader';
 import Layout from './components/Layout';
-import Login from './pages/Login';
 import AdminRoute from './components/common/AdminRoute';
-import Dashboard from './pages/Dashboard';
-import Leads from './pages/Leads';
-import Campaigns from './pages/Campaigns';
-import Board from './pages/Board';
-import AdminLeads from './pages/AdminLeads';
-import MetaTracking from './pages/MetaTracking';
-import ImportLeads from './pages/ImportLeads';
-import Customers from './pages/Customers';
-import Chat from './pages/Chat';
-import Users from './pages/Users';
-import CandidateDetail from './pages/CandidateDetail';
-import CalendarPage from './pages/CalendarPage';
-import AttendancePage from './pages/AttendancePage';
-import AttendanceApprovePage from './pages/AttendanceApprovePage';
-import StaffProfile from './pages/StaffProfile';
-import BiometricApprovalsPage from './pages/BiometricApprovalsPage';
-import NotificationLog from './pages/NotificationLog';
-import ReportsPage from './pages/ReportsPage';
-import NotificationsPage from './pages/NotificationsPage';
-import Integrations from './pages/Integrations';
-import PrivacyPolicy from './pages/PrivacyPolicy';
-import DataDeletion from './pages/DataDeletion';
-import TermsOfService from './pages/TermsOfService';
 import pushNotificationService from './services/pushNotificationService';
 import callTrackingService from './services/callTrackingService';
 import PostCallOutcomeModal from './components/calls/PostCallOutcomeModal';
@@ -40,6 +16,32 @@ import { isAdmin as checkIsAdmin } from './utils/rbac';
 import { loadUserSettings, saveUserSetting, stopUserSettingsSync } from './services/userSettings';
 import { applyServerAppearance, hasLocalAppearance, persistAppearance, resetAppearanceLocal } from './theme/appTheme';
 import { hasLocalPrefs, importPrefs } from './components/board/boardEngine';
+
+// Pages load on demand so the app opens fast on slow phones
+const Login = React.lazy(() => import('./pages/Login'));
+const Dashboard = React.lazy(() => import('./pages/Dashboard'));
+const Leads = React.lazy(() => import('./pages/Leads'));
+const Campaigns = React.lazy(() => import('./pages/Campaigns'));
+const Board = React.lazy(() => import('./pages/Board'));
+const AdminLeads = React.lazy(() => import('./pages/AdminLeads'));
+const MetaTracking = React.lazy(() => import('./pages/MetaTracking'));
+const ImportLeads = React.lazy(() => import('./pages/ImportLeads'));
+const Customers = React.lazy(() => import('./pages/Customers'));
+const Chat = React.lazy(() => import('./pages/Chat'));
+const Users = React.lazy(() => import('./pages/Users'));
+const CandidateDetail = React.lazy(() => import('./pages/CandidateDetail'));
+const CalendarPage = React.lazy(() => import('./pages/CalendarPage'));
+const AttendancePage = React.lazy(() => import('./pages/AttendancePage'));
+const AttendanceApprovePage = React.lazy(() => import('./pages/AttendanceApprovePage'));
+const StaffProfile = React.lazy(() => import('./pages/StaffProfile'));
+const BiometricApprovalsPage = React.lazy(() => import('./pages/BiometricApprovalsPage'));
+const NotificationLog = React.lazy(() => import('./pages/NotificationLog'));
+const ReportsPage = React.lazy(() => import('./pages/ReportsPage'));
+const NotificationsPage = React.lazy(() => import('./pages/NotificationsPage'));
+const Integrations = React.lazy(() => import('./pages/Integrations'));
+const PrivacyPolicy = React.lazy(() => import('./pages/PrivacyPolicy'));
+const DataDeletion = React.lazy(() => import('./pages/DataDeletion'));
+const TermsOfService = React.lazy(() => import('./pages/TermsOfService'));
 
 /** The attendance roster is for admins; staff have their attendance on the Profile page. */
 function AttendanceRoute() {
@@ -354,7 +356,16 @@ function ModalScrollLockManager() {
       }
     };
 
-    const observer = new MutationObserver(syncLock);
+    // Check at most ~6 times a second; checking on every DOM change makes low-end phones lag
+    let syncTimer: number | null = null;
+    const scheduleSync = () => {
+      if (syncTimer !== null) return;
+      syncTimer = window.setTimeout(() => {
+        syncTimer = null;
+        syncLock();
+      }, 160);
+    };
+    const observer = new MutationObserver(scheduleSync);
     observer.observe(document.body, {
       childList: true,
       subtree: true,
@@ -368,6 +379,7 @@ function ModalScrollLockManager() {
 
     return () => {
       observer.disconnect();
+      if (syncTimer !== null) window.clearTimeout(syncTimer);
       document.removeEventListener('touchstart', onTouchStart);
       document.removeEventListener('touchmove', onTouchMove);
       unlockScroll();
@@ -388,6 +400,7 @@ export default function App() {
           <ModalScrollLockManager />
           <PostCallOutcomeModal />
           <ReminderAlertModal />
+          <React.Suspense fallback={<AppPageLoader message="Loading..." />}>
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route path="/privacy" element={<PrivacyPolicy />} />
@@ -479,6 +492,7 @@ export default function App() {
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </React.Suspense>
         </BrowserRouter>
       </AlertProvider>
     </AuthProvider>

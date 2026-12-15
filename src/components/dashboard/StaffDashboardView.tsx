@@ -13,6 +13,7 @@ import { Lead } from '../../types';
 import { LEAD_STATUSES } from '../../config/constants';
 import { encryptLeadId, formatMaskedLeadRef } from '../../utils/leadIdCrypto';
 import { formatIndianDate } from '../../utils/dateTimeUtils';
+import StaffTodayPanel from './StaffTodayPanel';
 
 export interface StaffDashboardViewProps {
   currentUser: any;
@@ -258,9 +259,9 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
   };
 
   return (
-    <div className="staff-home bg-white md:bg-transparent space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="staff-home bg-white md:bg-transparent space-y-4 max-w-[1700px] mx-auto pb-12">
       {/* ── Operational Staff Greeting & Desk Header ── */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-2xs">
+      <div className="bg-white border border-slate-200/90 rounded-2xl px-5 py-3.5 shadow-2xs">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold text-lg shadow-xs shrink-0">
@@ -299,162 +300,8 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
         </div>
       </div>
 
-      {/* ── Daily Operational KPI Cards (Simple Human Design) ── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {/* Card 1: Today's Inflow */}
-        <div
-          onClick={() => setActiveTab('ALL')}
-          className={`bg-white rounded-xl border p-4 sm:p-5 shadow-2xs transition-colors cursor-pointer ${activeTab === 'ALL'
-            ? 'border-slate-900 ring-1 ring-slate-900'
-            : 'border-slate-200/90 hover:border-slate-300'
-            }`}
-        >
-          <div className="text-sm font-semibold text-slate-700 truncate">
-            Today's Inflow
-          </div>
-          <div className="mt-2 text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight">
-            {todayLeads.length}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 truncate">
-            Fresh candidates today
-          </div>
-        </div>
-
-        {/* Card 2: Needs Immediate Call */}
-        <div
-          onClick={() => setActiveTab('UNCONTACTED')}
-          className={`bg-white rounded-xl border p-4 sm:p-5 shadow-2xs transition-colors cursor-pointer ${activeTab === 'UNCONTACTED'
-            ? 'border-slate-900 ring-1 ring-slate-900'
-            : 'border-slate-200/90 hover:border-slate-300'
-            }`}
-        >
-          <div className="text-sm font-semibold text-slate-700 truncate">
-            Needs First Call
-          </div>
-          <div className="mt-2 text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight">
-            {uncontactedLeads.length}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 truncate">
-            Awaiting first contact
-          </div>
-        </div>
-
-        {/* Card 3: Active Counseling & Follow-ups */}
-        <div
-          onClick={() => setActiveTab('COUNSELING')}
-          className={`bg-white rounded-xl border p-4 sm:p-5 shadow-2xs transition-colors cursor-pointer ${activeTab === 'COUNSELING'
-            ? 'border-slate-900 ring-1 ring-slate-900'
-            : 'border-slate-200/90 hover:border-slate-300'
-            }`}
-        >
-          <div className="text-sm font-semibold text-slate-700 truncate">
-            In Counseling
-          </div>
-          <div className="mt-2 text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight">
-            {inCounselingLeads.length}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 truncate">
-            Qualified candidates
-          </div>
-        </div>
-
-        {/* Card 4: Enrolled & Converted */}
-        <div
-          onClick={() => setActiveTab('CONVERTED')}
-          className={`bg-white rounded-xl border p-4 sm:p-5 shadow-2xs transition-colors cursor-pointer ${activeTab === 'CONVERTED'
-            ? 'border-slate-900 ring-1 ring-slate-900'
-            : 'border-slate-200/90 hover:border-slate-300'
-            }`}
-        >
-          <div className="text-sm font-semibold text-slate-700 truncate">
-            Visas Approved / Won
-          </div>
-          <div className="mt-2 text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight">
-            {convertedLeads.length}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 truncate">
-            {metrics.conversionRate}% conversion rate
-          </div>
-        </div>
-      </div>
-
-      {/* ── Recent Leads Section ── */}
-      {recentSlice.length > 0 && (
-        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-2xs">
-          <div className="flex items-center justify-between gap-3 mb-3">
-            <h3 className="text-sm font-semibold text-slate-900 tracking-tight">
-              Recent Leads ({uncontactedLeads.length})
-            </h3>
-            {recentSlice.length > 1 && (
-              <div className="sm:hidden flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => scrollToRecentSlide(activeRecentIndex - 1)}
-                  disabled={activeRecentIndex === 0}
-                  className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-25 disabled:cursor-not-allowed transition-colors"
-                  aria-label="Previous lead"
-                >
-                  <ChevronLeft size={15} />
-                </button>
-                <span className="text-[11px] font-mono text-slate-400 min-w-[28px] text-center">
-                  {activeRecentIndex + 1}/{recentSlice.length}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => scrollToRecentSlide(activeRecentIndex + 1)}
-                  disabled={activeRecentIndex === recentSlice.length - 1}
-                  className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-25 disabled:cursor-not-allowed transition-colors"
-                  aria-label="Next lead"
-                >
-                  <ChevronRight size={15} />
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Mobile Manual Swipeable Carousel (< 640px) */}
-          <div className="block sm:hidden">
-            <div
-              ref={recentCarouselRef}
-              onScroll={handleRecentScroll}
-              className="flex overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar touch-pan-x"
-              style={{
-                WebkitOverflowScrolling: 'touch',
-                scrollbarWidth: 'none',
-                msOverflowStyle: 'none',
-              }}
-            >
-              {recentSlice.map((lead) => (
-                <div key={lead.id} className="w-full shrink-0 snap-center snap-always px-0.5">
-                  {renderRecentCard(lead)}
-                </div>
-              ))}
-            </div>
-
-            {/* Carousel Dot Indicators */}
-            {recentSlice.length > 1 && (
-              <div className="flex items-center justify-center gap-1.5 mt-2.5">
-                {recentSlice.map((_, dotIdx) => (
-                  <button
-                    key={dotIdx}
-                    type="button"
-                    onClick={() => scrollToRecentSlide(dotIdx)}
-                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                      activeRecentIndex === dotIdx ? 'w-5 bg-blue-600' : 'w-1.5 bg-slate-300'
-                    }`}
-                    aria-label={`Slide ${dotIdx + 1}`}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Desktop Responsive Grid (>= 640px) */}
-          <div className="hidden sm:grid grid-cols-2 lg:grid-cols-3 gap-3">
-            {recentSlice.map((lead) => renderRecentCard(lead))}
-          </div>
-        </div>
-      )}
+      {/* ── Today's work: follow-ups and new leads to call ── */}
+      <StaffTodayPanel leads={leads} todayLeads={todayLeads} navigate={navigate} />
 
       {/* ── My Leads Workspace (Filterable Operational Desk Table) ── */}
       <div className="bg-white border border-slate-200 rounded-2xl shadow-2xs overflow-hidden">

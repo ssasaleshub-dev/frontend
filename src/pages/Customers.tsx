@@ -464,113 +464,86 @@ export default function Customers() {
           )}
         </div>
 
-        {/* Desktop View: Full Table (hidden md:block) */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-500 uppercase font-semibold text-[11px]">
-              <tr>
-                <th className="py-3.5 px-4">Customer Name</th>
-                <th className="py-3.5 px-4">Phone Number</th>
-                <th className="py-3.5 px-4">Location</th>
-                <th className="py-3.5 px-4">Account Created</th>
-                <th className="py-3.5 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading && customers.length === 0 ? (
-                Array.from({ length: 6 }).map((_, i) => (
-                  <tr key={i} className="animate-fadeIn">
-                    <td className="py-3.5 px-4"><SkeletonBlock className="w-32 h-4 rounded" /></td>
-                    <td className="py-3.5 px-4"><SkeletonBlock className="w-28 h-4 rounded" /></td>
-                    <td className="py-3.5 px-4"><SkeletonBlock className="w-24 h-4 rounded" /></td>
-                    <td className="py-3.5 px-4"><SkeletonBlock className="w-28 h-4 rounded" /></td>
-                    <td className="py-3.5 px-4 text-right"><SkeletonBlock className="w-16 h-6 rounded" /></td>
-                  </tr>
-                ))
-              ) : filteredCustomers.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-400">
-                    <p className="text-slate-600 font-semibold text-sm">No customers found</p>
-                  </td>
-                </tr>
-              ) : (
-                filteredCustomers.map((cust) => (
-                  <tr key={cust.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-slate-900">{cust.fullName}</div>
-                    </td>
+        {/* Desktop View: contact cards */}
+        <div className="hidden md:block p-4">
+          {loading && customers.length === 0 ? (
+            <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="rounded-xl border border-slate-200 p-4 space-y-3">
+                  <div className="flex items-center gap-3">
+                    <SkeletonBlock className="w-11 h-11 rounded-full" />
+                    <div className="space-y-2">
+                      <SkeletonBlock className="w-32 h-4 rounded" />
+                      <SkeletonBlock className="w-24 h-3 rounded" />
+                    </div>
+                  </div>
+                  <SkeletonBlock className="w-full h-4 rounded" />
+                  <SkeletonBlock className="w-2/3 h-4 rounded" />
+                </div>
+              ))}
+            </div>
+          ) : filteredCustomers.length === 0 ? (
+            <div className="py-12 text-center">
+              <p className="text-slate-600 font-semibold text-sm">No contacts found</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">
+              {filteredCustomers.map((cust) => {
+                const name = (cust.fullName || 'Unnamed Contact').replace(/[\uFFFD\uFFFE\uFFFF]/g, '').trim() || 'Unnamed Contact';
+                const clean = (cust.phoneNumber || '').replace(/\D/g, '');
+                return (
+                  <div
+                    key={cust.id}
+                    className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-2xs hover:shadow-sm hover:border-slate-300 transition"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#0866ff] text-[17px] font-semibold text-white">
+                        {name.charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="truncate text-[15px] font-semibold text-slate-900" title={name}>{name}</div>
+                        <div className="truncate text-[12px] text-slate-500 capitalize">{cust.location || 'No location'}</div>
+                      </div>
+                    </div>
 
-                    <td className="py-3.5 px-4">
-                      <div className="font-semibold text-slate-800">{cust.phoneNumber}</div>
-                      {cust.rawPhoneNumber && cust.rawPhoneNumber !== cust.phoneNumber && (
-                        <div className="text-[10px] text-slate-400 font-mono">
-                          Raw: {cust.rawPhoneNumber}
-                        </div>
+                    <div className="mt-3 text-[14px] font-medium text-slate-800">
+                      {cust.phoneNumber || <span className="text-slate-400">No phone number</span>}
+                    </div>
+                    {cust.rawPhoneNumber && cust.rawPhoneNumber !== cust.phoneNumber && (
+                      <div className="text-[11px] text-slate-400 font-mono">Raw: {cust.rawPhoneNumber}</div>
+                    )}
+                    <div className="mt-0.5 text-[12px] text-slate-400">Added {formatDate(cust.createdAt)}</div>
+
+                    <div className="mt-4 flex items-center gap-4 border-t border-slate-100 pt-3 text-[13px] font-medium">
+                      {clean && (
+                        <>
+                          <a href={`tel:${cust.phoneNumber}`} className="text-blue-600 hover:underline">Call</a>
+                          <a
+                            href={`https://wa.me/${clean}?text=Hello%20${encodeURIComponent(cust.fullName || '')},%20reaching%20out%20from%20SSA%20Sales%20Hub.`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-green-700 hover:underline"
+                          >
+                            WhatsApp
+                          </a>
+                        </>
                       )}
-                    </td>
-
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-1 font-medium text-slate-700 capitalize">
-                        <MapPin size={12} className="text-slate-400" />
-                        <span>{cust.location || '—'}</span>
-                      </div>
-                    </td>
-
-                    <td className="py-3.5 px-4 text-slate-500 text-[11px]">
-                      {formatDate(cust.createdAt)}
-                    </td>
-
-                    <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end">
-                        <div className="inline-flex items-center rounded-full bg-[#f2f2f7] p-0.5 border border-black/[0.04] shadow-2xs">
-                          {cust.phoneNumber && (
-                            <>
-                              <a
-                                href={`https://wa.me/${cust.phoneNumber.replace(
-                                  /\D/g,
-                                  ''
-                                )}?text=Hello%20${encodeURIComponent(
-                                  cust.fullName || ''
-                                )},%20reaching%20out%20from%20SSA%20Sales%20Hub.`}
-                                target="_blank"
-                                rel="noreferrer"
-                                title="WhatsApp"
-                                className="w-7 h-7 rounded-full flex items-center justify-center text-[#25D366] hover:bg-white active:scale-90 transition-all cursor-pointer"
-                              >
-                                <WhatsAppIcon className="w-3.5 h-3.5" />
-                              </a>
-                              <a
-                                href={`tel:${cust.phoneNumber}`}
-                                title="Call"
-                                className="w-7 h-7 rounded-full flex items-center justify-center text-[#007aff] hover:bg-white active:scale-90 transition-all cursor-pointer"
-                              >
-                                <Phone size={13} strokeWidth={2.2} />
-                              </a>
-                              <div className="w-[1px] h-3.5 bg-black/[0.08] mx-0.5" />
-                            </>
-                          )}
-                          <button
-                            onClick={() => startEdit(cust)}
-                            title="Edit"
-                            className="w-7 h-7 rounded-full flex items-center justify-center text-[#3a3a3c] hover:bg-white hover:text-[#1c1c1e] active:scale-90 transition-all cursor-pointer"
-                          >
-                            <Edit3 size={12.5} strokeWidth={2.2} />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteCustomer(cust.id, cust.fullName)}
-                            title="Delete"
-                            className="w-7 h-7 rounded-full flex items-center justify-center text-[#8e8e93] hover:bg-white hover:text-[#ff3b30] active:scale-90 transition-all cursor-pointer"
-                          >
-                            <Trash2 size={12.5} strokeWidth={2.2} />
-                          </button>
-                        </div>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                      <button type="button" onClick={() => startEdit(cust)} className="ml-auto text-slate-600 hover:underline cursor-pointer">
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCustomer(cust.id, cust.fullName)}
+                        className="text-red-600 hover:underline cursor-pointer"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Sentinel for IntersectionObserver to trigger next page */}

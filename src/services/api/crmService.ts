@@ -2,6 +2,14 @@ import axiosClient from './axiosClient';
 import { API_ENDPOINTS } from '../../config/constants';
 import type { Lead, Customer } from '../../types';
 
+const DETAILED_LEADS_TTL_MS = 30000;
+const detailedLeadsCache = new Map<string, { at: number; promise: Promise<Lead[]> }>();
+if (typeof window !== 'undefined') {
+  const clearDetailedLeadsCache = () => detailedLeadsCache.clear();
+  window.addEventListener('ssa-leads-stale', clearDetailedLeadsCache);
+  window.addEventListener('crm-data-updated', clearDetailedLeadsCache);
+}
+
 /**
  * CRM field names that the backend LeadPreference stores under a different name.
  * Payment status/details now use their own names end to end (the backend renamed its columns
@@ -61,7 +69,16 @@ export const crmService = {
 
   getDetailedLeads: (visaType?: string): Promise<Lead[]> => {
     const params = visaType && visaType !== 'ALL' ? { visaType } : undefined;
-    return axiosClient.get(API_ENDPOINTS.LEADS_DETAILED, params ? { params } : undefined);
+    // Many screens ask for the full list; reuse one download for a short while (cleared after any change)
+    const key = visaType && visaType !== 'ALL' ? visaType : 'ALL';
+    const hit = detailedLeadsCache.get(key);
+    if (hit && Date.now() - hit.at < DETAILED_LEADS_TTL_MS) return hit.promise;
+    const promise: Promise<Lead[]> = axiosClient.get(API_ENDPOINTS.LEADS_DETAILED, params ? { params } : undefined);
+    detailedLeadsCache.set(key, { at: Date.now(), promise });
+    promise.catch(() => {
+      if (detailedLeadsCache.get(key)?.promise === promise) detailedLeadsCache.delete(key);
+    });
+    return promise;
   },
   /** Program an admin has set for each Meta campaign: [{ campaignId, visaType }] */
   getCampaignPrograms: (): Promise<Array<{ campaignId: number; visaType: string }>> =>

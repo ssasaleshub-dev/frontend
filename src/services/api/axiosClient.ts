@@ -31,7 +31,13 @@ instance.interceptors.request.use((config) => {
 });
 
 instance.interceptors.response.use(
-  (response) => response.data,
+  (response) => {
+    const method = (response.config?.method || 'get').toLowerCase();
+    if (method !== 'get' && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('ssa-leads-stale'));
+    }
+    return response.data;
+  },
   (error) => {
     if (error.response?.status === 401) {
       const isLoginPage = window.location.pathname.includes('/login');

@@ -315,8 +315,86 @@ export const ReportsSkeleton: React.FC = () => {
  * Screen 5: Candidate Detail Dossier Skeleton
  */
 export const CandidateDetailSkeleton: React.FC = () => {
+  const rows = (n: number) =>
+    Array.from({ length: n }, (_, i) => (
+      <div key={i} className="flex items-center justify-between py-2.5 border-b border-dashed border-slate-100">
+        <SkeletonBlock className="w-24 h-3 rounded" />
+        <SkeletonBlock className="w-36 h-3.5 rounded" />
+      </div>
+    ));
   return (
-    <div className="max-w-4xl mx-auto space-y-4 animate-fadeIn p-4 sm:p-6">
+    <>
+      {/* Desktop: same shape as the real page (lead list, header, stages, 3 columns) */}
+      <div className="hidden md:flex gap-3 p-4 animate-fadeIn">
+        <div className="hidden xl:block w-[260px] shrink-0 rounded-md border border-slate-200 bg-white">
+          <div className="border-b border-slate-200 p-3 space-y-2">
+            <SkeletonBlock className="w-12 h-4 rounded" />
+            <SkeletonBlock className="w-full h-8 rounded-md" />
+          </div>
+          {Array.from({ length: 9 }, (_, i) => (
+            <div key={i} className="flex items-center gap-2.5 border-b border-slate-100 px-3 py-3">
+              <SkeletonCircle size={36} />
+              <div className="flex-1 space-y-1.5">
+                <SkeletonBlock className="w-28 h-3.5 rounded" />
+                <SkeletonBlock className="w-36 h-3 rounded" />
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="flex-1 min-w-0 space-y-3">
+          <SkeletonBlock className="w-28 h-4 rounded" />
+          <div className="rounded-md border border-slate-200 bg-white p-5 space-y-4">
+            <div className="flex items-center gap-4">
+              <SkeletonCircle size={52} />
+              <div className="flex-1 space-y-2">
+                <SkeletonBlock className="w-56 h-6 rounded-md" />
+                <SkeletonBlock className="w-72 h-3.5 rounded" />
+              </div>
+              <div className="flex gap-2">
+                {[1, 2, 3, 4].map((i) => (
+                  <SkeletonBlock key={i} className="w-20 h-9 rounded-md" />
+                ))}
+              </div>
+            </div>
+            <div className="flex gap-1.5">
+              {Array.from({ length: 9 }, (_, i) => (
+                <SkeletonBlock key={i} className="flex-1 h-12 rounded-md" />
+              ))}
+            </div>
+          </div>
+          <div className="grid gap-3" style={{ gridTemplateColumns: '190px minmax(0, 1fr) 300px' }}>
+            <div className="rounded-md border border-slate-200 bg-white p-4 space-y-4">
+              {Array.from({ length: 8 }, (_, i) => (
+                <SkeletonBlock key={i} className="w-full h-4 rounded" />
+              ))}
+            </div>
+            <div className="space-y-3">
+              <div className="rounded-md border border-slate-200 bg-white p-5">
+                <SkeletonBlock className="w-40 h-5 rounded mb-3" />
+                {rows(5)}
+              </div>
+              <div className="rounded-md border border-slate-200 bg-white p-5">
+                <SkeletonBlock className="w-44 h-5 rounded mb-4" />
+                <SkeletonBlock className="w-64 h-9 rounded-md" />
+              </div>
+              <div className="rounded-md border border-slate-200 bg-white p-5">
+                <SkeletonBlock className="w-52 h-5 rounded mb-3" />
+                {rows(3)}
+              </div>
+            </div>
+            <div className="rounded-md border border-slate-200 bg-white p-5 space-y-3">
+              <SkeletonBlock className="w-20 h-5 rounded" />
+              <SkeletonBlock className="w-full h-16 rounded-md" />
+              <SkeletonBlock className="w-full h-10 rounded" />
+              <SkeletonBlock className="w-full h-10 rounded" />
+              <SkeletonBlock className="w-full h-10 rounded" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Mobile */}
+      <div className="md:hidden max-w-4xl mx-auto space-y-4 animate-fadeIn p-4 sm:p-6">
       {/* Back button & top bar */}
       <div className="flex items-center justify-between">
         <SkeletonBlock className="w-24 h-8 rounded-lg" />
@@ -365,7 +443,8 @@ export const CandidateDetailSkeleton: React.FC = () => {
           ))}
         </div>
       </div>
-    </div>
+      </div>
+    </>
   );
 };
 

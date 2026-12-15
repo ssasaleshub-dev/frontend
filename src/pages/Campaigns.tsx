@@ -77,6 +77,231 @@ const PROGRAM_CHOICES: Array<[string, string]> = [
   ['DOMESTIC_COLLEGE_ADMISSION', 'Other college admission'],
 ];
 
+const CAMPAIGN_STYLES = (
+  <>
+      <style>{`
+        .crm-h {
+          --bg:#fff;
+          --soft:#f4f5f7;
+          --line:#e6e8eb;
+          --text:#1c1e21;
+          --muted:#6b6f76;
+          --faint:#9a9ea5;
+          --blue:#0866ff;
+          --fb:#1877f2;
+          --ig:#d6336c;
+          --green:#1b8a3c;
+          color-scheme:light;
+          background:var(--bg);
+          color:var(--text);
+          font-family:system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+          font-size:15px;
+          line-height:1.35;
+          -webkit-font-smoothing:antialiased;
+          max-width:480px;
+          margin:0 auto;
+          min-height:100vh;
+          padding-bottom:90px;
+        }
+        .crm-h * { box-sizing:border-box; }
+        .crm-h button { font:inherit; cursor:pointer; color:inherit; }
+        .crm-h svg { fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+        .crm-h .hd { display:flex; align-items:center; padding:14px 12px 6px 20px; }
+        .crm-h .hd h1 { flex:1; margin:0; font-size:28px; font-weight:700; letter-spacing:-.4px; }
+        .crm-h .ib { width:42px; height:42px; border:0; background:none; border-radius:50%; display:grid; place-items:center; }
+        .crm-h .ib svg { width:22px; height:22px; }
+        .crm-h .ib:active { background:var(--soft); }
+        .crm-h .sr { display:none; padding:6px 20px 4px; }
+        .crm-h .sr.show { display:block; }
+        .crm-h .sr input { width:100%; height:42px; border:0; border-radius:10px; background:var(--soft); padding:0 14px; font:inherit; color:var(--text); outline:0; }
+        .crm-h .sr input:focus { box-shadow:0 0 0 2px var(--blue) inset; background:#fff; }
+        .crm-h .st { display:grid; grid-template-columns:repeat(4,auto); justify-content:space-between; gap:0; padding:16px 20px 14px; }
+        .crm-h .st div { padding-right:8px; }
+        .crm-h .st div+div { border-left:1px solid var(--line); padding-left:14px; }
+        .crm-h .st b { display:block; font-size:24px; font-weight:700; letter-spacing:-.4px; line-height:1.15; font-variant-numeric:tabular-nums; }
+        .crm-h .st small { display:block; margin-top:2px; font-size:13px; color:var(--muted); }
+        .crm-h .mix { padding:0 20px 14px; border-bottom:8px solid var(--soft); }
+        .crm-h .mix p { margin:0 0 8px; font-size:14px; color:var(--muted); }
+        .crm-h .mix p b { color:var(--text); font-weight:600; }
+        .crm-h .mix div { display:flex; height:5px; border-radius:3px; overflow:hidden; gap:2px; }
+        .crm-h .mix s { display:block; height:100%; text-decoration:none; }
+        .crm-h .tabs { display:flex; padding:0 12px; border-bottom:1px solid var(--line); }
+        .crm-h .tab { border:0; background:none; padding:12px 8px; margin:0 6px; font-size:14.5px; font-weight:600; color:var(--muted); border-bottom:2px solid transparent; margin-bottom:-1px; }
+        .crm-h .tab.on { color:var(--text); border-color:var(--text); }
+        .crm-h .sec { padding:16px 20px 6px; font-size:14px; font-weight:500; color:var(--muted); display:flex; justify-content:space-between; }
+        .crm-h .row { display:flex; gap:14px; align-items:center; width:100%; border:0; background:none; text-align:left; padding:14px 16px 14px 20px; position:relative; }
+        .crm-h .row:active { background:var(--soft); }
+        .crm-h .row+.row::before { content:""; position:absolute; top:0; left:78px; right:0; border-top:1px solid var(--line); }
+        .crm-h .av { width:42px; height:42px; flex:none; display:flex; align-items:center; justify-content:center; }
+        .crm-h .av i { width:36px; height:36px; border-radius:50%; display:grid; place-items:center; background:#fff; border:1px solid #e6e8eb; box-shadow:0 1px 3px rgba(0,0,0,0.08); overflow:hidden; }
+        .crm-h .av i img { width:100%; height:100%; object-fit:cover; }
+        .crm-h .tx { flex:1; min-width:0; }
+        .crm-h .tt { font-size:16px; font-weight:600; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+        .crm-h .sb { font-size:14px; color:var(--muted); margin-top:3px; }
+        .crm-h .sb.n { font-style:normal; }
+        .crm-h .lt { font-size:14px; color:var(--muted); margin-top:1px; }
+        .crm-h .nm { text-align:right; flex:none; display:flex; align-items:center; gap:6px; }
+        .crm-h .nm b { font-size:18px; font-weight:600; font-variant-numeric:tabular-nums; }
+        .crm-h .nm svg { width:16px; height:16px; color:var(--faint); }
+        .crm-h .em { text-align:center; color:var(--muted); padding:48px 20px; }
+        .crm-h .ov { position:fixed; inset:0; background:rgba(0,0,0,.4); display:none; z-index:100; }
+        .crm-h .ov.show { display:block; }
+        .crm-h .sheet { position:absolute; left:0; right:0; bottom:0; max-width:480px; margin:0 auto; background:#fff; border-radius:18px 18px 0 0; padding:8px 0 calc(16px + env(safe-area-inset-bottom,0px)); max-height:88vh; overflow:auto; }
+        .crm-h .gr { width:40px; height:4px; border-radius:2px; background:#d3d6da; margin:4px auto 12px; }
+        .crm-h .sh1 { padding:0 20px; }
+        .crm-h .sh1 h2 { margin:0; font-size:20px; font-weight:700; line-height:1.25; letter-spacing:-.2px; overflow-wrap:anywhere; }
+        .crm-h .sh1 p { margin:4px 0 0; font-size:14px; color:var(--muted); }
+        .crm-h .big { padding:14px 20px 4px; font-size:40px; font-weight:700; letter-spacing:-1px; line-height:1; }
+        .crm-h .big span { font-size:15px; font-weight:400; color:var(--muted); letter-spacing:0; margin-left:6px; }
+        .crm-h .kv { margin-top:10px; border-top:1px solid var(--line); }
+        .crm-h .kv div { display:flex; align-items:center; gap:10px; padding:13px 20px; border-bottom:1px solid var(--line); }
+        .crm-h .kv i { width:9px; height:9px; border-radius:50%; }
+        .crm-h .kv span { flex:1; color:var(--muted); }
+        .crm-h .kv b { font-weight:600; font-variant-numeric:tabular-nums; }
+        .crm-h .kv em { font-style:normal; color:var(--faint); font-size:13px; min-width:38px; text-align:right; }
+        .crm-h .go { display:block; width:calc(100% - 40px); margin:16px 20px 0; height:48px; border:0; border-radius:10px; background:var(--blue); color:#fff; font-weight:700; font-size:15.5px; }
+        .crm-h .go:active { filter:brightness(.92); }
+        .crm-h .lk { display:block; width:100%; margin-top:4px; height:44px; border:0; background:none; color:var(--blue); font-weight:600; font-size:14.5px; }
+        .crm-h .op { display:flex; align-items:center; gap:14px; width:100%; border:0; background:none; padding:15px 20px; font-size:16px; text-align:left; }
+        .crm-h .op:active { background:var(--soft); }
+        .crm-h .op i { width:20px; height:20px; border-radius:50%; border:2px solid #c9ccd1; flex:none; }
+        .crm-h .op.on { font-weight:700; }
+        .crm-h .op.on i { border:6px solid var(--blue); }
+        .crm-h .toast { position:fixed; left:50%; bottom:90px; transform:translateX(-50%); background:#242526; color:#fff; padding:10px 16px; border-radius:8px; font-size:14px; opacity:0; pointer-events:none; transition:.2s; z-index:110; white-space:nowrap; }
+        .crm-h .toast.show { opacity:1; }
+
+        /* Full Desktop View Enhancements (>= 768px) */
+        @media (min-width: 768px) {
+          .crm-h {
+            max-width: 1060px;
+            padding: 20px 24px 80px;
+            background: transparent;
+          }
+          .crm-h .hd {
+            padding: 0 4px 16px;
+          }
+          .crm-h .hd h1 {
+            font-size: 30px;
+            letter-spacing: -0.6px;
+          }
+          .crm-h .sr {
+            display: block !important;
+            padding: 0 4px 14px;
+          }
+          .crm-h .st {
+            background: #fff;
+            border: 1px solid var(--line);
+            border-radius: 16px;
+            padding: 22px 32px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+            margin-bottom: 12px;
+          }
+          .crm-h .st b {
+            font-size: 28px;
+          }
+          .crm-h .mix {
+            background: #fff;
+            border: 1px solid var(--line);
+            border-radius: 16px;
+            padding: 18px 32px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+            margin-bottom: 20px;
+            border-bottom: 1px solid var(--line);
+          }
+          .crm-h .mix div {
+            height: 7px;
+            border-radius: 4px;
+          }
+          .crm-h .tabs {
+            padding: 0 4px;
+            margin-bottom: 16px;
+            border-bottom: 1px solid var(--line);
+          }
+          .crm-h .tab {
+            font-size: 15px;
+            padding: 12px 18px;
+          }
+          .crm-h .sec {
+            padding: 0 6px 12px;
+          }
+          .crm-h .row {
+            background: #fff;
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            margin-bottom: 10px;
+            padding: 16px 22px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+            transition: all 0.15s ease;
+            cursor: pointer;
+          }
+          .crm-h .row:hover {
+            background: #fbfcfd;
+            border-color: #cbd5e1;
+            box-shadow: 0 4px 14px rgba(0,0,0,0.05);
+            transform: translateY(-1px);
+          }
+          .crm-h .row+.row::before {
+            display: none;
+          }
+          .crm-h .ov {
+            display: none;
+            align-items: center;
+            justify-content: center;
+          }
+          .crm-h .ov.show {
+            display: flex;
+          }
+          .crm-h .sheet {
+            position: relative;
+            bottom: auto;
+            max-width: 440px;
+            border-radius: 20px;
+            box-shadow: 0 20px 48px rgba(0,0,0,0.2);
+            padding: 12px 0 24px;
+            margin: auto;
+          }
+        }
+      `}</style>
+      <style>{`
+        .crm-h .m-only { display: none; }
+        @media (max-width: 767px) {
+          .crm-h { max-width: none; }
+          .crm-h .m-only { display: block; }
+          .crm-h .hd { padding: 18px 20px 2px; }
+          .crm-h .hd h1 { font-size: 32px; font-weight: 800; letter-spacing: -0.6px; }
+          .crm-h .st { padding: 12px 20px 12px; }
+          .crm-h .mix { padding: 0 20px 14px; border-bottom: 1px solid var(--line); }
+          .crm-h .sec { padding: 16px 20px 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+          /* Seamless list: plain rows with a hairline between them, no cards */
+          .crm-h .row {
+            display: grid;
+            grid-template-columns: 44px minmax(0, 1fr) auto;
+            grid-template-areas: "av tx nm" ". bar bar";
+            gap: 8px 14px;
+            align-items: center;
+            width: 100%;
+            margin: 0;
+            padding: 14px 20px;
+            border-radius: 0;
+            background: none;
+          }
+          .crm-h .row .av { grid-area: av; width: 44px; height: 44px; }
+          .crm-h .row .av i { width: 44px; height: 44px; }
+          .crm-h .row .tx { grid-area: tx; }
+          .crm-h .row .nm { grid-area: nm; flex-direction: column; align-items: flex-end; gap: 0; }
+          .crm-h .row .nm b { font-size: 24px; font-weight: 700; line-height: 1; letter-spacing: -0.4px; }
+          .crm-h .row .nm small { font-size: 12px; color: var(--muted); margin-top: 3px; }
+          .crm-h .row .nm svg { display: none; }
+          .crm-h .row + .row::before { left: 78px; }
+          .crm-h .cbar { grid-area: bar; }
+          .crm-h .cbar-track { display: flex; height: 4px; border-radius: 2px; overflow: hidden; gap: 2px; background: var(--line); }
+          .crm-h .cbar-track s { display: block; height: 100%; text-decoration: none; }
+          .crm-h .cbar span { display: block; margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+        }
+      `}</style>
+  </>
+);
+
 export default function Campaigns() {
   const { user: currentUser } = useAuth();
   const isAdminUser = checkIsAdmin(currentUser);
@@ -390,481 +615,137 @@ export default function Campaigns() {
     ).length;
 
     return (
-      <div className="space-y-4 max-w-5xl mx-auto pb-12 pt-2 px-3 sm:px-6">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={closeCampaign}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
-          >
-            <ChevronLeft size={16} />
-            <span>All Campaigns</span>
-          </button>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5">
-          <div className="flex items-start justify-between gap-3 flex-wrap">
-            <div>
-              <h1 className="text-xl font-bold text-slate-900">{selectedCampaign.name}</h1>
-              <p className="text-xs text-slate-500 mt-1">
-                {selectedCampaign.leads.length} candidate
-                {selectedCampaign.leads.length === 1 ? '' : 's'}
-                {selectedCampaign.note ? ` · ${selectedCampaign.note}` : ''}
-              </p>
-              {isAdminUser && selectedCampaignId && (
-                <label className="mt-3 flex items-center gap-2 text-xs text-slate-600">
-                  Program
-                  <select
-                    aria-label="Program for this campaign"
-                    value={programs[selectedCampaignId] || 'AUTO'}
-                    disabled={savingProgram}
-                    onChange={(e) => changeProgram(e.target.value)}
-                    className="h-8 min-w-[190px] rounded-lg border border-slate-300 bg-white px-2 !py-0 !text-[13px] text-slate-800 focus:outline-none focus:border-blue-500"
-                  >
-                    {PROGRAM_CHOICES.map(([v, label]) => (
-                      <option key={v} value={v}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            </div>
-            <div className="flex items-center gap-3 text-xs text-slate-600 flex-wrap self-center">
-              <span>
-                <strong className="font-semibold text-slate-900">{wonCount}</strong> won
-              </span>
-              <span className="text-slate-300">·</span>
-              <span>
-                <strong className="font-semibold text-slate-900">{inProcessCount}</strong> in process
-              </span>
-              <span className="text-slate-300">·</span>
-              <span>
-                <strong className="font-semibold text-slate-900">{uncontactedCount}</strong> uncontacted
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Search */}
-        <div className="relative w-full sm:w-72">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-          <input
-            type="search"
-            value={candidateSearch}
-            onChange={(e) => setCandidateSearch(e.target.value)}
-            placeholder="Search by name, phone or city"
-            className="w-full h-10 !pl-9 pr-8 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0866ff]/20"
-          />
-          {candidateSearch && (
+      <>
+        {CAMPAIGN_STYLES}
+        <div className="crm-h">
+          <div className="hd" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
             <button
               type="button"
-              onClick={() => setCandidateSearch('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+              onClick={closeCampaign}
+              style={{ border: 0, background: 'none', color: 'var(--blue)', fontWeight: 600, fontSize: 14, padding: 0, display: 'inline-flex', alignItems: 'center', gap: 4 }}
             >
-              <X size={13} />
+              <ChevronLeft size={16} /> All Campaigns
             </button>
-          )}
-        </div>
+            <h1 style={{ fontSize: 26, wordBreak: 'break-word' }}>{selectedCampaign.name}</h1>
+            {selectedCampaign.note && (
+              <div style={{ fontSize: 14, color: 'var(--muted)' }}>{selectedCampaign.note}</div>
+            )}
+            {isAdminUser && selectedCampaignId && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: 'var(--muted)' }}>
+                Program
+                <select
+                  aria-label="Program for this campaign"
+                  value={programs[selectedCampaignId] || 'AUTO'}
+                  disabled={savingProgram}
+                  onChange={(e) => changeProgram(e.target.value)}
+                  className="h-8 min-w-[190px] rounded-lg border border-slate-300 bg-white px-2 !py-0 !text-[13px] text-slate-800 focus:outline-none focus:border-blue-500"
+                >
+                  {PROGRAM_CHOICES.map(([v, label]) => (
+                    <option key={v} value={v}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
 
-        {/* Desktop candidate table */}
-        <div className="hidden md:block bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
-                  <th className="py-3 px-4">Candidate Name</th>
-                  <th className="py-3 px-4">Contact & Location</th>
-                  <th className="py-3 px-4">Visa Program</th>
-                  <th className="py-3 px-4">Stage</th>
-                  <th className="py-3 px-4">Submitted</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {selectedCampaignLeads.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="py-12 text-center text-slate-400">
-                      No candidates match this search
-                    </td>
-                  </tr>
-                ) : (
-                  selectedCampaignLeads.map((lead) => {
-                    const cleanPhone = (lead.phoneNumber || '').replace(/[^0-9]/g, '');
-                    const stConfig = (lead.status && LEAD_STATUSES[lead.status]) || {
-                      label: lead.status || 'New Lead',
-                    };
-                    const plat = (lead.platform && PLATFORMS[lead.platform]) || PLATFORMS.OTHER;
-                    const cleanName = (lead.customerName || 'Candidate').trim();
-                    return (
-                      <tr
-                        key={lead.id}
-                        onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`)}
-                        className="hover:bg-slate-50/80 transition-colors cursor-pointer group"
-                      >
-                        <td className="py-3.5 px-4">
-                          <div className="font-semibold text-slate-900 group-hover:text-blue-600 transition-colors">
-                            {cleanName}
-                          </div>
-                          {lead.email && (
-                            <div className="text-[11px] text-slate-400 truncate max-w-[200px]">
-                              {lead.email}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <div className="font-mono text-slate-800 font-semibold">
-                            {lead.phoneNumber || '—'}
-                          </div>
-                          {(lead.city || lead.location) && (
-                            <div className="text-[11px] text-slate-500 capitalize">
-                              {lead.city || lead.location}
-                            </div>
-                          )}
-                          <div className="text-[10px] text-slate-400 mt-0.5">{plat.label}</div>
-                        </td>
-                        <td className="py-3.5 px-4 text-slate-700">
-                          {(lead.visaType || '—').replace('_', ' ')}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <span className="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700">
-                            {stConfig.label}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap">
-                          {formatIndianDateTime(lead.createdTime || lead.createdAt || '', {
-                            fallback: '—',
-                          })}
-                        </td>
-                        <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-end gap-1.5">
-                            {cleanPhone && (
-                              <>
-                                <a
-                                  href={`https://wa.me/${cleanPhone}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  title="WhatsApp"
-                                  className="w-7 h-7 rounded-md border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center shadow-2xs"
-                                >
-                                  <MessageCircle size={13} className="text-emerald-600" />
-                                </a>
-                                <a
-                                  href={`tel:${cleanPhone}`}
-                                  title="Call"
-                                  className="w-7 h-7 rounded-md border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center shadow-2xs"
-                                >
-                                  <Phone size={13} className="text-slate-500" />
-                                </a>
-                              </>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`)}
-                              title="View Dossier"
-                              className="w-7 h-7 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-400 hover:text-slate-800 flex items-center justify-center shadow-2xs"
-                            >
-                              <ChevronRight size={14} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+          <div className="st">
+            <div>
+              <b>{selectedCampaign.leads.length}</b>
+              <small>Candidates</small>
+            </div>
+            <div>
+              <b style={{ color: 'var(--green)' }}>{wonCount}</b>
+              <small>Won</small>
+            </div>
+            <div>
+              <b>{inProcessCount}</b>
+              <small>In process</small>
+            </div>
+            <div>
+              <b>{uncontactedCount}</b>
+              <small>Not called yet</small>
+            </div>
+          </div>
+
+          <div className="sr show" style={{ position: 'relative' }}>
+            <input
+              type="search"
+              aria-label="Search candidates"
+              title="Search by name, phone or city"
+              value={candidateSearch}
+              onChange={(e) => setCandidateSearch(e.target.value)}
+            />
+          </div>
+
+          <div id="ls">
+            {selectedCampaignLeads.length === 0 ? (
+              <div className="em">No candidates match this search</div>
+            ) : (
+              <>
+                <div className="sec">
+                  <span>
+                    {selectedCampaignLeads.length} {selectedCampaignLeads.length === 1 ? 'candidate' : 'candidates'}
+                  </span>
+                </div>
+                {selectedCampaignLeads.map((lead) => {
+                  const cleanPhone = (lead.phoneNumber || '').replace(/[^0-9]/g, '');
+                  const stLabel = (lead.status && LEAD_STATUSES[lead.status]?.label) || lead.status || 'New Lead';
+                  const plat = (lead.platform && PLATFORMS[lead.platform]) || PLATFORMS.OTHER;
+                  const cleanName = (lead.customerName || 'Candidate').replace(/[\uFFFD\uFFFE\uFFFF]/g, '').trim() || 'Candidate';
+                  return (
+                    <div
+                      key={lead.id}
+                      role="button"
+                      tabIndex={0}
+                      className="row"
+                      onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') navigate(`/leads/${encryptLeadId(lead.id)}`);
+                      }}
+                    >
+                      <div className="av">
+                        <i style={{ background: '#0866ff', color: '#fff', fontWeight: 600, fontSize: 16 }}>
+                          {(cleanName[0] || '?').toUpperCase()}
+                        </i>
+                      </div>
+                      <div className="tx">
+                        <div className="tt">{cleanName}</div>
+                        <div className="sb">
+                          {lead.phoneNumber || 'No phone'}
+                          {(lead.city || lead.location) ? ` · ${lead.city || lead.location}` : ''}
+                        </div>
+                        <div className="lt">
+                          {stLabel} · {plat.label} ·{' '}
+                          {formatIndianDateTime(lead.createdTime || lead.createdAt || '', { fallback: '—' })}
+                        </div>
+                      </div>
+                      {cleanPhone && (
+                        <div className="nm" onClick={(e) => e.stopPropagation()} style={{ gap: 14, fontSize: 14, fontWeight: 600 }}>
+                          <a href={`tel:${cleanPhone}`} style={{ color: 'var(--blue)' }}>
+                            Call
+                          </a>
+                          <a href={`https://wa.me/${cleanPhone}`} target="_blank" rel="noreferrer" style={{ color: 'var(--green)' }}>
+                            WhatsApp
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </>
+            )}
           </div>
         </div>
-
-        {/* Mobile candidate cards */}
-        <ul className="md:hidden bg-white rounded-2xl border border-slate-200/80 shadow-xs divide-y divide-slate-100 overflow-hidden">
-          {selectedCampaignLeads.length === 0 ? (
-            <li className="py-14 px-6 text-center text-sm text-slate-500">
-              No candidates match this search
-            </li>
-          ) : (
-            selectedCampaignLeads.map((lead) => {
-              const cleanPhone = (lead.phoneNumber || '').replace(/[^0-9]/g, '');
-              const stConfig = (lead.status && LEAD_STATUSES[lead.status]) || {
-                label: lead.status || 'New Lead',
-              };
-              const cleanName = (lead.customerName || 'Candidate').trim();
-              return (
-                <li
-                  key={lead.id}
-                  onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`)}
-                  className="flex items-center gap-3 px-4 py-3.5 active:bg-slate-50 cursor-pointer"
-                >
-                  <div className="w-10 h-10 shrink-0 rounded-full bg-slate-100 text-slate-600 text-sm font-semibold flex items-center justify-center">
-                    {(cleanName[0] || '?').toUpperCase()}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[15px] font-semibold text-slate-900 leading-5">
-                      {cleanName}
-                    </p>
-                    <p className="truncate text-[13px] text-slate-500 leading-5">
-                      <span className="tabular-nums">{lead.phoneNumber || 'No phone'}</span>
-                      {(lead.city || lead.location) && (
-                        <span className="capitalize"> · {lead.city || lead.location}</span>
-                      )}
-                    </p>
-                    <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-slate-100 text-[11px] font-semibold text-slate-700">
-                      {stConfig.label}
-                    </span>
-                  </div>
-                  {cleanPhone && (
-                    <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                      <a
-                        href={`https://wa.me/${cleanPhone}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        aria-label="WhatsApp"
-                        className="w-9 h-9 flex items-center justify-center text-emerald-600 hover:text-emerald-700 active:opacity-60 transition-opacity"
-                      >
-                        <MessageCircle size={20} />
-                      </a>
-                      <a
-                        href={`tel:${cleanPhone}`}
-                        aria-label="Call"
-                        className="w-9 h-9 flex items-center justify-center text-blue-600 hover:text-blue-700 active:opacity-60 transition-opacity"
-                      >
-                        <Phone size={19} />
-                      </a>
-                    </div>
-                  )}
-                </li>
-              );
-            })
-          )}
-        </ul>
-      </div>
+      </>
     );
   }
 
   // ─────────────────────────── Main Campaigns UI ───────────────────────────
   return (
     <>
-      <style>{`
-        .crm-h {
-          --bg:#fff;
-          --soft:#f4f5f7;
-          --line:#e6e8eb;
-          --text:#1c1e21;
-          --muted:#6b6f76;
-          --faint:#9a9ea5;
-          --blue:#0866ff;
-          --fb:#1877f2;
-          --ig:#d6336c;
-          --green:#1b8a3c;
-          color-scheme:light;
-          background:var(--bg);
-          color:var(--text);
-          font-family:system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-          font-size:15px;
-          line-height:1.35;
-          -webkit-font-smoothing:antialiased;
-          max-width:480px;
-          margin:0 auto;
-          min-height:100vh;
-          padding-bottom:90px;
-        }
-        .crm-h * { box-sizing:border-box; }
-        .crm-h button { font:inherit; cursor:pointer; color:inherit; }
-        .crm-h svg { fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex:none; }
-        .crm-h .hd { display:flex; align-items:center; padding:14px 12px 6px 20px; }
-        .crm-h .hd h1 { flex:1; margin:0; font-size:28px; font-weight:700; letter-spacing:-.4px; }
-        .crm-h .ib { width:42px; height:42px; border:0; background:none; border-radius:50%; display:grid; place-items:center; }
-        .crm-h .ib svg { width:22px; height:22px; }
-        .crm-h .ib:active { background:var(--soft); }
-        .crm-h .sr { display:none; padding:6px 20px 4px; }
-        .crm-h .sr.show { display:block; }
-        .crm-h .sr input { width:100%; height:42px; border:0; border-radius:10px; background:var(--soft); padding:0 14px; font:inherit; color:var(--text); outline:0; }
-        .crm-h .sr input:focus { box-shadow:0 0 0 2px var(--blue) inset; background:#fff; }
-        .crm-h .st { display:grid; grid-template-columns:repeat(4,auto); justify-content:space-between; gap:0; padding:16px 20px 14px; }
-        .crm-h .st div { padding-right:8px; }
-        .crm-h .st div+div { border-left:1px solid var(--line); padding-left:14px; }
-        .crm-h .st b { display:block; font-size:24px; font-weight:700; letter-spacing:-.4px; line-height:1.15; font-variant-numeric:tabular-nums; }
-        .crm-h .st small { display:block; margin-top:2px; font-size:13px; color:var(--muted); }
-        .crm-h .mix { padding:0 20px 14px; border-bottom:8px solid var(--soft); }
-        .crm-h .mix p { margin:0 0 8px; font-size:14px; color:var(--muted); }
-        .crm-h .mix p b { color:var(--text); font-weight:600; }
-        .crm-h .mix div { display:flex; height:5px; border-radius:3px; overflow:hidden; gap:2px; }
-        .crm-h .mix s { display:block; height:100%; text-decoration:none; }
-        .crm-h .tabs { display:flex; padding:0 12px; border-bottom:1px solid var(--line); }
-        .crm-h .tab { border:0; background:none; padding:12px 8px; margin:0 6px; font-size:14.5px; font-weight:600; color:var(--muted); border-bottom:2px solid transparent; margin-bottom:-1px; }
-        .crm-h .tab.on { color:var(--text); border-color:var(--text); }
-        .crm-h .sec { padding:16px 20px 6px; font-size:14px; font-weight:500; color:var(--muted); display:flex; justify-content:space-between; }
-        .crm-h .row { display:flex; gap:14px; align-items:center; width:100%; border:0; background:none; text-align:left; padding:14px 16px 14px 20px; position:relative; }
-        .crm-h .row:active { background:var(--soft); }
-        .crm-h .row+.row::before { content:""; position:absolute; top:0; left:78px; right:0; border-top:1px solid var(--line); }
-        .crm-h .av { width:42px; height:42px; flex:none; display:flex; align-items:center; justify-content:center; }
-        .crm-h .av i { width:36px; height:36px; border-radius:50%; display:grid; place-items:center; background:#fff; border:1px solid #e6e8eb; box-shadow:0 1px 3px rgba(0,0,0,0.08); overflow:hidden; }
-        .crm-h .av i img { width:100%; height:100%; object-fit:cover; }
-        .crm-h .tx { flex:1; min-width:0; }
-        .crm-h .tt { font-size:16px; font-weight:600; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
-        .crm-h .sb { font-size:14px; color:var(--muted); margin-top:3px; }
-        .crm-h .sb.n { font-style:normal; }
-        .crm-h .lt { font-size:14px; color:var(--muted); margin-top:1px; }
-        .crm-h .nm { text-align:right; flex:none; display:flex; align-items:center; gap:6px; }
-        .crm-h .nm b { font-size:18px; font-weight:600; font-variant-numeric:tabular-nums; }
-        .crm-h .nm svg { width:16px; height:16px; color:var(--faint); }
-        .crm-h .em { text-align:center; color:var(--muted); padding:48px 20px; }
-        .crm-h .ov { position:fixed; inset:0; background:rgba(0,0,0,.4); display:none; z-index:100; }
-        .crm-h .ov.show { display:block; }
-        .crm-h .sheet { position:absolute; left:0; right:0; bottom:0; max-width:480px; margin:0 auto; background:#fff; border-radius:18px 18px 0 0; padding:8px 0 calc(16px + env(safe-area-inset-bottom,0px)); max-height:88vh; overflow:auto; }
-        .crm-h .gr { width:40px; height:4px; border-radius:2px; background:#d3d6da; margin:4px auto 12px; }
-        .crm-h .sh1 { padding:0 20px; }
-        .crm-h .sh1 h2 { margin:0; font-size:20px; font-weight:700; line-height:1.25; letter-spacing:-.2px; overflow-wrap:anywhere; }
-        .crm-h .sh1 p { margin:4px 0 0; font-size:14px; color:var(--muted); }
-        .crm-h .big { padding:14px 20px 4px; font-size:40px; font-weight:700; letter-spacing:-1px; line-height:1; }
-        .crm-h .big span { font-size:15px; font-weight:400; color:var(--muted); letter-spacing:0; margin-left:6px; }
-        .crm-h .kv { margin-top:10px; border-top:1px solid var(--line); }
-        .crm-h .kv div { display:flex; align-items:center; gap:10px; padding:13px 20px; border-bottom:1px solid var(--line); }
-        .crm-h .kv i { width:9px; height:9px; border-radius:50%; }
-        .crm-h .kv span { flex:1; color:var(--muted); }
-        .crm-h .kv b { font-weight:600; font-variant-numeric:tabular-nums; }
-        .crm-h .kv em { font-style:normal; color:var(--faint); font-size:13px; min-width:38px; text-align:right; }
-        .crm-h .go { display:block; width:calc(100% - 40px); margin:16px 20px 0; height:48px; border:0; border-radius:10px; background:var(--blue); color:#fff; font-weight:700; font-size:15.5px; }
-        .crm-h .go:active { filter:brightness(.92); }
-        .crm-h .lk { display:block; width:100%; margin-top:4px; height:44px; border:0; background:none; color:var(--blue); font-weight:600; font-size:14.5px; }
-        .crm-h .op { display:flex; align-items:center; gap:14px; width:100%; border:0; background:none; padding:15px 20px; font-size:16px; text-align:left; }
-        .crm-h .op:active { background:var(--soft); }
-        .crm-h .op i { width:20px; height:20px; border-radius:50%; border:2px solid #c9ccd1; flex:none; }
-        .crm-h .op.on { font-weight:700; }
-        .crm-h .op.on i { border:6px solid var(--blue); }
-        .crm-h .toast { position:fixed; left:50%; bottom:90px; transform:translateX(-50%); background:#242526; color:#fff; padding:10px 16px; border-radius:8px; font-size:14px; opacity:0; pointer-events:none; transition:.2s; z-index:110; white-space:nowrap; }
-        .crm-h .toast.show { opacity:1; }
-
-        /* Full Desktop View Enhancements (>= 768px) */
-        @media (min-width: 768px) {
-          .crm-h {
-            max-width: 1060px;
-            padding: 20px 24px 80px;
-            background: transparent;
-          }
-          .crm-h .hd {
-            padding: 0 4px 16px;
-          }
-          .crm-h .hd h1 {
-            font-size: 30px;
-            letter-spacing: -0.6px;
-          }
-          .crm-h .sr {
-            display: block !important;
-            padding: 0 4px 14px;
-          }
-          .crm-h .st {
-            background: #fff;
-            border: 1px solid var(--line);
-            border-radius: 16px;
-            padding: 22px 32px;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.02);
-            margin-bottom: 12px;
-          }
-          .crm-h .st b {
-            font-size: 28px;
-          }
-          .crm-h .mix {
-            background: #fff;
-            border: 1px solid var(--line);
-            border-radius: 16px;
-            padding: 18px 32px;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.02);
-            margin-bottom: 20px;
-            border-bottom: 1px solid var(--line);
-          }
-          .crm-h .mix div {
-            height: 7px;
-            border-radius: 4px;
-          }
-          .crm-h .tabs {
-            padding: 0 4px;
-            margin-bottom: 16px;
-            border-bottom: 1px solid var(--line);
-          }
-          .crm-h .tab {
-            font-size: 15px;
-            padding: 12px 18px;
-          }
-          .crm-h .sec {
-            padding: 0 6px 12px;
-          }
-          .crm-h .row {
-            background: #fff;
-            border: 1px solid var(--line);
-            border-radius: 14px;
-            margin-bottom: 10px;
-            padding: 16px 22px;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.02);
-            transition: all 0.15s ease;
-            cursor: pointer;
-          }
-          .crm-h .row:hover {
-            background: #fbfcfd;
-            border-color: #cbd5e1;
-            box-shadow: 0 4px 14px rgba(0,0,0,0.05);
-            transform: translateY(-1px);
-          }
-          .crm-h .row+.row::before {
-            display: none;
-          }
-          .crm-h .ov {
-            display: none;
-            align-items: center;
-            justify-content: center;
-          }
-          .crm-h .ov.show {
-            display: flex;
-          }
-          .crm-h .sheet {
-            position: relative;
-            bottom: auto;
-            max-width: 440px;
-            border-radius: 20px;
-            box-shadow: 0 20px 48px rgba(0,0,0,0.2);
-            padding: 12px 0 24px;
-            margin: auto;
-          }
-        }
-      `}</style>
-      <style>{`
-        .crm-h .m-only { display: none; }
-        @media (max-width: 767px) {
-          .crm-h { max-width: none; }
-          .crm-h .m-only { display: block; }
-          .crm-h .hd { padding: 18px 20px 2px; }
-          .crm-h .hd h1 { font-size: 32px; font-weight: 800; letter-spacing: -0.6px; }
-          .crm-h .st { padding: 12px 20px 12px; }
-          .crm-h .mix { padding: 0 20px 14px; border-bottom: 1px solid var(--line); }
-          .crm-h .sec { padding: 16px 20px 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
-          /* Seamless list: plain rows with a hairline between them, no cards */
-          .crm-h .row {
-            display: grid;
-            grid-template-columns: 44px minmax(0, 1fr) auto;
-            grid-template-areas: "av tx nm" ". bar bar";
-            gap: 8px 14px;
-            align-items: center;
-            width: 100%;
-            margin: 0;
-            padding: 14px 20px;
-            border-radius: 0;
-            background: none;
-          }
-          .crm-h .row .av { grid-area: av; width: 44px; height: 44px; }
-          .crm-h .row .av i { width: 44px; height: 44px; }
-          .crm-h .row .tx { grid-area: tx; }
-          .crm-h .row .nm { grid-area: nm; flex-direction: column; align-items: flex-end; gap: 0; }
-          .crm-h .row .nm b { font-size: 24px; font-weight: 700; line-height: 1; letter-spacing: -0.4px; }
-          .crm-h .row .nm small { font-size: 12px; color: var(--muted); margin-top: 3px; }
-          .crm-h .row .nm svg { display: none; }
-          .crm-h .row + .row::before { left: 78px; }
-          .crm-h .cbar { grid-area: bar; }
-          .crm-h .cbar-track { display: flex; height: 4px; border-radius: 2px; overflow: hidden; gap: 2px; background: var(--line); }
-          .crm-h .cbar-track s { display: block; height: 100%; text-decoration: none; }
-          .crm-h .cbar span { display: block; margin-top: 6px; font-size: 12.5px; color: var(--muted); }
-        }
-      `}</style>
+      {CAMPAIGN_STYLES}
 
       <div className="crm-h" id="crmH">
         {/* Header */}

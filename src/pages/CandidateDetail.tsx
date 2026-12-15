@@ -114,6 +114,30 @@ export default function CandidateDetail() {
   const [assigningStaff, setAssigningStaff] = useState<boolean>(false);
 
   const [lead, setLead] = useState<Lead | null>(null);
+  // Left-side "other leads" list (like a chat list)
+  const [switcherLeads, setSwitcherLeads] = useState<Lead[]>([]);
+  const [switcherQuery, setSwitcherQuery] = useState<string>('');
+  useEffect(() => {
+    let alive = true;
+    crmService
+      .getDetailedLeads()
+      .then((all) => {
+        if (!alive || !Array.isArray(all)) return;
+        const scoped = isAdmin ? all : filterLeadsByUserRole(all, currentUser);
+        setSwitcherLeads(
+          [...scoped].sort(
+            (a: any, b: any) =>
+              new Date(b.updatedAt || b.createdTime || b.createdAt || 0).getTime() -
+              new Date(a.updatedAt || a.createdTime || a.createdAt || 0).getTime()
+          )
+        );
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedLeadId]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [isServerDown, setIsServerDown] = useState<boolean>(false);
@@ -221,6 +245,11 @@ export default function CandidateDetail() {
   const [callCallbackDate, setCallCallbackDate] = useState<string>('');
   const [callCallbackTime, setCallCallbackTime] = useState<string>('10:00');
   const [savingCallOutcome, setSavingCallOutcome] = useState<boolean>(false);
+  // "Remind me to call again": NONE | H1 | H3 | TOM | PICK
+  const [remindChoice, setRemindChoice] = useState<string>('NONE');
+  useEffect(() => {
+    if (showCallOutcomeModal) setRemindChoice('NONE');
+  }, [showCallOutcomeModal]);
 
   const handleInitiateCall = () => {
     if (!lead?.phoneNumber) {
@@ -251,6 +280,21 @@ export default function CandidateDetail() {
         return;
       }
     }
+    // Work out when the "call again" reminder should ring
+    let remindAt: Date | null = null;
+    if (remindChoice === 'H1') remindAt = new Date(Date.now() + 60 * 60 * 1000);
+    else if (remindChoice === 'H3') remindAt = new Date(Date.now() + 3 * 60 * 60 * 1000);
+    else if (remindChoice === 'TOM') {
+      remindAt = new Date();
+      remindAt.setDate(remindAt.getDate() + 1);
+      remindAt.setHours(10, 0, 0, 0);
+    } else if (remindChoice === 'PICK') {
+      remindAt = new Date(`${callCallbackDate}T${callCallbackTime || '10:00'}`);
+      if (!callCallbackDate || isNaN(remindAt.getTime()) || remindAt.getTime() <= Date.now()) {
+        showAlert({ title: 'Reminder time', message: 'Pick a date and time in the future.' });
+        return;
+      }
+    }
     setSavingCallOutcome(true);
     let reminderFailed = false;
     try {
@@ -264,10 +308,13 @@ export default function CandidateDetail() {
         outcomeLabel = 'Highly Interested Candidate';
         nextStatus = 'QUALIFIED';
       } else if (callOutcome === 'NO_ANSWER') {
-        outcomeLabel = 'Ringing / No Answer';
-        if (lead.status === 'CREATED') nextStatus = 'CONTACTED';
+        outcomeLabel = 'Not answered';
       } else if (callOutcome === 'BUSY') {
-        outcomeLabel = 'Busy / Declined';
+        outcomeLabel = 'Busy';
+      } else if (callOutcome === 'SWITCHED_OFF') {
+        outcomeLabel = 'Switched off / not reachable';
+      } else if (callOutcome === 'WRONG_NUMBER') {
+        outcomeLabel = 'Wrong number';
       } else if (callOutcome === 'CALLBACK') {
         outcomeLabel = `Callback Requested for ${callCallbackDate} at ${callCallbackTime}`;
       } else if (callOutcome === 'NOT_INTERESTED') {
@@ -282,7 +329,7 @@ export default function CandidateDetail() {
         await crmService.updateLeadStatus(lead.id, nextStatus, updatedNotes);
         setLead((prev) => (prev ? { ...prev, status: nextStatus, notes: updatedNotes } : prev));
       } else {
-        await crmService.patchLead(lead.id, { notes: updatedNotes }).catch(() => {});
+        await crmService.patchLead(lead.id, { notes: updatedNotes }).catch(() => { });
         setLead((prev) => (prev ? { ...prev, notes: updatedNotes } : prev));
       }
 
@@ -307,6 +354,28 @@ export default function CandidateDetail() {
             eventType: 'CALL',
             priority: 'HIGH',
             description: callNotes || 'Scheduled from call disposition popup',
+            candidateId: lead.id,
+          });
+        } catch {
+          reminderFailed = true;
+        }
+      }
+
+      if (remindAt) {
+        try {
+          const hh = String(remindAt.getHours()).padStart(2, '0');
+          const mm = String(remindAt.getMinutes()).padStart(2, '0');
+          await reminderNotificationService.saveEvent({
+            userId: currentUser?.login || 'current',
+            isCompleted: false,
+            remindBeforeMinutes: 0,
+            candidateName: lead.customerName || undefined,
+            title: `Call again: ${lead.customerName || 'Candidate'}`,
+            eventDate: toLocalDateString(remindAt),
+            eventTime: `${hh}:${mm}`,
+            eventType: 'CALL',
+            priority: 'HIGH',
+            description: callNotes.trim() || `Last call result: ${outcomeLabel}`,
             candidateId: lead.id,
           });
         } catch {
@@ -605,7 +674,7 @@ export default function CandidateDetail() {
                 extractedPercentage = formatAcademicScore(String(scoreEntry.value).trim());
               }
             }
-          } catch {}
+          } catch { }
         }
 
         // Check whether raw budgetRange was erroneously populated with CGPA / percentage
@@ -694,7 +763,7 @@ export default function CandidateDetail() {
       callLogsService
         .getLeadCallLogs(resolvedLeadId)
         .then((list) => setCallLogsCount(list.length))
-        .catch(() => {});
+        .catch(() => { });
     };
     loadCallCount();
     window.addEventListener('ssa-call-logs-updated', loadCallCount);
@@ -775,6 +844,16 @@ export default function CandidateDetail() {
 
   const handleStatusChange = async (newStatus: string) => {
     if (!lead) return;
+    if (newStatus === 'CONTACTED') {
+      // Ask how the call went first; the popup decides whether the stage changes.
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      setCallCallbackDate(toLocalDateString(tomorrow));
+      setCallOutcome('CONNECTED');
+      setCallNotes('');
+      setShowCallOutcomeModal(true);
+      return;
+    }
     const oldStatus = lead.status || 'CREATED';
     if (oldStatus === newStatus) return;
 
@@ -1394,7 +1473,7 @@ export default function CandidateDetail() {
           }
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [lead?.id, lead?.phoneNumber, lead?.email]);
 
   const handleMergeDuplicate = async (dupLead: Lead) => {
@@ -1406,7 +1485,7 @@ export default function CandidateDetail() {
       if (dupLead.notes && dupLead.notes.trim()) {
         const dupStamp = dupLead.createdTime ? new Date(dupLead.createdTime).toLocaleDateString() : 'Previous Record';
         combinedNotes = `${combinedNotes ? combinedNotes + '\n\n' : ''}--- Merged Notes from Duplicate Record #${dupLead.id} (${dupStamp}) ---\n${dupLead.notes}`;
-        await crmService.patchLead(lead.id, { notes: combinedNotes }).catch(() => {});
+        await crmService.patchLead(lead.id, { notes: combinedNotes }).catch(() => { });
         setLead((prev) => (prev ? { ...prev, notes: combinedNotes } : prev));
       }
 
@@ -1415,7 +1494,7 @@ export default function CandidateDetail() {
       if (!lead.email && dupLead.email) updatesToPatch.email = dupLead.email;
       if (!lead.city && dupLead.city) updatesToPatch.city = dupLead.city;
       if (Object.keys(updatesToPatch).length > 0) {
-        await crmService.patchLead(lead.id, updatesToPatch).catch(() => {});
+        await crmService.patchLead(lead.id, updatesToPatch).catch(() => { });
         setLead((prev) => (prev ? { ...prev, ...updatesToPatch } : prev));
       }
 
@@ -1716,7 +1795,7 @@ export default function CandidateDetail() {
   const attributionRows = getAttributionRows(lead as any);
   const origin = getOriginLabel(lead.isOrganic);
   const copyMetaId = (id: string) => {
-    navigator.clipboard?.writeText(id).catch(() => {});
+    navigator.clipboard?.writeText(id).catch(() => { });
     setCopiedMetaId(id);
     setTimeout(() => setCopiedMetaId((cur) => (cur === id ? null : cur)), 1500);
   };
@@ -1865,356 +1944,1003 @@ export default function CandidateDetail() {
 
       {/* Desktop Screen Lead Detail Layout (>= 768px) */}
       <div className="hidden md:block crm-page" id="crmPage">
-        <div className="wrap">
-        {/* Fixed Top Header Area (stays pinned while only center section scrolls) */}
-        <div className="shrink-0 bg-[#f4f5f7] pt-1 pb-2">
-          <a className="crumb" onClick={() => navigate('/leads')}>
-            ‹ Back to Leads
-          </a>
-
-          {/* Duplicate Lead Detection Alert Banner (Desktop) */}
-          {duplicateLeads.length > 0 && (
-            <div className="mb-3 p-3 bg-amber-500/[0.08] border border-amber-500/25 rounded-2xl flex items-center justify-between gap-3 animate-in fade-in">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-600 flex items-center justify-center shrink-0">
-                  <AlertTriangle size={16} />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-amber-950 truncate">
-                    {duplicateLeads.length} Duplicate Candidate Record{duplicateLeads.length > 1 ? 's' : ''} Detected
-                  </p>
-                  <p className="text-[11px] text-amber-800 truncate">
-                    Matching contact ({lead.phoneNumber || lead.email}) found for: {duplicateLeads.map((d) => d.customerName || d.fullName).join(', ')}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowMergeModal(true)}
-                className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white rounded-xl text-xs font-semibold shrink-0 shadow-2xs transition-all cursor-pointer flex items-center gap-1.5"
-              >
-                <GitMerge size={13} />
-                <span>Review & Merge</span>
-              </button>
+        <div className="flex flex-1 min-h-0 items-stretch gap-3" style={{ height: '100%' }}>
+        {switcherLeads.length > 1 && (
+          <aside
+            className="hidden xl:flex w-[260px] shrink-0 flex-col overflow-hidden rounded-md border border-[#e3e6ea] bg-white"
+            style={{ height: '100%' }}
+            aria-label="Other leads"
+          >
+            <div className="border-b border-[#e3e6ea] px-3 py-3">
+              <div className="mb-2 text-[14px] font-semibold text-[#172B4D]">Leads</div>
+              <input
+                type="search"
+                aria-label="Search leads"
+                title="Search name or phone"
+                value={switcherQuery}
+                onChange={(e) => setSwitcherQuery(e.target.value)}
+                className="w-full rounded-md border border-[#e3e6ea] bg-[#f4f5f7] px-2.5 py-1.5 text-[13px]"
+              />
             </div>
-          )}
+            <div className="flex-1 overflow-y-auto">
+              {(() => {
+                const q = switcherQuery.trim().toLowerCase();
+                const list = switcherLeads
+                  .filter(
+                    (l) =>
+                      !q ||
+                      (l.customerName || '').toLowerCase().includes(q) ||
+                      (l.phoneNumber || '').replace(/\D/g, '').includes(q.replace(/\D/g, '') || '\u0000') ||
+                      (l.phoneNumber || '').toLowerCase().includes(q)
+                  )
+                  .slice(0, 150);
+                if (list.length === 0) {
+                  return <div className="px-3 py-6 text-center text-[13px] text-slate-400">No leads found</div>;
+                }
+                return list.map((l) => {
+                  const isCur = String(l.id) === String(lead.id);
+                  const name = l.customerName || l.fullName || 'Candidate';
+                  return (
+                    <button
+                      key={l.id}
+                      type="button"
+                      onClick={() => !isCur && navigate(`/leads/${encryptLeadId(l.id as any)}`)}
+                      className={`flex w-full items-center gap-2.5 border-b border-slate-100 px-3 py-2.5 text-left ${isCur ? 'bg-[#e7f0ff]' : 'hover:bg-slate-50'}`}
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0866ff] text-[14px] font-semibold text-white">
+                        {name.charAt(0).toUpperCase()}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13.5px] font-semibold text-[#172B4D]">{name}</span>
+                        <span className="block truncate text-[12px] text-slate-500">
+                          {(LEAD_STATUSES[l.status || '']?.label || 'New Lead')} · {l.phoneNumber || '—'}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                });
+              })()}
+            </div>
+          </aside>
+        )}
+        <div className="wrap" style={{ flex: 1, minWidth: 0, margin: 0, height: '100%' }}>
+          {/* Fixed Top Header Area (stays pinned while only center section scrolls) */}
+          <div className="shrink-0 bg-[#f4f5f7] pt-1 pb-2">
+            <a className="crumb" onClick={() => navigate('/leads')}>
+              ‹ Back to Leads
+            </a>
 
-          {/* Top Header Card */}
-          <section className="card">
-            <div className="head">
-              <div className="av">
-                {(lead.customerName || 'C').charAt(0).toUpperCase()}
-              </div>
-              <div className="hi">
-                <h1>
-                  <span>{lead.customerName || 'Candidate'}</span>
-                  <span className="tag">
-                    {lead.visaType === 'WORK_VISA' ? 'Work Visa' : lead.visaType === 'STUDY_VISA' ? 'Study Visa' : 'Other Visa'}
-                  </span>
-                </h1>
-                <div className="sub">
-                  {lead.city || lead.location || 'Location'} · Inquired on {formatIndianDateTime(lead.createdTime || (lead as any).createdAt, { fallback: 'Recent' })}
+            {/* Duplicate Lead Detection Alert Banner (Desktop) */}
+            {duplicateLeads.length > 0 && (
+              <div className="mb-3 p-3 bg-amber-500/[0.08] border border-amber-500/25 rounded-2xl flex items-center justify-between gap-3 animate-in fade-in">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-600 flex items-center justify-center shrink-0">
+                    <AlertTriangle size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-amber-950 truncate">
+                      {duplicateLeads.length} Duplicate Candidate Record{duplicateLeads.length > 1 ? 's' : ''} Detected
+                    </p>
+                    <p className="text-[11px] text-amber-800 truncate">
+                      Matching contact ({lead.phoneNumber || lead.email}) found for: {duplicateLeads.map((d) => d.customerName || d.fullName).join(', ')}
+                    </p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMergeModal(true)}
+                  className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white rounded-xl text-xs font-semibold shrink-0 shadow-2xs transition-all cursor-pointer flex items-center gap-1.5"
+                >
+                  <GitMerge size={13} />
+                  <span>Review & Merge</span>
+                </button>
               </div>
-              <div className="acts">
-                <button
-                  type="button"
-                  className="btn g"
-                  onClick={handleOpenWhatsAppModal}
-                >
-                  WhatsApp
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={handleInitiateCall}
-                >
-                  Call
-                </button>
-                <button
-                  type="button"
-                  className="btn inline-flex items-center gap-1.5"
-                  disabled={openingEmail}
-                  onClick={handleOpenEmailComposer}
-                >
-                  <img src="/icons/gmail-classic.png" alt="" className="w-3.5 h-3.5 object-contain shrink-0" />
-                  <span>{openingEmail ? 'Connecting…' : 'Send Email'}</span>
-                </button>
-                {Boolean(getInstagramDmRecipientId(lead)) && (
+            )}
+
+            {/* Top Header Card */}
+            <section className="card">
+              <div className="head">
+                <div className="av">
+                  {(lead.customerName || 'C').charAt(0).toUpperCase()}
+                </div>
+                <div className="hi">
+                  <h1>
+                    <span>{lead.customerName || 'Candidate'}</span>
+                    <span className="tag">
+                      {lead.visaType === 'WORK_VISA' ? 'Work Visa' : lead.visaType === 'STUDY_VISA' ? 'Study Visa' : 'Other Visa'}
+                    </span>
+                  </h1>
+                  <div className="sub">
+                    {lead.city || lead.location || 'Location'} · Inquired on {formatIndianDateTime(lead.createdTime || (lead as any).createdAt, { fallback: 'Recent' })}
+                  </div>
+                </div>
+                <div className="acts">
                   <button
                     type="button"
-                    className="btn inline-flex items-center gap-1.5"
-                    onClick={handleOpenInstagramComposer}
+                    className="btn g"
+                    onClick={handleOpenWhatsAppModal}
                   >
-                    <img src="/icons/instagram.png" alt="" className="w-3.5 h-3.5 object-contain shrink-0" />
-                    <span>Instagram</span>
+                    WhatsApp
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => setShowReminderModal(true)}
-                >
-                  Reminder
-                </button>
-                <button
-                  type="button"
-                  className="btn inline-flex items-center gap-1.5"
-                  disabled={creatingMeet}
-                  onClick={handleCreateGoogleMeet}
-                >
-                  <img src="/icons/google-meet.png" alt="" className="w-3.5 h-3.5 object-contain shrink-0" />
-                  <span>{creatingMeet ? 'Creating Meet…' : 'Google Meet'}</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn p"
-                  onClick={handleOpenEdit}
-                >
-                  Edit
-                </button>
-                {isAdmin && (
                   <button
                     type="button"
                     className="btn"
-                    onClick={handleDelete}
+                    onClick={handleInitiateCall}
                   >
-                    Delete
+                    Call
                   </button>
-                )}
-              </div>
-            </div>
-
-            <div className="dates">
-              <span>
-                Start: <b>{formatIndianDate(lead.createdTime || (lead as any).createdAt, { fallback: '22 Nov 2026' })}</b>
-              </span>
-              <span>
-                Closing: <b>{closingInfo.closingDateDisplay || '24 Jan 2027'}</b>
-              </span>
-            </div>
-
-            {/* Chevron Stages Pipeline */}
-            <div className="stages">
-              {STAGES.map((s, i) => {
-                const isDone = i < curStageIndex && curStageIndex < 7;
-                const isCur = i === curStageIndex;
-                const isLostCur = i === 7 && isCur;
-                const className = `st ${isDone ? 'done' : ''} ${isCur ? 'cur' : ''} ${isLostCur ? 'lost cur' : ''}`.trim();
-                return (
                   <button
-                    key={s.key}
                     type="button"
-                    className={className}
-                    onClick={() => handleStatusChange(s.key)}
-                    title={`Move stage to ${s.label}`}
+                    className="btn"
+                    onClick={() => {
+                      const tomorrow = new Date();
+                      tomorrow.setDate(tomorrow.getDate() + 1);
+                      setCallCallbackDate(toLocalDateString(tomorrow));
+                      setCallOutcome('NO_ANSWER');
+                      setCallNotes('');
+                      setShowCallOutcomeModal(true);
+                    }}
                   >
-                    {isDone ? '✓ ' : ''}{s.label}
+                    Call result
                   </button>
-                );
-              })}
-            </div>
-          </section>
-        </div>
+                  <button
+                    type="button"
+                    className="btn inline-flex items-center gap-1.5"
+                    disabled={openingEmail}
+                    onClick={handleOpenEmailComposer}
+                  >
+                    <img src="/icons/gmail-classic.png" alt="" className="w-3.5 h-3.5 object-contain shrink-0" />
+                    <span>{openingEmail ? 'Connecting…' : 'Send Email'}</span>
+                  </button>
+                  {Boolean(getInstagramDmRecipientId(lead)) && (
+                    <button
+                      type="button"
+                      className="btn inline-flex items-center gap-1.5"
+                      onClick={handleOpenInstagramComposer}
+                    >
+                      <img src="/icons/instagram.png" alt="" className="w-3.5 h-3.5 object-contain shrink-0" />
+                      <span>Instagram</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setShowReminderModal(true)}
+                  >
+                    Reminder
+                  </button>
+                  <button
+                    type="button"
+                    className="btn inline-flex items-center gap-1.5"
+                    disabled={creatingMeet}
+                    onClick={handleCreateGoogleMeet}
+                  >
+                    <img src="/icons/google-meet.png" alt="" className="w-3.5 h-3.5 object-contain shrink-0" />
+                    <span>{creatingMeet ? 'Creating Meet…' : 'Google Meet'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn p"
+                    onClick={handleOpenEdit}
+                  >
+                    Edit
+                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={handleDelete}
+                    >
+                      Delete
+                    </button>
+                  )}
+                </div>
+              </div>
 
-        {/* 3-Column Grid */}
-        <div className="grid">
-          {/* Left Aside: Navigation & Related Counts */}
-          <aside className="card side">
-            <h6>Overview</h6>
-            <a
-              className={activeSection === 'info' ? 'on' : ''}
-              onClick={() => scrollToSection('lead-info', 'info')}
-            >
-              Lead Information
-            </a>
-            <a
-              className={activeSection === 'payments' ? 'on' : ''}
-              onClick={() => scrollToSection('payment-settlement', 'payments')}
-            >
-              <span>Payments</span>
-              <small style={{ color: effectivePaymentStatus === 'PAID' ? 'var(--done)' : effectivePaymentStatus === 'PARTIAL' ? 'var(--warn)' : 'var(--danger)', fontWeight: 600 }}>
-                {effectivePaymentStatus === 'PAID' ? 'Paid' : effectivePaymentStatus === 'PARTIAL' ? 'Partially Paid' : 'Not Paid'}
-              </small>
-            </a>
-            <a
-              className={activeSection === 'eligibility' ? 'on' : ''}
-              onClick={() => scrollToSection('eligibility-responses', 'eligibility')}
-            >
-              Eligibility
-            </a>
-            <a
-              className={activeSection === 'form' ? 'on' : ''}
-              onClick={() => scrollToSection('form-responses', 'form')}
-            >
-              <span>Form Responses</span>
-              <small>{formResponses.length}</small>
-            </a>
-            <a
-              className={activeSection === 'attribution' ? 'on' : ''}
-              onClick={() => scrollToSection('ad-attribution', 'attribution')}
-            >
-              <span>Ad Attribution</span>
-              <small>{origin.text}</small>
-            </a>
+              <div className="dates">
+                <span>
+                  Start: <b>{formatIndianDate(lead.createdTime || (lead as any).createdAt, { fallback: '22 Nov 2026' })}</b>
+                </span>
+                <span>
+                  Closing: <b>{closingInfo.closingDateDisplay || '24 Jan 2027'}</b>
+                </span>
+              </div>
 
-            <h6>Related List</h6>
-            <a
-              className={activeSection === 'notes' ? 'on' : ''}
-              onClick={() => {
-                setActiveSection('notes');
-                setActiveRelatedView('notes');
-              }}
-            >
-              <span>Notes</span>
-              <small>{notesHistory.length}</small>
-            </a>
-            <a
-              className={activeSection === 'activity' ? 'on' : ''}
-              onClick={() => {
-                setActiveSection('activity');
-                setActiveRelatedView('activity');
-              }}
-            >
-              <span>Activity Logs</span>
-              <small>{activities.length}</small>
-            </a>
-            <a
-              className={activeSection === 'emails' ? 'on' : ''}
-              onClick={handleOpenEmailComposer}
-            >
-              <span>Emails</span>
-              <small>{sentEmails.length}</small>
-            </a>
-            <a
-              className={activeSection === 'calls' ? 'on' : ''}
-              onClick={() => {
-                setActiveSection('calls');
-                setActiveRelatedView('calls');
-              }}
-            >
-              <span>Calls &amp; Recordings</span>
-              <small>{callLogsCount}</small>
-            </a>
-            <a
-              className={activeSection === 'documents' ? 'on' : ''}
-              onClick={() => {
-                setActiveSection('documents');
-                setActiveRelatedView('documents');
-              }}
-            >
-              <span>Documents</span>
-              <small>{candidateDocs.length}</small>
-            </a>
-          </aside>
+              {/* Chevron Stages Pipeline */}
+              <div className="stages">
+                {STAGES.map((s, i) => {
+                  const isDone = i < curStageIndex && curStageIndex < 7;
+                  const isCur = i === curStageIndex;
+                  const isLostCur = i === 7 && isCur;
+                  const className = `st ${isDone ? 'done' : ''} ${isCur ? 'cur' : ''} ${isLostCur ? 'lost cur' : ''}`.trim();
+                  return (
+                    <button
+                      key={s.key}
+                      type="button"
+                      className={className}
+                      onClick={() => handleStatusChange(s.key)}
+                      title={`Move stage to ${s.label}`}
+                    >
+                      {isDone ? '✓ ' : ''}{s.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
 
-          {/* Center Main: Related List Inline Views or Lead Info Sections */}
-          <main ref={mainScrollRef}>
-            {activeRelatedView === 'emails' ? (
-              <div className="space-y-4">
-                <section className="card sec" id="emails-section">
-                  <form onSubmit={handleSendCandidateEmail} className="divide-y divide-slate-200">
-                    <div className="px-5 py-3 flex items-center gap-4">
-                      <span className="w-16 shrink-0 text-[13px] text-slate-400 font-medium">From</span>
-                      <span className="text-[13px] font-semibold text-slate-900 truncate">
-                        {connectedGoogleEmail || 'Connected Gmail'}
-                      </span>
-                    </div>
+          {/* 3-Column Grid */}
+          <div className="grid">
+            {/* Left Aside: Navigation & Related Counts */}
+            <aside className="card side">
+              <h6>Overview</h6>
+              <a
+                className={activeSection === 'info' ? 'on' : ''}
+                onClick={() => scrollToSection('lead-info', 'info')}
+              >
+                Lead Information
+              </a>
+              <a
+                className={activeSection === 'payments' ? 'on' : ''}
+                onClick={() => scrollToSection('payment-settlement', 'payments')}
+              >
+                <span>Payments</span>
+                <small style={{ color: effectivePaymentStatus === 'PAID' ? 'var(--done)' : effectivePaymentStatus === 'PARTIAL' ? 'var(--warn)' : 'var(--danger)', fontWeight: 600 }}>
+                  {effectivePaymentStatus === 'PAID' ? 'Paid' : effectivePaymentStatus === 'PARTIAL' ? 'Partially Paid' : 'Not Paid'}
+                </small>
+              </a>
+              <a
+                className={activeSection === 'eligibility' ? 'on' : ''}
+                onClick={() => scrollToSection('eligibility-responses', 'eligibility')}
+              >
+                Eligibility
+              </a>
+              <a
+                className={activeSection === 'form' ? 'on' : ''}
+                onClick={() => scrollToSection('form-responses', 'form')}
+              >
+                <span>Form Responses</span>
+                <small>{formResponses.length}</small>
+              </a>
+              <a
+                className={activeSection === 'attribution' ? 'on' : ''}
+                onClick={() => scrollToSection('ad-attribution', 'attribution')}
+              >
+                <span>Ad Attribution</span>
+                <small>{origin.text}</small>
+              </a>
 
-                    <div className="px-5 py-2.5 flex items-center gap-4">
-                      <label htmlFor="cand-email-to" className="w-16 shrink-0 text-[13px] text-slate-400 font-medium">
-                        To
-                      </label>
-                      <input
-                        id="cand-email-to"
-                        type="email"
-                        required
-                        value={emailTo}
-                        onChange={(e) => setEmailTo(e.target.value)}
-                        placeholder="candidate@example.com"
-                        className="flex-1 h-9 px-3 text-[13px] text-slate-900 border border-slate-200 rounded-md focus:border-blue-500 focus:outline-none bg-white"
-                      />
-                    </div>
+              <h6>Related List</h6>
+              <a
+                className={activeSection === 'notes' ? 'on' : ''}
+                onClick={() => {
+                  setActiveSection('notes');
+                  setActiveRelatedView('notes');
+                }}
+              >
+                <span>Notes</span>
+                <small>{notesHistory.length}</small>
+              </a>
+              <a
+                className={activeSection === 'activity' ? 'on' : ''}
+                onClick={() => {
+                  setActiveSection('activity');
+                  setActiveRelatedView('activity');
+                }}
+              >
+                <span>Activity Logs</span>
+                <small>{activities.length}</small>
+              </a>
+              <a
+                className={activeSection === 'emails' ? 'on' : ''}
+                onClick={handleOpenEmailComposer}
+              >
+                <span>Emails</span>
+                <small>{sentEmails.length}</small>
+              </a>
+              <a
+                className={activeSection === 'calls' ? 'on' : ''}
+                onClick={() => {
+                  setActiveSection('calls');
+                  setActiveRelatedView('calls');
+                }}
+              >
+                <span>Calls &amp; Recordings</span>
+                <small>{callLogsCount}</small>
+              </a>
+              <a
+                className={activeSection === 'documents' ? 'on' : ''}
+                onClick={() => {
+                  setActiveSection('documents');
+                  setActiveRelatedView('documents');
+                }}
+              >
+                <span>Documents</span>
+                <small>{candidateDocs.length}</small>
+              </a>
+            </aside>
 
-                    <div className="px-5 py-2.5 flex items-center gap-4">
-                      <label htmlFor="cand-email-subject" className="w-16 shrink-0 text-[13px] text-slate-400 font-medium">
-                        Subject
-                      </label>
-                      <input
-                        id="cand-email-subject"
-                        type="text"
-                        required
-                        value={emailSubject}
-                        onChange={(e) => setEmailSubject(e.target.value)}
-                        placeholder="Subject"
-                        className="flex-1 h-9 px-3 text-[13px] text-slate-900 border border-slate-200 rounded-md focus:border-blue-500 focus:outline-none bg-white"
-                      />
-                    </div>
+            {/* Center Main: Related List Inline Views or Lead Info Sections */}
+            <main ref={mainScrollRef}>
+              {activeRelatedView === 'emails' ? (
+                <div className="space-y-4">
+                  <section className="card sec" id="emails-section">
+                    <form onSubmit={handleSendCandidateEmail} className="divide-y divide-slate-200">
+                      <div className="px-5 py-3 flex items-center gap-4">
+                        <span className="w-16 shrink-0 text-[13px] text-slate-400 font-medium">From</span>
+                        <span className="text-[13px] font-semibold text-slate-900 truncate">
+                          {connectedGoogleEmail || 'Connected Gmail'}
+                        </span>
+                      </div>
 
-                    <div className="p-5">
-                      <textarea
-                        required
-                        rows={8}
-                        value={emailBody}
-                        onChange={(e) => setEmailBody(e.target.value)}
-                        placeholder="Write your message..."
-                        className="w-full p-3 text-[13px] text-slate-800 leading-relaxed border border-slate-200 rounded-md focus:border-blue-500 focus:outline-none resize-y bg-white"
-                      />
-                    </div>
+                      <div className="px-5 py-2.5 flex items-center gap-4">
+                        <label htmlFor="cand-email-to" className="w-16 shrink-0 text-[13px] text-slate-400 font-medium">
+                          To
+                        </label>
+                        <input
+                          id="cand-email-to"
+                          type="email"
+                          required
+                          value={emailTo}
+                          onChange={(e) => setEmailTo(e.target.value)}
+                          placeholder="candidate@example.com"
+                          className="flex-1 h-9 px-3 text-[13px] text-slate-900 border border-slate-200 rounded-md focus:border-blue-500 focus:outline-none bg-white"
+                        />
+                      </div>
 
-                    <div className="px-5 py-3.5 flex items-center justify-between bg-slate-50/50">
-                      <button
-                        type="submit"
-                        disabled={sendingEmail}
-                        className="btn p"
-                      >
-                        {sendingEmail ? 'Sending…' : 'Send Email'}
-                      </button>
+                      <div className="px-5 py-2.5 flex items-center gap-4">
+                        <label htmlFor="cand-email-subject" className="w-16 shrink-0 text-[13px] text-slate-400 font-medium">
+                          Subject
+                        </label>
+                        <input
+                          id="cand-email-subject"
+                          type="text"
+                          required
+                          value={emailSubject}
+                          onChange={(e) => setEmailSubject(e.target.value)}
+                          placeholder="Subject"
+                          className="flex-1 h-9 px-3 text-[13px] text-slate-900 border border-slate-200 rounded-md focus:border-blue-500 focus:outline-none bg-white"
+                        />
+                      </div>
+
+                      <div className="p-5">
+                        <textarea
+                          required
+                          rows={8}
+                          value={emailBody}
+                          onChange={(e) => setEmailBody(e.target.value)}
+                          placeholder="Write your message..."
+                          className="w-full p-3 text-[13px] text-slate-800 leading-relaxed border border-slate-200 rounded-md focus:border-blue-500 focus:outline-none resize-y bg-white"
+                        />
+                      </div>
+
+                      <div className="px-5 py-3.5 flex items-center justify-between bg-slate-50/50">
+                        <button
+                          type="submit"
+                          disabled={sendingEmail}
+                          className="btn p"
+                        >
+                          {sendingEmail ? 'Sending…' : 'Send Email'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveRelatedView(null);
+                            setActiveSection('lead-info');
+                          }}
+                          className="btn"
+                        >
+                          Discard
+                        </button>
+                      </div>
+                    </form>
+                  </section>
+
+                  {sentEmails.length > 0 && (
+                    <section className="card sec">
+                      <div className="divide-y divide-slate-100">
+                        {sentEmails.map((em) => (
+                          <div key={em.id} className="p-4 pl-5 border-l-2 border-blue-600 space-y-1">
+                            <div className="flex items-center justify-between text-[12px] text-slate-500">
+                              <span className="font-semibold text-slate-800">{em.subject}</span>
+                              <span>{formatDate(em.sentAt)}</span>
+                            </div>
+                            <div className="text-[12px] text-slate-500">To: {em.to}</div>
+                            <p className="text-[13px] text-slate-700 whitespace-pre-wrap pt-1">{em.body}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                </div>
+              ) : activeRelatedView === 'notes' ? (
+                <section className="card sec" id="inline-notes-section">
+                  <div className="p-5 border-b border-slate-200 space-y-3">
+                    <textarea
+                      rows={3}
+                      value={newNote}
+                      onChange={(e) => setNewNote(e.target.value)}
+                      placeholder="Add a note…"
+                      className="w-full p-3 text-[13px] text-slate-800 border border-slate-200 rounded-md focus:border-blue-500 focus:outline-none resize-y bg-white"
+                    />
+                    <div className="flex justify-end">
                       <button
                         type="button"
-                        onClick={() => {
-                          setActiveRelatedView(null);
-                          setActiveSection('lead-info');
-                        }}
-                        className="btn"
+                        className="btn p"
+                        disabled={!newNote.trim() || submittingNote}
+                        onClick={handleAddNote}
                       >
-                        Discard
+                        {submittingNote ? 'Adding…' : 'Add Note'}
                       </button>
                     </div>
-                  </form>
-                </section>
-
-                {sentEmails.length > 0 && (
-                  <section className="card sec">
-                    <div className="divide-y divide-slate-100">
-                      {sentEmails.map((em) => (
-                        <div key={em.id} className="p-4 pl-5 border-l-2 border-blue-600 space-y-1">
-                          <div className="flex items-center justify-between text-[12px] text-slate-500">
-                            <span className="font-semibold text-slate-800">{em.subject}</span>
-                            <span>{formatDate(em.sentAt)}</span>
+                  </div>
+                  <div className="p-5 space-y-4">
+                    {notesHistory.length > 0 ? (
+                      notesHistory.map((n, i) => (
+                        <div key={i} className="pl-3.5 border-l-2 border-blue-600 flex items-start justify-between gap-3">
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="text-[12px] text-slate-500">
+                              {n.author || 'Counselor'} · {formatDate(n.date)}
+                            </div>
+                            <p className="text-[13px] text-slate-900 break-words">{n.note}</p>
                           </div>
-                          <div className="text-[12px] text-slate-500">To: {em.to}</div>
-                          <p className="text-[13px] text-slate-700 whitespace-pre-wrap pt-1">{em.body}</p>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRemark(i)}
+                            title="Delete note"
+                            className="text-slate-400 hover:text-rose-600 text-xs px-1 cursor-pointer shrink-0"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="text-xs text-slate-400 py-6 text-center">No notes recorded yet</p>
+                    )}
+                  </div>
+                </section>
+              ) : activeRelatedView === 'activity' ? (
+                <section className="card sec" id="inline-activity-section">
+                  <div className="p-4 border-b border-slate-200 space-y-3">
+                    <div className="relative">
+                      <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={activitySearchQuery}
+                        onChange={(e) => setActivitySearchQuery(e.target.value)}
+                        placeholder="Search activity logs..."
+                        className="w-full h-9 !pl-9 pr-8 text-[13px] text-slate-900 border border-slate-200 rounded-md focus:border-blue-500 focus:outline-none bg-white"
+                      />
+                      {activitySearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setActivitySearchQuery('')}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {[
+                        { id: 'ALL', label: 'All Events' },
+                        { id: 'STATUS_CHANGE', label: 'Stage Updates' },
+                        { id: 'DATA_MODIFY', label: 'Dossier Edits' },
+                        { id: 'REMARKS_ADDED', label: 'Counselor Notes' },
+                        { id: 'OUTREACH', label: 'Outreach' },
+                      ].map((tab) => {
+                        const active = activityFilterType === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setActivityFilterType(tab.id)}
+                            className={`px-3 py-1.5 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${active
+                              ? 'bg-[#0066ff] text-white'
+                              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                              }`}
+                          >
+                            {tab.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="p-4 space-y-4">
+                    {(() => {
+                      const filtered = activities.filter((act) => {
+                        if (activityFilterType !== 'ALL' && act.actionType !== activityFilterType) return false;
+                        if (!activitySearchQuery.trim()) return true;
+                        const q = activitySearchQuery.toLowerCase();
+                        return (
+                          act.userName?.toLowerCase().includes(q) ||
+                          act.title?.toLowerCase().includes(q) ||
+                          act.description?.toLowerCase().includes(q) ||
+                          act.fieldChanged?.toLowerCase().includes(q)
+                        );
+                      });
+
+                      if (filtered.length === 0) {
+                        return (
+                          <p className="text-xs text-slate-400 py-8 text-center">
+                            No matching activity events found
+                          </p>
+                        );
+                      }
+
+                      return filtered.map((act, idx) => (
+                        <div key={act.id || idx} className="pl-3.5 border-l-2 border-blue-600 space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-[12px]">
+                            <span className="font-semibold text-slate-900">
+                              {act.userName || 'System'}
+                            </span>
+                            <span className="text-slate-500">{formatDate(act.createdAt || act.timestamp)}</span>
+                          </div>
+                          <div className="text-[13px] font-semibold text-slate-900">{act.title}</div>
+                          {act.description && (
+                            <div className="text-[13px] text-slate-600">{act.description}</div>
+                          )}
+                        </div>
+                      ));
+                    })()}
+                  </div>
+                </section>
+              ) : activeRelatedView === 'calls' ? (
+                <LeadCallLogsTab
+                  leadIdOrToken={resolvedLeadId || lead.id}
+                  onCountChange={setCallLogsCount}
+                />
+              ) : activeRelatedView === 'documents' ? (
+                <section className="card sec" id="inline-documents-section">
+                  <input
+                    ref={docFileInputRef}
+                    type="file"
+                    className="hidden"
+                    onChange={handleUploadCandidateDoc}
+                  />
+                  <div className="p-5 border-b border-slate-200 flex flex-wrap items-end justify-between gap-4">
+                    <div className="space-y-1.5">
+                      <label htmlFor="cand-doc-type" className="block text-[12px] font-medium text-slate-500">
+                        Document Type
+                      </label>
+                      <DocumentTypeSelect
+                        id="cand-doc-type"
+                        value={docTypeInput}
+                        onChange={setDocTypeInput}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={uploadingDoc}
+                      onClick={() => docFileInputRef.current?.click()}
+                      className="btn p inline-flex items-center gap-1.5"
+                    >
+                      {uploadingDoc ? (
+                        <DotsLoader size="xs" label="Uploading…" />
+                      ) : (
+                        <>
+                          <Upload size={14} />
+                          <span>Upload Document</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {uploadingDoc && (
+                    <div className="px-6 py-4 bg-slate-50/70 border-b border-slate-100 flex items-center justify-center">
+                      <DotsLoader size="sm" label="Uploading document..." />
+                    </div>
+                  )}
+
+                  {candidateDocs.length === 0 ? (
+                    <div className="py-12 px-6 text-center space-y-1.5">
+                      <h4 className="text-[14px] font-semibold text-slate-900">No Documents Uploaded</h4>
+                      <p className="text-[13px] text-slate-500 max-w-md mx-auto">
+                        Upload passports, resumes, academic transcripts, or visa documents for this candidate.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {candidateDocs.map((doc) => (
+                        <div key={doc.id} className="px-5 py-3.5 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-8 h-8 rounded bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                              <FileText size={16} />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[13px] font-semibold text-slate-900 truncate">{doc.name}</div>
+                              <div className="text-[11px] text-slate-500">
+                                {doc.docType} · {formatDate(doc.uploadedAt)}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedPreviewDoc(doc)}
+                              className="btn inline-flex items-center gap-1 cursor-pointer"
+                              title="Preview document securely inside application"
+                            >
+                              <Eye size={12} />
+                              <span>View</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCandidateDoc(doc.id)}
+                              className="btn text-rose-600 cursor-pointer"
+                              title="Delete document"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
+                  )}
+                </section>
+              ) : (
+                <>
+                  {/* Section 1: Lead Information */}
+                  <section className="card sec" id="lead-info">
+                    <h3>
+                      <span>Lead Information</span>
+                      <button type="button" onClick={handleOpenEdit}>
+                        Edit
+                      </button>
+                    </h3>
+                    <div className="fields">
+                      <div className="f">
+                        <label>Lead Name</label>
+                        <span>{lead.customerName || '—'}</span>
+                      </div>
+                      <div className="f">
+                        <label>Phone</label>
+                        <span>
+                          {lead.phoneNumber || '—'}{' '}
+                          {lead.phoneNumber && (
+                            <>
+                              · <button type="button" onClick={handleCopyPhone}>{copiedPhone ? 'Copied!' : 'Copy'}</button>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                      <div className="f">
+                        <label>Email</label>
+                        <span>
+                          {lead.email ? (
+                            <a href={`mailto:${lead.email}`}>{lead.email}</a>
+                          ) : (
+                            <span className="em">Not provided</span>
+                          )}
+                        </span>
+                      </div>
+                      <div className="f">
+                        <label>City / Location</label>
+                        <span>{lead.city || lead.location || '—'}</span>
+                      </div>
+                      <div className="f">
+                        <label>Lead Owner</label>
+                        <select
+                          value={lead.assignedTo || ''}
+                          onChange={(e) => handleAssignStaff(e.target.value)}
+                          disabled={assigningStaff || !isAdmin}
+                        >
+                          <option value="">Unassigned (General Pool)</option>
+                          {availableStaff.map((staff) => (
+                            <option key={staff.login} value={staff.login}>
+                              {staff.name || staff.login}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="f">
+                        <label>Visa Type</label>
+                        <span>
+                          {lead.visaType === 'WORK_VISA'
+                            ? 'Work Visa'
+                            : lead.visaType === 'STUDY_VISA'
+                              ? 'Study Visa'
+                              : 'Other Visa'}
+                        </span>
+                      </div>
+                      <div className="f">
+                        <label>Client Budget</label>
+                        <span>
+                          {lead.budgetRange && !isAcademicScore(lead.budgetRange) ? (
+                            formatCurrencyDisplay(lead.budgetRange) || lead.budgetRange
+                          ) : (
+                            <span className="em">Not specified</span>
+                          )}
+                        </span>
+                      </div>
+                      <div className="f">
+                        <label>Payment Status</label>
+                        <span
+                          style={{
+                            color:
+                              effectivePaymentStatus === 'PAID'
+                                ? 'var(--done)'
+                                : effectivePaymentStatus === 'PARTIAL'
+                                  ? 'var(--warn)'
+                                  : 'var(--danger)',
+                          }}
+                        >
+                          {effectivePaymentStatus === 'PAID'
+                            ? 'Fully Paid'
+                            : effectivePaymentStatus === 'PARTIAL'
+                              ? 'Partially Paid'
+                              : 'Not Paid'}
+                        </span>
+                      </div>
+                      <div className="f">
+                        <label>Lead Source</label>
+                        <span>{plat.label || lead.platform || 'Meta Lead Ads'}</span>
+                      </div>
+                      <div className="f">
+                        <label>Campaign</label>
+                        <span>{getLeadSourceLabel(lead).text}</span>
+                      </div>
+                    </div>
                   </section>
-                )}
-              </div>
-            ) : activeRelatedView === 'notes' ? (
-              <section className="card sec" id="inline-notes-section">
-                <div className="p-5 border-b border-slate-200 space-y-3">
+
+                  {/* Section 2: Payment Settlement */}
+                  <section className="card sec" id="payment-settlement">
+                    <h3>
+                      <span>Payment Settlement</span>
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingPaymentDetails((prev) => !prev)}
+                      >
+                        {isEditingPaymentDetails ? 'Close Remarks' : 'Edit Remarks'}
+                      </button>
+                    </h3>
+                    <div className="pay">
+                      <div className="seg">
+                        <button
+                          type="button"
+                          className={effectivePaymentStatus === 'UNPAID' ? 'on np' : ''}
+                          onClick={() => handleUpdatePaymentStatus('UNPAID')}
+                        >
+                          Not Paid
+                        </button>
+                        <button
+                          type="button"
+                          className={effectivePaymentStatus === 'PARTIAL' ? 'on pp' : ''}
+                          onClick={() => handleUpdatePaymentStatus('PARTIAL')}
+                        >
+                          Partially Paid
+                        </button>
+                        <button
+                          type="button"
+                          className={effectivePaymentStatus === 'PAID' ? 'on fp' : ''}
+                          onClick={() => handleUpdatePaymentStatus('PAID')}
+                        >
+                          Fully Paid
+                        </button>
+                      </div>
+
+                      <div className="amt">
+                        <div>
+                          <div className="sub">Client Budget</div>
+                          {isEditingBudget ? (
+                            <div className="flex items-center gap-2 mt-1">
+                              <input
+                                type="text"
+                                value={budgetInput}
+                                onChange={(e) => setBudgetInput(e.target.value)}
+                                placeholder="e.g. ₹5,00,000"
+                                className="border border-slate-300 rounded px-2 py-1 text-sm font-bold w-40"
+                                autoFocus
+                              />
+                              <button
+                                type="button"
+                                className="btn p text-xs py-1 px-2.5"
+                                onClick={() => handleUpdateBudget(budgetInput)}
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                className="btn text-xs py-1 px-2"
+                                onClick={() => {
+                                  setBudgetInput(lead.budgetRange && !isAcademicScore(lead.budgetRange) ? lead.budgetRange : '');
+                                  setIsEditingBudget(false);
+                                }}
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          ) : (
+                            <b>
+                              {lead.budgetRange && !isAcademicScore(lead.budgetRange)
+                                ? (formatCurrencyDisplay(lead.budgetRange) || lead.budgetRange)
+                                : 'Not Specified'}
+                            </b>
+                          )}
+                        </div>
+                        {!isEditingBudget && (
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() => setIsEditingBudget(true)}
+                          >
+                            {lead.budgetRange && !isAcademicScore(lead.budgetRange) ? 'Change Budget' : '+ Set Budget'}
+                          </button>
+                        )}
+                      </div>
+
+                      {isEditingPaymentDetails ? (
+                        <div className="mt-3 pt-3 border-t border-slate-100">
+                          <textarea
+                            value={paymentDetailsInput}
+                            onChange={(e) => setPaymentDetailsInput(e.target.value)}
+                            placeholder="Advance, payment schedule, or receipt remarks..."
+                          />
+                          <div className="flex justify-end gap-2 mt-2">
+                            <button
+                              type="button"
+                              className="btn p text-xs"
+                              onClick={() => handleUpdatePaymentDetails(paymentDetailsInput)}
+                            >
+                              Save Remarks
+                            </button>
+                            <button
+                              type="button"
+                              className="btn text-xs"
+                              onClick={() => setIsEditingPaymentDetails(false)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (lead as any).paymentDetails ? (
+                        <div className="mt-3 pt-3 border-t border-slate-100 text-xs text-slate-700">
+                          <span className="font-semibold text-slate-900 block mb-0.5">Payment Remarks:</span>
+                          {(lead as any).paymentDetails}
+                        </div>
+                      ) : null}
+                    </div>
+                  </section>
+
+                  {/* Section 3: Eligibility & Survey Responses */}
+                  <section className="card sec" id="eligibility-responses">
+                    <h3>
+                      <span>Eligibility &amp; Survey Responses</span>
+                      <span className="tag">Candidate Profile</span>
+                    </h3>
+                    <div className="fields">
+                      <div className="f">
+                        <label>Qualification</label>
+                        <span>{lead.educationalQualification || <span className="em">Not specified</span>}</span>
+                      </div>
+                      <div className="f">
+                        <label>Age Bracket</label>
+                        <span>{lead.age || <span className="em">Not specified</span>}</span>
+                      </div>
+                      <div className="f">
+                        <label>Working Status</label>
+                        <span className="capitalize">{lead.areYouWorking || <span className="em">Not specified</span>}</span>
+                      </div>
+                      <div className="f">
+                        <label>Score / CGPA</label>
+                        <span>{formatAcademicScore((lead as any).studentPercentage || (lead as any).cgpa) || <span className="em">Not specified</span>}</span>
+                      </div>
+                      <div className="f">
+                        <label>Confirmation</label>
+                        <span>{lead.leadConfirm || <span className="em">Confirmed</span>}</span>
+                      </div>
+                      <div className="f">
+                        <label>Interested</label>
+                        <span className="capitalize">{lead.areYouInterested || <span className="em">Yes</span>}</span>
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* Section 4: Lead Form Responses (every answer from the Meta Instant Form / export) */}
+                  <section className="card sec" id="form-responses">
+                    <h3>
+                      <span>Lead Form Responses</span>
+                      <span className="tag">
+                        {formResponses.length} answer{formResponses.length === 1 ? '' : 's'}
+                      </span>
+                    </h3>
+                    {formResponses.length === 0 ? (
+                      <p className="text-xs text-slate-400 px-5 py-3 leading-relaxed">
+                        No form answers were captured for this lead. Leads saved before form capture was added, and leads
+                        created by hand, don't have them.
+                      </p>
+                    ) : (
+                      <dl className="divide-y divide-slate-100 px-5 py-1">
+                        {formResponses.map((r, i) => (
+                          <div key={`${r.key}-${i}`} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-6">
+                            <dt className="text-xs sm:text-[13px] text-slate-600 leading-snug flex-1">
+                              {r.label}
+                            </dt>
+                            <dd className="shrink-0 text-left sm:text-right">
+                              <span className="text-[13px] font-semibold text-slate-900 break-words" title={r.value}>
+                                {humanizeAnswer(r.value)}
+                              </span>
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
+                  </section>
+
+                  {/* Section 5: Ad Attribution (campaign → ad set → ad → form → page) */}
+                  <section className="card sec" id="ad-attribution">
+                    <h3>
+                      <span>Ad Attribution</span>
+                      <span
+                        className="tag"
+                        title={
+                          origin.tone === 'organic'
+                            ? 'Meta reported this lead as organic (not from a paid ad).'
+                            : origin.tone === 'paid'
+                              ? 'This lead came from a paid ad.'
+                              : 'Meta did not report whether this lead was organic or paid.'
+                        }
+                      >
+                        {origin.text}
+                      </span>
+                    </h3>
+                    <div className="fields" style={{ gridTemplateColumns: '1fr', padding: '10px 20px 14px' }}>
+                      {attributionRows.map((row) => (
+                        <div key={row.label} className="f" style={{ gridTemplateColumns: '170px 1fr', alignItems: 'flex-start' }}>
+                          <label style={{ paddingTop: '2px' }}>{row.label}</label>
+                          <div className="min-w-0">
+                            <span
+                              className={`block select-text ${row.idIsValue ? 'font-mono text-[12px] text-slate-800' : 'text-[13px] font-semibold text-slate-900'}`}
+                              style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}
+                            >
+                              {row.value}
+                            </span>
+                            {row.metaId && (
+                              <div className="flex items-center gap-1.5 mt-0.5">
+                                {!row.idIsValue && <span className="font-mono text-[11px] text-slate-400">ID {row.metaId}</span>}
+                                <button
+                                  type="button"
+                                  onClick={() => copyMetaId(row.metaId!)}
+                                  className="text-[11px] font-semibold text-[#007aff] hover:underline cursor-pointer"
+                                >
+                                  {copiedMetaId === row.metaId ? 'Copied' : 'Copy'}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                      <div className="f" style={{ gridTemplateColumns: '170px 1fr' }}>
+                        <label>Submitted</label>
+                        <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}>
+                          {formatDate(lead.createdTime || (lead as any).createdAt)}
+                        </span>
+                      </div>
+                    </div>
+                  </section>
+                </>
+              )}
+            </main>
+
+            {/* Right Aside: Notes & WhatsApp Shortcuts */}
+            <aside>
+              {/* Notes Section */}
+              <section className="card sec" id="notes-section">
+                <h3>Notes</h3>
+                <div className="note-in">
                   <textarea
-                    rows={3}
+                    id="nt"
                     value={newNote}
                     onChange={(e) => setNewNote(e.target.value)}
                     placeholder="Add a note…"
-                    className="w-full p-3 text-[13px] text-slate-800 border border-slate-200 rounded-md focus:border-blue-500 focus:outline-none resize-y bg-white"
                   />
-                  <div className="flex justify-end">
+                  <div style={{ textAlign: 'right', marginTop: '8px' }}>
                     <button
                       type="button"
                       className="btn p"
+                      id="add"
                       disabled={!newNote.trim() || submittingNote}
                       onClick={handleAddNote}
                     >
@@ -2222,649 +2948,72 @@ export default function CandidateDetail() {
                     </button>
                   </div>
                 </div>
-                <div className="p-5 space-y-4">
+                <div className="nl" id="nl">
                   {notesHistory.length > 0 ? (
                     notesHistory.map((n, i) => (
-                      <div key={i} className="pl-3.5 border-l-2 border-blue-600 flex items-start justify-between gap-3">
-                        <div className="space-y-0.5 min-w-0">
-                          <div className="text-[12px] text-slate-500">
-                            {n.author || 'Counselor'} · {formatDate(n.date)}
-                          </div>
-                          <p className="text-[13px] text-slate-900 break-words">{n.note}</p>
+                      <div key={i} className="n">
+                        <div>
+                          <span>{n.author || 'Counselor'} · {formatDate(n.date)}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRemark(i)}
+                            title="Delete remark"
+                          >
+                            ✕
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteRemark(i)}
-                          title="Delete note"
-                          className="text-slate-400 hover:text-rose-600 text-xs px-1 cursor-pointer shrink-0"
-                        >
-                          ✕
-                        </button>
+                        <p>{n.note}</p>
                       </div>
                     ))
                   ) : (
-                    <p className="text-xs text-slate-400 py-6 text-center">No notes recorded yet</p>
+                    <p className="text-xs text-slate-400 py-3 text-center">No notes recorded yet</p>
                   )}
                 </div>
               </section>
-            ) : activeRelatedView === 'activity' ? (
-              <section className="card sec" id="inline-activity-section">
-                <div className="p-4 border-b border-slate-200 space-y-3">
-                  <div className="relative">
-                    <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={activitySearchQuery}
-                      onChange={(e) => setActivitySearchQuery(e.target.value)}
-                      placeholder="Search activity logs..."
-                      className="w-full h-9 !pl-9 pr-8 text-[13px] text-slate-900 border border-slate-200 rounded-md focus:border-blue-500 focus:outline-none bg-white"
-                    />
-                    {activitySearchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setActivitySearchQuery('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                      >
-                        <X size={13} />
-                      </button>
-                    )}
-                  </div>
 
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {[
-                      { id: 'ALL', label: 'All Events' },
-                      { id: 'STATUS_CHANGE', label: 'Stage Updates' },
-                      { id: 'DATA_MODIFY', label: 'Dossier Edits' },
-                      { id: 'REMARKS_ADDED', label: 'Counselor Notes' },
-                      { id: 'OUTREACH', label: 'Outreach' },
-                    ].map((tab) => {
-                      const active = activityFilterType === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => setActivityFilterType(tab.id)}
-                          className={`px-3 py-1.5 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#0066ff] text-white'
-                              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          {tab.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="p-4 space-y-4">
-                  {(() => {
-                    const filtered = activities.filter((act) => {
-                      if (activityFilterType !== 'ALL' && act.actionType !== activityFilterType) return false;
-                      if (!activitySearchQuery.trim()) return true;
-                      const q = activitySearchQuery.toLowerCase();
-                      return (
-                        act.userName?.toLowerCase().includes(q) ||
-                        act.title?.toLowerCase().includes(q) ||
-                        act.description?.toLowerCase().includes(q) ||
-                        act.fieldChanged?.toLowerCase().includes(q)
-                      );
-                    });
-
-                    if (filtered.length === 0) {
-                      return (
-                        <p className="text-xs text-slate-400 py-8 text-center">
-                          No matching activity events found
-                        </p>
-                      );
+              {/* WhatsApp Shortcuts */}
+              <section className="card sec">
+                <h3>WhatsApp Shortcuts</h3>
+                <div className="wa">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openWhatsAppWithText(
+                        `Hello ${lead.customerName || 'Candidate'}, greetings from our Overseas Visa Consultancy! We received your inquiry regarding our international ${lead.visaType === 'WORK_VISA' ? 'Work Visa' : 'Study Visa'
+                        } programs. Are you available for a brief discussion regarding eligibility and visa requirements?`
+                      )
                     }
-
-                    return filtered.map((act, idx) => (
-                      <div key={act.id || idx} className="pl-3.5 border-l-2 border-blue-600 space-y-1">
-                        <div className="flex items-center justify-between gap-2 text-[12px]">
-                          <span className="font-semibold text-slate-900">
-                            {act.userName || 'System'}
-                          </span>
-                          <span className="text-slate-500">{formatDate(act.createdAt || act.timestamp)}</span>
-                        </div>
-                        <div className="text-[13px] font-semibold text-slate-900">{act.title}</div>
-                        {act.description && (
-                          <div className="text-[13px] text-slate-600">{act.description}</div>
-                        )}
-                      </div>
-                    ));
-                  })()}
+                  >
+                    Intro &amp; greeting
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openWhatsAppWithText(
+                        `Dear ${lead.customerName || 'Candidate'}, following our counseling discussion regarding your ${lead.visaType === 'WORK_VISA' ? 'Work Visa' : 'Study Visa'
+                        } application, please share your updated resume/CV, highest educational certificates, and passport copy so our team can evaluate your profile.`
+                      )
+                    }
+                  >
+                    Request documents
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openWhatsAppWithText(
+                        `Hello ${lead.customerName || 'Candidate'}, this is a gentle reminder regarding the processing fee and enrollment advance for your ${lead.visaType === 'WORK_VISA' ? 'Work Visa' : 'Study Visa'
+                        } application. Please let us know once transferred so we can proceed with your dossier.`
+                      )
+                    }
+                  >
+                    Payment reminder
+                  </button>
                 </div>
               </section>
-            ) : activeRelatedView === 'calls' ? (
-              <LeadCallLogsTab
-                leadIdOrToken={resolvedLeadId || lead.id}
-                onCountChange={setCallLogsCount}
-              />
-            ) : activeRelatedView === 'documents' ? (
-              <section className="card sec" id="inline-documents-section">
-                <input
-                  ref={docFileInputRef}
-                  type="file"
-                  className="hidden"
-                  onChange={handleUploadCandidateDoc}
-                />
-                <div className="p-5 border-b border-slate-200 flex flex-wrap items-end justify-between gap-4">
-                  <div className="space-y-1.5">
-                    <label htmlFor="cand-doc-type" className="block text-[12px] font-medium text-slate-500">
-                      Document Type
-                    </label>
-                    <DocumentTypeSelect
-                      id="cand-doc-type"
-                      value={docTypeInput}
-                      onChange={setDocTypeInput}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    disabled={uploadingDoc}
-                    onClick={() => docFileInputRef.current?.click()}
-                    className="btn p inline-flex items-center gap-1.5"
-                  >
-                    {uploadingDoc ? (
-                      <DotsLoader size="xs" label="Uploading…" />
-                    ) : (
-                      <>
-                        <Upload size={14} />
-                        <span>Upload Document</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                {uploadingDoc && (
-                  <div className="px-6 py-4 bg-slate-50/70 border-b border-slate-100 flex items-center justify-center">
-                    <DotsLoader size="sm" label="Uploading document..." />
-                  </div>
-                )}
-
-                {candidateDocs.length === 0 ? (
-                  <div className="py-12 px-6 text-center space-y-1.5">
-                    <h4 className="text-[14px] font-semibold text-slate-900">No Documents Uploaded</h4>
-                    <p className="text-[13px] text-slate-500 max-w-md mx-auto">
-                      Upload passports, resumes, academic transcripts, or visa documents for this candidate.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="divide-y divide-slate-100">
-                    {candidateDocs.map((doc) => (
-                      <div key={doc.id} className="px-5 py-3.5 flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-8 h-8 rounded bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
-                            <FileText size={16} />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-[13px] font-semibold text-slate-900 truncate">{doc.name}</div>
-                            <div className="text-[11px] text-slate-500">
-                              {doc.docType} · {formatDate(doc.uploadedAt)}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedPreviewDoc(doc)}
-                            className="btn inline-flex items-center gap-1 cursor-pointer"
-                            title="Preview document securely inside application"
-                          >
-                            <Eye size={12} />
-                            <span>View</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCandidateDoc(doc.id)}
-                            className="btn text-rose-600 cursor-pointer"
-                            title="Delete document"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-            ) : (
-              <>
-            {/* Section 1: Lead Information */}
-            <section className="card sec" id="lead-info">
-              <h3>
-                <span>Lead Information</span>
-                <button type="button" onClick={handleOpenEdit}>
-                  Edit
-                </button>
-              </h3>
-              <div className="fields">
-                <div className="f">
-                  <label>Lead Name</label>
-                  <span>{lead.customerName || '—'}</span>
-                </div>
-                <div className="f">
-                  <label>Phone</label>
-                  <span>
-                    {lead.phoneNumber || '—'}{' '}
-                    {lead.phoneNumber && (
-                      <>
-                        · <button type="button" onClick={handleCopyPhone}>{copiedPhone ? 'Copied!' : 'Copy'}</button>
-                      </>
-                    )}
-                  </span>
-                </div>
-                <div className="f">
-                  <label>Email</label>
-                  <span>
-                    {lead.email ? (
-                      <a href={`mailto:${lead.email}`}>{lead.email}</a>
-                    ) : (
-                      <span className="em">Not provided</span>
-                    )}
-                  </span>
-                </div>
-                <div className="f">
-                  <label>City / Location</label>
-                  <span>{lead.city || lead.location || '—'}</span>
-                </div>
-                <div className="f">
-                  <label>Lead Owner</label>
-                  <select
-                    value={lead.assignedTo || ''}
-                    onChange={(e) => handleAssignStaff(e.target.value)}
-                    disabled={assigningStaff || !isAdmin}
-                  >
-                    <option value="">Unassigned (General Pool)</option>
-                    {availableStaff.map((staff) => (
-                      <option key={staff.login} value={staff.login}>
-                        {staff.name || staff.login}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="f">
-                  <label>Visa Type</label>
-                  <span>
-                    {lead.visaType === 'WORK_VISA'
-                      ? 'Work Visa'
-                      : lead.visaType === 'STUDY_VISA'
-                      ? 'Study Visa'
-                      : 'Other Visa'}
-                  </span>
-                </div>
-                <div className="f">
-                  <label>Client Budget</label>
-                  <span>
-                    {lead.budgetRange && !isAcademicScore(lead.budgetRange) ? (
-                      formatCurrencyDisplay(lead.budgetRange) || lead.budgetRange
-                    ) : (
-                      <span className="em">Not specified</span>
-                    )}
-                  </span>
-                </div>
-                <div className="f">
-                  <label>Payment Status</label>
-                  <span
-                    style={{
-                      color:
-                        effectivePaymentStatus === 'PAID'
-                          ? 'var(--done)'
-                          : effectivePaymentStatus === 'PARTIAL'
-                          ? 'var(--warn)'
-                          : 'var(--danger)',
-                    }}
-                  >
-                    {effectivePaymentStatus === 'PAID'
-                      ? 'Fully Paid'
-                      : effectivePaymentStatus === 'PARTIAL'
-                      ? 'Partially Paid'
-                      : 'Not Paid'}
-                  </span>
-                </div>
-                <div className="f">
-                  <label>Lead Source</label>
-                  <span>{plat.label || lead.platform || 'Meta Lead Ads'}</span>
-                </div>
-                <div className="f">
-                  <label>Campaign</label>
-                  <span>{getLeadSourceLabel(lead).text}</span>
-                </div>
-              </div>
-            </section>
-
-            {/* Section 2: Payment Settlement */}
-            <section className="card sec" id="payment-settlement">
-              <h3>
-                <span>Payment Settlement</span>
-                <button
-                  type="button"
-                  onClick={() => setIsEditingPaymentDetails((prev) => !prev)}
-                >
-                  {isEditingPaymentDetails ? 'Close Remarks' : 'Edit Remarks'}
-                </button>
-              </h3>
-              <div className="pay">
-                <div className="seg">
-                  <button
-                    type="button"
-                    className={effectivePaymentStatus === 'UNPAID' ? 'on np' : ''}
-                    onClick={() => handleUpdatePaymentStatus('UNPAID')}
-                  >
-                    Not Paid
-                  </button>
-                  <button
-                    type="button"
-                    className={effectivePaymentStatus === 'PARTIAL' ? 'on pp' : ''}
-                    onClick={() => handleUpdatePaymentStatus('PARTIAL')}
-                  >
-                    Partially Paid
-                  </button>
-                  <button
-                    type="button"
-                    className={effectivePaymentStatus === 'PAID' ? 'on fp' : ''}
-                    onClick={() => handleUpdatePaymentStatus('PAID')}
-                  >
-                    Fully Paid
-                  </button>
-                </div>
-
-                <div className="amt">
-                  <div>
-                    <div className="sub">Client Budget</div>
-                    {isEditingBudget ? (
-                      <div className="flex items-center gap-2 mt-1">
-                        <input
-                          type="text"
-                          value={budgetInput}
-                          onChange={(e) => setBudgetInput(e.target.value)}
-                          placeholder="e.g. ₹5,00,000"
-                          className="border border-slate-300 rounded px-2 py-1 text-sm font-bold w-40"
-                          autoFocus
-                        />
-                        <button
-                          type="button"
-                          className="btn p text-xs py-1 px-2.5"
-                          onClick={() => handleUpdateBudget(budgetInput)}
-                        >
-                          Save
-                        </button>
-                        <button
-                          type="button"
-                          className="btn text-xs py-1 px-2"
-                          onClick={() => {
-                            setBudgetInput(lead.budgetRange && !isAcademicScore(lead.budgetRange) ? lead.budgetRange : '');
-                            setIsEditingBudget(false);
-                          }}
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    ) : (
-                      <b>
-                        {lead.budgetRange && !isAcademicScore(lead.budgetRange)
-                          ? (formatCurrencyDisplay(lead.budgetRange) || lead.budgetRange)
-                          : 'Not Specified'}
-                      </b>
-                    )}
-                  </div>
-                  {!isEditingBudget && (
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => setIsEditingBudget(true)}
-                    >
-                      {lead.budgetRange && !isAcademicScore(lead.budgetRange) ? 'Change Budget' : '+ Set Budget'}
-                    </button>
-                  )}
-                </div>
-
-                {isEditingPaymentDetails ? (
-                  <div className="mt-3 pt-3 border-t border-slate-100">
-                    <textarea
-                      value={paymentDetailsInput}
-                      onChange={(e) => setPaymentDetailsInput(e.target.value)}
-                      placeholder="Advance, payment schedule, or receipt remarks..."
-                    />
-                    <div className="flex justify-end gap-2 mt-2">
-                      <button
-                        type="button"
-                        className="btn p text-xs"
-                        onClick={() => handleUpdatePaymentDetails(paymentDetailsInput)}
-                      >
-                        Save Remarks
-                      </button>
-                      <button
-                        type="button"
-                        className="btn text-xs"
-                        onClick={() => setIsEditingPaymentDetails(false)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                ) : (lead as any).paymentDetails ? (
-                  <div className="mt-3 pt-3 border-t border-slate-100 text-xs text-slate-700">
-                    <span className="font-semibold text-slate-900 block mb-0.5">Payment Remarks:</span>
-                    {(lead as any).paymentDetails}
-                  </div>
-                ) : null}
-              </div>
-            </section>
-
-            {/* Section 3: Eligibility & Survey Responses */}
-            <section className="card sec" id="eligibility-responses">
-              <h3>
-                <span>Eligibility &amp; Survey Responses</span>
-                <span className="tag">Candidate Profile</span>
-              </h3>
-              <div className="fields">
-                <div className="f">
-                  <label>Qualification</label>
-                  <span>{lead.educationalQualification || <span className="em">Not specified</span>}</span>
-                </div>
-                <div className="f">
-                  <label>Age Bracket</label>
-                  <span>{lead.age || <span className="em">Not specified</span>}</span>
-                </div>
-                <div className="f">
-                  <label>Working Status</label>
-                  <span className="capitalize">{lead.areYouWorking || <span className="em">Not specified</span>}</span>
-                </div>
-                <div className="f">
-                  <label>Score / CGPA</label>
-                  <span>{formatAcademicScore((lead as any).studentPercentage || (lead as any).cgpa) || <span className="em">Not specified</span>}</span>
-                </div>
-                <div className="f">
-                  <label>Confirmation</label>
-                  <span>{lead.leadConfirm || <span className="em">Confirmed</span>}</span>
-                </div>
-                <div className="f">
-                  <label>Interested</label>
-                  <span className="capitalize">{lead.areYouInterested || <span className="em">Yes</span>}</span>
-                </div>
-              </div>
-            </section>
-
-            {/* Section 4: Lead Form Responses (every answer from the Meta Instant Form / export) */}
-            <section className="card sec" id="form-responses">
-              <h3>
-                <span>Lead Form Responses</span>
-                <span className="tag">
-                  {formResponses.length} answer{formResponses.length === 1 ? '' : 's'}
-                </span>
-              </h3>
-              {formResponses.length === 0 ? (
-                <p className="text-xs text-slate-400 px-5 py-3 leading-relaxed">
-                  No form answers were captured for this lead. Leads saved before form capture was added, and leads
-                  created by hand, don't have them.
-                </p>
-              ) : (
-                <dl className="divide-y divide-slate-100 px-5 py-1">
-                  {formResponses.map((r, i) => (
-                    <div key={`${r.key}-${i}`} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-6">
-                      <dt className="text-xs sm:text-[13px] text-slate-600 leading-snug flex-1">
-                        {r.label}
-                      </dt>
-                      <dd className="shrink-0 text-left sm:text-right">
-                        <span className="text-[13px] font-semibold text-slate-900 break-words" title={r.value}>
-                          {humanizeAnswer(r.value)}
-                        </span>
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-            </section>
-
-            {/* Section 5: Ad Attribution (campaign → ad set → ad → form → page) */}
-            <section className="card sec" id="ad-attribution">
-              <h3>
-                <span>Ad Attribution</span>
-                <span
-                  className="tag"
-                  title={
-                    origin.tone === 'organic'
-                      ? 'Meta reported this lead as organic (not from a paid ad).'
-                      : origin.tone === 'paid'
-                        ? 'This lead came from a paid ad.'
-                        : 'Meta did not report whether this lead was organic or paid.'
-                  }
-                >
-                  {origin.text}
-                </span>
-              </h3>
-              <div className="fields" style={{ gridTemplateColumns: '1fr', padding: '10px 20px 14px' }}>
-                {attributionRows.map((row) => (
-                  <div key={row.label} className="f" style={{ gridTemplateColumns: '170px 1fr', alignItems: 'flex-start' }}>
-                    <label style={{ paddingTop: '2px' }}>{row.label}</label>
-                    <div className="min-w-0">
-                      <span
-                        className={`block select-text ${row.idIsValue ? 'font-mono text-[12px] text-slate-800' : 'text-[13px] font-semibold text-slate-900'}`}
-                        style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}
-                      >
-                        {row.value}
-                      </span>
-                      {row.metaId && (
-                        <div className="flex items-center gap-1.5 mt-0.5">
-                          {!row.idIsValue && <span className="font-mono text-[11px] text-slate-400">ID {row.metaId}</span>}
-                          <button
-                            type="button"
-                            onClick={() => copyMetaId(row.metaId!)}
-                            className="text-[11px] font-semibold text-[#007aff] hover:underline cursor-pointer"
-                          >
-                            {copiedMetaId === row.metaId ? 'Copied' : 'Copy'}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-                <div className="f" style={{ gridTemplateColumns: '170px 1fr' }}>
-                  <label>Submitted</label>
-                  <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}>
-                    {formatDate(lead.createdTime || (lead as any).createdAt)}
-                  </span>
-                </div>
-              </div>
-            </section>
-              </>
-            )}
-          </main>
-
-          {/* Right Aside: Notes & WhatsApp Shortcuts */}
-          <aside>
-            {/* Notes Section */}
-            <section className="card sec" id="notes-section">
-              <h3>Notes</h3>
-              <div className="note-in">
-                <textarea
-                  id="nt"
-                  value={newNote}
-                  onChange={(e) => setNewNote(e.target.value)}
-                  placeholder="Add a note…"
-                />
-                <div style={{ textAlign: 'right', marginTop: '8px' }}>
-                  <button
-                    type="button"
-                    className="btn p"
-                    id="add"
-                    disabled={!newNote.trim() || submittingNote}
-                    onClick={handleAddNote}
-                  >
-                    {submittingNote ? 'Adding…' : 'Add Note'}
-                  </button>
-                </div>
-              </div>
-              <div className="nl" id="nl">
-                {notesHistory.length > 0 ? (
-                  notesHistory.map((n, i) => (
-                    <div key={i} className="n">
-                      <div>
-                        <span>{n.author || 'Counselor'} · {formatDate(n.date)}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteRemark(i)}
-                          title="Delete remark"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                      <p>{n.note}</p>
-                    </div>
-                  ))
-                ) : (
-                  <p className="text-xs text-slate-400 py-3 text-center">No notes recorded yet</p>
-                )}
-              </div>
-            </section>
-
-            {/* WhatsApp Shortcuts */}
-            <section className="card sec">
-              <h3>WhatsApp Shortcuts</h3>
-              <div className="wa">
-                <button
-                  type="button"
-                  onClick={() =>
-                    openWhatsAppWithText(
-                      `Hello ${lead.customerName || 'Candidate'}, greetings from our Overseas Visa Consultancy! We received your inquiry regarding our international ${
-                        lead.visaType === 'WORK_VISA' ? 'Work Visa' : 'Study Visa'
-                      } programs. Are you available for a brief discussion regarding eligibility and visa requirements?`
-                    )
-                  }
-                >
-                  Intro &amp; greeting
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    openWhatsAppWithText(
-                      `Dear ${lead.customerName || 'Candidate'}, following our counseling discussion regarding your ${
-                        lead.visaType === 'WORK_VISA' ? 'Work Visa' : 'Study Visa'
-                      } application, please share your updated resume/CV, highest educational certificates, and passport copy so our team can evaluate your profile.`
-                    )
-                  }
-                >
-                  Request documents
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    openWhatsAppWithText(
-                      `Hello ${lead.customerName || 'Candidate'}, this is a gentle reminder regarding the processing fee and enrollment advance for your ${
-                        lead.visaType === 'WORK_VISA' ? 'Work Visa' : 'Study Visa'
-                      } application. Please let us know once transferred so we can proceed with your dossier.`
-                    )
-                  }
-                >
-                  Payment reminder
-                </button>
-              </div>
-            </section>
-          </aside>
+            </aside>
+          </div>
         </div>
-      </div>
+        </div>
       </div>
       {/* Edit Candidate Details Modal (Apple HIG Glass Sheet UI) */}
       {showEditModal && (
@@ -3119,15 +3268,13 @@ export default function CandidateDetail() {
                   {[
                     {
                       label: 'Initial Consultation',
-                      text: `Hello ${cleanCandidateName(lead.customerName || lead.fullName)}, greetings from SSA SalesHub! We received your inquiry regarding our international ${
-                        lead.visaType === 'WORK_VISA' ? 'Work Visa' : lead.visaType === 'STUDY_VISA' ? 'Study Visa' : 'visa'
-                      } programs. Are you available for a brief discussion regarding eligibility and visa requirements?`,
+                      text: `Hello ${cleanCandidateName(lead.customerName || lead.fullName)}, greetings from SSA SalesHub! We received your inquiry regarding our international ${lead.visaType === 'WORK_VISA' ? 'Work Visa' : lead.visaType === 'STUDY_VISA' ? 'Study Visa' : 'visa'
+                        } programs. Are you available for a brief discussion regarding eligibility and visa requirements?`,
                     },
                     {
                       label: 'Doc Request',
-                      text: `Dear ${cleanCandidateName(lead.customerName || lead.fullName)}, following our counseling discussion regarding your ${
-                        lead.visaType === 'WORK_VISA' ? 'Work Visa' : lead.visaType === 'STUDY_VISA' ? 'Study Visa' : 'visa'
-                      } application, please share your updated resume/CV, highest educational certificates, and passport copy so our team can evaluate your profile.`,
+                      text: `Dear ${cleanCandidateName(lead.customerName || lead.fullName)}, following our counseling discussion regarding your ${lead.visaType === 'WORK_VISA' ? 'Work Visa' : lead.visaType === 'STUDY_VISA' ? 'Study Visa' : 'visa'
+                        } application, please share your updated resume/CV, highest educational certificates, and passport copy so our team can evaluate your profile.`,
                     },
                     {
                       label: 'Follow-up Call',
@@ -3135,9 +3282,8 @@ export default function CandidateDetail() {
                     },
                     {
                       label: 'Fee Confirmation',
-                      text: `Hello ${cleanCandidateName(lead.customerName || lead.fullName)}, this is a gentle reminder regarding the processing fee and enrollment advance for your ${
-                        lead.visaType === 'WORK_VISA' ? 'Work Visa' : lead.visaType === 'STUDY_VISA' ? 'Study Visa' : 'visa'
-                      } application. Please let us know once transferred so we can proceed with your dossier.`,
+                      text: `Hello ${cleanCandidateName(lead.customerName || lead.fullName)}, this is a gentle reminder regarding the processing fee and enrollment advance for your ${lead.visaType === 'WORK_VISA' ? 'Work Visa' : lead.visaType === 'STUDY_VISA' ? 'Study Visa' : 'visa'
+                        } application. Please let us know once transferred so we can proceed with your dossier.`,
                     },
                   ].map((tpl) => (
                     <button
@@ -3284,6 +3430,131 @@ export default function CandidateDetail() {
           </div>
         );
       })()}
+
+      {/* Call result modal */}
+      {showCallOutcomeModal && lead && (
+        <div className="ios-modal-backdrop animate-in fade-in duration-200" onClick={() => setShowCallOutcomeModal(false)}>
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white shadow-xl my-auto overflow-hidden"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 pt-5 pb-2">
+              <h3 className="text-[18px] font-semibold text-slate-900">How did the call go?</h3>
+              <p className="mt-1 text-[13px] text-slate-500">{lead.customerName || lead.fullName} · {lead.phoneNumber}</p>
+            </div>
+            <div className="px-5 pb-2 max-h-[65vh] overflow-y-auto">
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                {([
+                  ['NO_ANSWER', 'Not answered'],
+                  ['BUSY', 'Busy'],
+                  ['SWITCHED_OFF', 'Switched off / not reachable'],
+                  ['WRONG_NUMBER', 'Wrong number'],
+                  ['CONNECTED', 'Spoke to the customer'],
+                  ['NOT_INTERESTED', 'Not interested'],
+                ] as [string, string][]).map(([val, label]) => (
+                  <label key={val} className="flex cursor-pointer items-center gap-3 px-3 py-2.5 text-[14px] text-slate-900">
+                    <input
+                      type="radio"
+                      name="call-outcome"
+                      checked={callOutcome === val}
+                      onChange={() => setCallOutcome(val)}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+              <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[15px] font-semibold text-slate-900">Call again later</div>
+                    <div className="text-[12px] text-slate-500">Get a reminder to call this customer</div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={remindChoice !== 'NONE'}
+                    aria-label="Remind me to call again"
+                    onClick={() => setRemindChoice(remindChoice === 'NONE' ? 'H1' : 'NONE')}
+                    className={`relative h-[28px] w-[48px] shrink-0 rounded-full transition-colors cursor-pointer ${remindChoice !== 'NONE' ? 'bg-[#34c759]' : 'bg-slate-300'}`}
+                  >
+                    <span
+                      className={`absolute top-[2px] h-[24px] w-[24px] rounded-full bg-white shadow transition-all ${remindChoice !== 'NONE' ? 'left-[22px]' : 'left-[2px]'}`}
+                    />
+                  </button>
+                </div>
+                {remindChoice !== 'NONE' && (() => {
+                  const fmt = (d: Date) => d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true });
+                  const h1 = new Date(Date.now() + 3600000);
+                  const h3 = new Date(Date.now() + 3 * 3600000);
+                  const tom = new Date();
+                  tom.setDate(tom.getDate() + 1);
+                  tom.setHours(10, 0, 0, 0);
+                  const opts: [string, string, string][] = [
+                    ['H1', '1 hour', fmt(h1)],
+                    ['H3', '3 hours', fmt(h3)],
+                    ['TOM', 'Tomorrow', fmt(tom)],
+                    ['PICK', 'Pick time', 'Choose'],
+                  ];
+                  return (
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      {opts.map(([val, label, sub]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => {
+                            setRemindChoice(val);
+                            if (val === 'PICK' && !callCallbackDate) {
+                              const t = new Date();
+                              t.setDate(t.getDate() + 1);
+                              setCallCallbackDate(toLocalDateString(t));
+                            }
+                          }}
+                          className={`rounded-xl border-2 bg-white px-3 py-2.5 text-left cursor-pointer transition-colors ${
+                            remindChoice === val ? 'border-[#007aff]' : 'border-transparent shadow-sm ring-1 ring-slate-200 hover:ring-slate-300'
+                          }`}
+                        >
+                          <span className="block text-[14px] font-semibold text-slate-900">{label}</span>
+                          <span className="block text-[12px] text-slate-500">{sub}</span>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+              {remindChoice === 'PICK' && (
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <input
+                    type="date"
+                    aria-label="Callback date"
+                    value={callCallbackDate}
+                    onChange={(e) => setCallCallbackDate(e.target.value)}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-[13px]"
+                  />
+                  <TimePicker12Hour
+                    value={callCallbackTime}
+                    onChange={(t) => setCallCallbackTime(t)}
+                    className="bg-white border-slate-300 px-3 py-2 text-[13px] rounded-lg"
+                  />
+                </div>
+              )}
+              <textarea
+                aria-label="Call notes"
+                title="Note (optional)"
+                value={callNotes}
+                onChange={(e) => setCallNotes(e.target.value)}
+                rows={2}
+                className="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-[13px]"
+              /> <p className="mt-1 text-[12px] text-slate-400">Note is optional. Not answered, busy, switched off and wrong number keep the same stage.</p>
+            </div>
+            <div className="mt-2 flex justify-end gap-2 border-t border-slate-100 px-5 py-3">
+              <button type="button" onClick={() => setShowCallOutcomeModal(false)} className="rounded-lg px-4 py-2 text-[14px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer">Cancel</button>
+              <button type="button" disabled={savingCallOutcome} onClick={handleSaveCallOutcome} className="rounded-lg bg-[#007aff] px-4 py-2 text-[14px] font-semibold text-white hover:bg-[#0062cc] disabled:opacity-50 cursor-pointer">{savingCallOutcome ? 'Saving…' : 'Save'}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Candidate Activity & Audit Logs Modal */}
       {lead && (
@@ -3669,8 +3940,8 @@ export default function CandidateDetail() {
                 {meetSendWhatsApp && lead.phoneNumber
                   ? `WhatsApp: ${lead.phoneNumber}`
                   : meetSendEmail && lead.email
-                  ? `Email: ${lead.email}`
-                  : 'Manual'}
+                    ? `Email: ${lead.email}`
+                    : 'Manual'}
               </span>
               <div className="flex items-center gap-2 shrink-0">
                 <button

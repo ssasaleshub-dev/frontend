@@ -37,7 +37,6 @@ import {
   Mail,
   AlertTriangle,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import IosLeadList, { IosPlatformSquircle } from '../components/leads/IosLeadList';
 import { LeadsMobileSkeleton, LeadsTableSkeleton, SkeletonBlock, SkeletonCircle } from '../components/common/SkeletonLoader';
 import crmService, { readLeadPreferenceField } from '../services/api/crmService';
@@ -348,6 +347,18 @@ export default function Leads() {
   const [searchTerm, setSearchTerm] = useState<string>(searchParams.get('search') || '');
   const [statusFilter, setStatusFilter] = useState<string>(searchParams.get('status') || 'ALL');
   const [platformFilter, setPlatformFilter] = useState<string>('ALL');
+  const [callResultFilter, setCallResultFilter] = useState<string>('ALL');
+  const CALL_RESULT_OPTIONS: Array<[string, string]> = [
+    ['ALL', 'Call result: all'],
+    ['NONE', 'No call result yet'],
+    ['not answered', 'Not answered'],
+    ['busy', 'Busy'],
+    ['switched off', 'Switched off'],
+    ['wrong number', 'Wrong number'],
+    ['connected', 'Spoke to customer'],
+    ['callback requested', 'Call back later'],
+    ['not interested', 'Not interested'],
+  ];
   const [visaTypeFilter, setVisaTypeFilter] = useState<string>(() => {
     const queryParam = searchParams.get('visaType');
     if (queryParam) return queryParam;
@@ -1018,7 +1029,18 @@ export default function Leads() {
         const campMatch = (lead.campaignName || '').toLowerCase().includes(query);
         const qualMatch = (lead.educationalQualification || '').toLowerCase().includes(query);
         const idMatch = String(lead.id).includes(query) || (lead.externalId || '').toLowerCase().includes(query);
-        if (!(nameMatch || phoneMatch || emailMatch || cityMatch || campMatch || qualMatch || idMatch)) {
+        const notesMatch = (lead.notes || '').toLowerCase().includes(query);
+        if (!(nameMatch || phoneMatch || emailMatch || cityMatch || campMatch || qualMatch || idMatch || notesMatch)) {
+          return false;
+        }
+      }
+
+      // Call result (from the call popup, saved in notes as "[Call Outcome: ...]")
+      if (callResultFilter !== 'ALL') {
+        const n = (lead.notes || '').toLowerCase();
+        if (callResultFilter === 'NONE') {
+          if (n.includes('[call outcome:')) return false;
+        } else if (!n.includes('[call outcome: ' + callResultFilter)) {
           return false;
         }
       }
@@ -1137,12 +1159,12 @@ export default function Leads() {
     });
 
     return result;
-  }, [deskAndPlatformScopedLeads, statusFilter, searchTerm, sortBy, columnFilters, budgetMetaByLeadId]);
+  }, [deskAndPlatformScopedLeads, statusFilter, searchTerm, callResultFilter, sortBy, columnFilters, budgetMetaByLeadId]);
 
   // Reset to page 1 on filter changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, statusFilter, platformFilter, visaTypeFilter, pageSize, columnFilters]);
+  }, [searchTerm, statusFilter, platformFilter, callResultFilter, visaTypeFilter, pageSize, columnFilters]);
 
   // 3. Pagination Slicing for 1000s of records
   const totalPages = Math.ceil(filteredLeads.length / pageSize) || 1;
@@ -1476,8 +1498,9 @@ export default function Leads() {
     });
 
     const reader = new FileReader();
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
       try {
+        const XLSX = await import('xlsx');
         const bstr = evt.target?.result;
         const wb = XLSX.read(bstr, { type: 'binary' });
         const wsname = wb.SheetNames[0];
@@ -1660,7 +1683,8 @@ export default function Leads() {
     reader.readAsBinaryString(file);
   };
 
-  const handleDownloadSampleTemplate = () => {
+  const handleDownloadSampleTemplate = async () => {
+    const XLSX = await import('xlsx');
     const sampleRows = [
       {
         id: '1282110291197702',
@@ -2294,6 +2318,19 @@ export default function Leads() {
             </div>
           </div>
 
+          <div style={{ padding: '0 14px 8px' }}>
+            <select
+              aria-label="Call result"
+              value={callResultFilter}
+              onChange={(e) => setCallResultFilter(e.target.value)}
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 !py-0 h-[34px] !text-[13px] text-slate-800"
+            >
+              {CALL_RESULT_OPTIONS.map(([v, l]) => (
+                <option key={v} value={v}>{l}</option>
+              ))}
+            </select>
+          </div>
+
           {/* Summary */}
           <div className="sum">
             <span id="sm">
@@ -2306,6 +2343,7 @@ export default function Leads() {
                   visaTypeFilter !== 'ALL' ||
                   sortBy !== 'NEWEST' ||
                   statusFilter !== 'ALL' ||
+                  callResultFilter !== 'ALL' ||
                   searchTerm.trim().length > 0
                     ? 'visible'
                     : 'hidden',
@@ -2316,6 +2354,7 @@ export default function Leads() {
                 setPlatformFilter('ALL');
                 setSortBy('NEWEST');
                 setSearchTerm('');
+                setCallResultFilter('ALL');
               }}
             >
               Reset filters
@@ -2577,6 +2616,17 @@ export default function Leads() {
               </button>
             )}
           </div>
+
+          <select
+            aria-label="Call result"
+            value={callResultFilter}
+            onChange={(e) => setCallResultFilter(e.target.value)}
+            className="hidden md:block h-[36px] shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2 text-xs text-slate-800"
+          >
+            {CALL_RESULT_OPTIONS.map(([v, l]) => (
+              <option key={v} value={v}>{l}</option>
+            ))}
+          </select>
 
           {/* Filter Toggle Button (Mobile) */}
           <button

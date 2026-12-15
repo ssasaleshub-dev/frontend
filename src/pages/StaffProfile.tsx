@@ -49,6 +49,18 @@ export default function StaffProfile() {
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [showPersonalInfo, setShowPersonalInfo] = useState(false);
   const [showCallTracking, setShowCallTracking] = useState(false);
+  // Wide screens: left menu picks which section shows on the right
+  const [section, setSection] = useState<string>('personal');
+  const [isWide, setIsWide] = useState<boolean>(
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 841px)').matches : true
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 841px)');
+    const onChange = () => setIsWide(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  const show = (id: string) => !isWide || section === id;
   const [editFullName, setEditFullName] = useState(displayName);
   const [editEmail, setEditEmail] = useState(user?.email || '');
   const [savingProfile, setSavingProfile] = useState(false);
@@ -589,8 +601,41 @@ export default function StaffProfile() {
             >
               @{userId}
             </span>
-            <span className="chip b">{isAdmin ? 'Administrator' : badgeInfo.displayText}</span>
           </div>
+
+          {isWide && (
+            <nav className="mt-4 border-t border-[#e3e6ea] pt-2 text-left" aria-label="Profile sections">
+              {([
+                ['personal', 'Personal Information'],
+                ...(!isAdmin ? [['attendance', 'Attendance']] : []),
+                ['calls', 'Call Tracking & Recordings'],
+                ['notifications', 'Notifications'],
+                ['appearance', 'Appearance'],
+                ...(isAdmin ? [['visibility', 'Lead visibility']] : []),
+                ['tone', 'Reminder tone'],
+                ['security', 'Security'],
+              ] as [string, string][]).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setSection(id)}
+                  className={`block w-full rounded-md px-3 py-2.5 text-left text-[14px] cursor-pointer ${
+                    section === id ? 'bg-[#e7f0ff] font-semibold text-[#0866ff]' : 'text-[#172B4D] hover:bg-slate-50'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="mt-1 block w-full rounded-md px-3 py-2.5 text-left text-[14px] font-medium text-red-600 hover:bg-red-50 cursor-pointer"
+              >
+                Sign out
+              </button>
+              <div className="px-3 pt-1 text-[12px] text-slate-400">v1.0.66</div>
+            </nav>
+          )}
 
           <div className="links">
             {isAdmin ? (
@@ -661,15 +706,17 @@ export default function StaffProfile() {
         {/* Right Main Column */}
         <main>
           {/* Section 1: Personal Information */}
+          {show('personal') && (
+          <>
           <section className="card sec">
             <div
               className="hd"
-              style={{ cursor: 'pointer', borderBottom: showPersonalInfo ? undefined : 'none' }}
-              onClick={() => !isEditingProfile && setShowPersonalInfo((open) => !open)}
+              style={{ cursor: isWide ? 'default' : 'pointer', borderBottom: (isWide || showPersonalInfo) ? undefined : 'none' }}
+              onClick={() => !isWide && !isEditingProfile && setShowPersonalInfo((open) => !open)}
             >
               <h3>Personal Information</h3>
               <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                {showPersonalInfo && !isEditingProfile && (
+                {(isWide || showPersonalInfo) && !isEditingProfile && (
                   <button
                     type="button"
                     className="lk"
@@ -682,7 +729,7 @@ export default function StaffProfile() {
                     Edit
                   </button>
                 )}
-                {!isEditingProfile && (
+                {!isEditingProfile && !isWide && (
                   <button type="button" className="lk" aria-expanded={showPersonalInfo} aria-label="Show personal information">
                     <ChevronDown
                       size={18}
@@ -693,7 +740,7 @@ export default function StaffProfile() {
               </div>
             </div>
 
-            {showPersonalInfo && (
+            {(isWide || showPersonalInfo) && (
             <div className="fl">
               <div className="f">
                 <label>Full name</label>
@@ -764,7 +811,11 @@ export default function StaffProfile() {
             </div>
           </section>
 
+          </>
+          )}
           {/* Section 1.5: Attendance (non-admin staff) */}
+          {show('attendance') && !isAdmin && (
+          <>
           {!isAdmin && pendingWebRequest && (
             <button
               type="button"
@@ -798,23 +849,27 @@ export default function StaffProfile() {
             </div>
           )}
 
+          </>
+          )}
           {/* Section 1.8: Call Tracking & Recording Sync */}
+          {show('calls') && (
+          <>
           <section className="card sec">
             <div
               className="hd"
-              style={{ cursor: 'pointer', borderBottom: showCallTracking ? undefined : 'none' }}
-              onClick={() => setShowCallTracking((open) => !open)}
+              style={{ cursor: isWide ? 'default' : 'pointer', borderBottom: (isWide || showCallTracking) ? undefined : 'none' }}
+              onClick={() => !isWide && setShowCallTracking((open) => !open)}
             >
               <h3>Call Tracking &amp; Recordings</h3>
-              <button type="button" className="lk" aria-expanded={showCallTracking} aria-label="Show call tracking">
+              {!isWide && <button type="button" className="lk" aria-expanded={showCallTracking} aria-label="Show call tracking">
                 <ChevronDown
                   size={18}
                   style={{ transform: showCallTracking ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }}
                 />
-              </button>
+              </button>}
             </div>
 
-            {showCallTracking && (
+            {(isWide || showCallTracking) && (
             <>
             {isAndroidNative && (
               <>
@@ -925,17 +980,25 @@ export default function StaffProfile() {
             )}
           </section>
 
-          <NotificationAccessCard />
+          </>
+          )}
+          {show('notifications') && <NotificationAccessCard />}
 
-          <AppearanceCard />
+          {show('appearance') && <AppearanceCard />}
 
-          {isAdmin && <StaffLeadVisibilityCard />}
+          {isAdmin && show('visibility') && <StaffLeadVisibilityCard />}
 
+          {show('tone') && (
+          <>
           {/* Reminder notification sound */}
           <div style={{ marginBottom: 16 }}>
             <ReminderTonePicker />
           </div>
 
+          </>
+          )}
+          {show('security') && (
+          <>
           {/* Section 2: Security & Password */}
           <section className="card sec">
             <div className="hd">
@@ -965,7 +1028,10 @@ export default function StaffProfile() {
             </div>
           </section>
 
+          </>
+          )}
           {/* Section 3: Sign Out & Version */}
+          {!isWide && (
           <section className="card sec">
             <div className="out">
               <button
@@ -978,6 +1044,7 @@ export default function StaffProfile() {
               <span>v1.0.66</span>
             </div>
           </section>
+          )}
         </main>
       </div>
 
