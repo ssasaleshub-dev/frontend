@@ -1,4 +1,4 @@
-import { USER_ROLES } from '../config/constants';
+import { LEAD_CATEGORIES, USER_ROLES, categoryOf, type LeadCategory } from '../config/constants';
 import type { User } from '../types';
 
 /**
@@ -37,25 +37,29 @@ export const isSuperAdmin = (user: User | null | undefined): boolean => {
   return Boolean(user?.authorities?.includes(USER_ROLES.SUPER_ADMIN));
 };
 
-export const isWorkVisaStaff = (user: User | null | undefined): boolean => {
-  return Boolean(user?.authorities?.includes(USER_ROLES.WORK_VISA_COUNSELOR));
-};
+/** Lead categories held by a list of roles, in the order shown everywhere. */
+export const categoriesOfRoles = (roles: readonly string[] | undefined): LeadCategory[] =>
+  LEAD_CATEGORIES.filter((c) => roles?.includes(c.role));
 
-export const isStudyVisaStaff = (user: User | null | undefined): boolean => {
-  return Boolean(user?.authorities?.includes(USER_ROLES.STUDY_VISA_COUNSELOR));
-};
+/** Categories this user may see: all for admins, only the assigned ones for staff. */
+export const getUserCategories = (user: User | null | undefined): LeadCategory[] =>
+  isAdmin(user) ? [...LEAD_CATEGORIES] : categoriesOfRoles(user?.authorities);
 
-export const isDomesticCollegeStaff = (user: User | null | undefined): boolean => {
-  return Boolean(user?.authorities?.includes(USER_ROLES.DOMESTIC_COLLEGE_ADMISSION));
-};
-
-export const isOtherVisaStaff = (user: User | null | undefined): boolean => {
-  return Boolean(user?.authorities?.includes(USER_ROLES.OTHER_VISA_COUNSELOR));
-};
-
-export const isStaffUser = (user: User | null | undefined): boolean => {
-  return isWorkVisaStaff(user) || isStudyVisaStaff(user) || isDomesticCollegeStaff(user) || isOtherVisaStaff(user);
-};
+/** Keeps the leads this user may see: assigned categories, plus leads given to them personally. */
+export function filterLeadsByUserRole(leads: any[] = [], user: User | null | undefined = null): any[] {
+  if (!Array.isArray(leads)) return [];
+  if (isAdmin(user)) return leads;
+  const allowed = new Set(categoriesOfRoles(user?.authorities).map((c) => c.type));
+  const login = (user?.login || '').trim().toLowerCase();
+  return leads.filter((lead) => {
+    const assignee = String(lead?.assignedTo || '').trim().toLowerCase();
+    if (login && assignee === login) return true;
+    // Short records carry no category at all; the server has already checked those
+    if (lead?.visaType === undefined) return true;
+    const category = categoryOf(lead.visaType);
+    return Boolean(category && allowed.has(category.type));
+  });
+}
 
 export interface RoleBadgeInfo {
   label: string;
@@ -63,17 +67,9 @@ export interface RoleBadgeInfo {
   displayText: string;
   badgeClass: string;
   deskTitle: string;
-  permittedVisaType?: 'WORK_VISA' | 'STUDY_VISA' | 'OTHER_VISA';
 }
 
-/**
- * Returns formatted badge information according to prompt specifications:
- * - ROLE_ADMIN: "👑 Admin"
- * - ROLE_WORK_VISA: "💼 Work Visa Staff"
- * - ROLE_STUDY_VISA: "🎓 Study Visa Staff"
- * - ROLE_DOMESTIC_COLLEGE_ADMISSION: "🏫 Domestic College Admission Staff"
- * - ROLE_OTHER_VISA: "🌐 Other Visa Desk"
- */
+/** Short name of what the user does: "Admin", "Work Visa Staff", or the categories they handle. */
 export const getRoleBadgeInfo = (user: User | null | undefined): RoleBadgeInfo => {
   if (isAdmin(user)) {
     return {
@@ -84,43 +80,16 @@ export const getRoleBadgeInfo = (user: User | null | undefined): RoleBadgeInfo =
       deskTitle: 'Super Administrator',
     };
   }
-  if (isWorkVisaStaff(user)) {
+  const labels = categoriesOfRoles(user?.authorities).map((c) => c.label);
+  if (labels.length > 0) {
+    const all = labels.join(', ');
     return {
-      label: 'Work Visa Staff',
+      label: all,
       emoji: '',
-      displayText: 'Work Visa Staff',
+      displayText:
+        labels.length === 1 ? `${all} Staff` : labels.length === 2 ? all : `${labels[0]}, ${labels[1]} +${labels.length - 2}`,
       badgeClass: 'text-[#1c1c1e] font-medium',
-      deskTitle: 'Work Visa',
-      permittedVisaType: 'WORK_VISA',
-    };
-  }
-  if (isStudyVisaStaff(user)) {
-    return {
-      label: 'Study Visa Staff',
-      emoji: '',
-      displayText: 'Study Visa Staff',
-      badgeClass: 'text-[#1c1c1e] font-medium',
-      deskTitle: 'Study Visa',
-      permittedVisaType: 'STUDY_VISA',
-    };
-  }
-  if (isDomesticCollegeStaff(user)) {
-    return {
-      label: 'Domestic College Admission Staff',
-      emoji: '',
-      displayText: 'Domestic College Staff',
-      badgeClass: 'text-[#1c1c1e] font-medium',
-      deskTitle: 'Domestic College Admissions',
-    };
-  }
-  if (isOtherVisaStaff(user)) {
-    return {
-      label: 'Other Visa Staff',
-      emoji: '',
-      displayText: 'Other Visa Staff',
-      badgeClass: 'text-[#1c1c1e] font-medium',
-      deskTitle: 'Other Visa',
-      permittedVisaType: 'OTHER_VISA',
+      deskTitle: all,
     };
   }
   return {

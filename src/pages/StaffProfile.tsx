@@ -633,7 +633,7 @@ export default function StaffProfile() {
               >
                 Sign out
               </button>
-              <div className="px-3 pt-1 text-[12px] text-slate-400">v1.0.66</div>
+              <div className="px-3 pt-1 text-[12px] text-slate-400">v1.0.67</div>
             </nav>
           )}
 
@@ -1041,7 +1041,7 @@ export default function StaffProfile() {
               >
                 Sign out
               </button>
-              <span>v1.0.66</span>
+              <span>v1.0.67</span>
             </div>
           </section>
           )}

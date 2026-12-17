@@ -350,7 +350,7 @@ export default function CalendarPage() {
   const selectedDateShort = useMemo(() => {
     if (!selectedDateStr) return 'Selected';
     const today = toLocalDateString();
-    if (selectedDateStr === today) return 'Today';
+    if (selectedDateStr === today) return 'Selected';
     const [y, m, d] = selectedDateStr.split('-').map(Number);
     return new Date(y, m - 1, d).toLocaleDateString('en-IN', {
       day: 'numeric',

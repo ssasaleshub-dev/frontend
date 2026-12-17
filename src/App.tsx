@@ -18,30 +18,49 @@ import { applyServerAppearance, hasLocalAppearance, persistAppearance, resetAppe
 import { hasLocalPrefs, importPrefs } from './components/board/boardEngine';
 
 // Pages load on demand so the app opens fast on slow phones
-const Login = React.lazy(() => import('./pages/Login'));
-const Dashboard = React.lazy(() => import('./pages/Dashboard'));
-const Leads = React.lazy(() => import('./pages/Leads'));
-const Campaigns = React.lazy(() => import('./pages/Campaigns'));
-const Board = React.lazy(() => import('./pages/Board'));
-const AdminLeads = React.lazy(() => import('./pages/AdminLeads'));
-const MetaTracking = React.lazy(() => import('./pages/MetaTracking'));
-const ImportLeads = React.lazy(() => import('./pages/ImportLeads'));
-const Customers = React.lazy(() => import('./pages/Customers'));
-const Chat = React.lazy(() => import('./pages/Chat'));
-const Users = React.lazy(() => import('./pages/Users'));
-const CandidateDetail = React.lazy(() => import('./pages/CandidateDetail'));
-const CalendarPage = React.lazy(() => import('./pages/CalendarPage'));
-const AttendancePage = React.lazy(() => import('./pages/AttendancePage'));
-const AttendanceApprovePage = React.lazy(() => import('./pages/AttendanceApprovePage'));
-const StaffProfile = React.lazy(() => import('./pages/StaffProfile'));
-const BiometricApprovalsPage = React.lazy(() => import('./pages/BiometricApprovalsPage'));
-const NotificationLog = React.lazy(() => import('./pages/NotificationLog'));
-const ReportsPage = React.lazy(() => import('./pages/ReportsPage'));
-const NotificationsPage = React.lazy(() => import('./pages/NotificationsPage'));
-const Integrations = React.lazy(() => import('./pages/Integrations'));
-const PrivacyPolicy = React.lazy(() => import('./pages/PrivacyPolicy'));
-const DataDeletion = React.lazy(() => import('./pages/DataDeletion'));
-const TermsOfService = React.lazy(() => import('./pages/TermsOfService'));
+/**
+ * After a new version is published, an open tab still asks for old page files that no longer exist.
+ * Reload once (to pick up the new version) instead of showing an error.
+ */
+function lazyPage<T extends React.ComponentType<any>>(load: () => Promise<{ default: T }>) {
+  return React.lazy(() =>
+    load().catch((err) => {
+      const key = 'ssa_chunk_reload_at';
+      const last = Number(sessionStorage.getItem(key) || 0);
+      if (Date.now() - last > 15000) {
+        sessionStorage.setItem(key, String(Date.now()));
+        window.location.reload();
+        return new Promise<{ default: T }>(() => {});
+      }
+      throw err;
+    })
+  );
+}
+
+const Login = lazyPage(() => import('./pages/Login'));
+const Dashboard = lazyPage(() => import('./pages/Dashboard'));
+const Leads = lazyPage(() => import('./pages/Leads'));
+const Campaigns = lazyPage(() => import('./pages/Campaigns'));
+const Board = lazyPage(() => import('./pages/Board'));
+const AdminLeads = lazyPage(() => import('./pages/AdminLeads'));
+const MetaTracking = lazyPage(() => import('./pages/MetaTracking'));
+const ImportLeads = lazyPage(() => import('./pages/ImportLeads'));
+const Customers = lazyPage(() => import('./pages/Customers'));
+const Chat = lazyPage(() => import('./pages/Chat'));
+const Users = lazyPage(() => import('./pages/Users'));
+const CandidateDetail = lazyPage(() => import('./pages/CandidateDetail'));
+const CalendarPage = lazyPage(() => import('./pages/CalendarPage'));
+const AttendancePage = lazyPage(() => import('./pages/AttendancePage'));
+const AttendanceApprovePage = lazyPage(() => import('./pages/AttendanceApprovePage'));
+const StaffProfile = lazyPage(() => import('./pages/StaffProfile'));
+const BiometricApprovalsPage = lazyPage(() => import('./pages/BiometricApprovalsPage'));
+const NotificationLog = lazyPage(() => import('./pages/NotificationLog'));
+const ReportsPage = lazyPage(() => import('./pages/ReportsPage'));
+const NotificationsPage = lazyPage(() => import('./pages/NotificationsPage'));
+const Integrations = lazyPage(() => import('./pages/Integrations'));
+const PrivacyPolicy = lazyPage(() => import('./pages/PrivacyPolicy'));
+const DataDeletion = lazyPage(() => import('./pages/DataDeletion'));
+const TermsOfService = lazyPage(() => import('./pages/TermsOfService'));
 
 /** The attendance roster is for admins; staff have their attendance on the Profile page. */
 function AttendanceRoute() {

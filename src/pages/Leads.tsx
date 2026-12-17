@@ -49,19 +49,21 @@ import {
   CANONICAL_LEAD_STATUSES,
   AGE_BRACKETS,
   EDUCATION_QUALIFICATIONS,
-  filterLeadsByUserRole,
+  categoryOf,
   isStudyVisaType,
   isWorkVisaType,
   isOtherVisaType,
+  LEAD_CATEGORIES,
   isLlbType,
   isMbaType,
+  isMpharmType,
+  isMptType,
   visaTypeLabel,
 } from '../config/constants';
 import {
   isAdmin as checkIsAdmin,
-  isWorkVisaStaff,
-  isStudyVisaStaff,
-  isOtherVisaStaff,
+  filterLeadsByUserRole,
+  getUserCategories,
 } from '../utils/rbac';
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
@@ -327,16 +329,19 @@ export default function Leads() {
   const { showAlert, showConfirm } = useAlert();
 
   const isAdmin = checkIsAdmin(currentUser);
-  const isWorkVisa = isWorkVisaStaff(currentUser);
-  const isStudyVisa = isStudyVisaStaff(currentUser);
-  const isOtherVisa = isOtherVisaStaff(currentUser);
-  const isWorkVisaCounselor = !isAdmin && isWorkVisa;
-  const isStudyVisaCounselor = !isAdmin && isStudyVisa;
-  const isOtherVisaCounselor = !isAdmin && isOtherVisa;
-
-  // Determine user's desk scope
-  // Every staff member sees all leads, so no desk is forced on anyone
-  const roleDesk: string = 'ALL';
+  // Categories an admin gave this staff member (admins get all). Tabs and forms offer only these.
+  const myCategories = useMemo(() => getUserCategories(currentUser), [currentUser]);
+  const formCategories = myCategories.length > 0 ? myCategories : LEAD_CATEGORIES;
+  const noCategories = !isAdmin && myCategories.length === 0;
+  const programTabs = useMemo<Array<[string, string]>>(
+    () => [
+      ['ALL', 'All Leads'],
+      ...myCategories
+        .filter((c) => !isAdmin || c.type !== 'DOMESTIC_COLLEGE_ADMISSION')
+        .map((c): [string, string] => [c.type, c.label]),
+    ],
+    [myCategories, isAdmin]
+  );
 
   const [rawLeads, setRawLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -361,8 +366,7 @@ export default function Leads() {
   ];
   const [visaTypeFilter, setVisaTypeFilter] = useState<string>(() => {
     const queryParam = searchParams.get('visaType');
-    if (queryParam) return queryParam;
-    return roleDesk;
+    return queryParam && (isAdmin || programTabs.some(([v]) => v === queryParam)) ? queryParam : 'ALL';
   });
   const [sortBy, setSortBy] = useState<'NEWEST' | 'OLDEST' | 'NAME'>('NEWEST');
 
@@ -419,12 +423,12 @@ export default function Leads() {
     }
   };
 
-  // Sync visaTypeFilter when user role is available
+  // A category taken away from this user must not stay selected
   useEffect(() => {
-    if (!isAdmin) {
-      setVisaTypeFilter(roleDesk);
+    if (!isAdmin && visaTypeFilter !== 'ALL' && !programTabs.some(([v]) => v === visaTypeFilter)) {
+      setVisaTypeFilter('ALL');
     }
-  }, [isAdmin, roleDesk]);
+  }, [isAdmin, visaTypeFilter, programTabs]);
 
   // Pagination for 1000s of data records
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -662,18 +666,9 @@ export default function Leads() {
   const [importLoading, setImportLoading] = useState<boolean>(false);
   const [importProgress, setImportProgress] = useState<{ current: number; total: number }>({ current: 0, total: 0 });
   const [importError, setImportError] = useState<string | null>(null);
-  const [excelDefaultVisaType, setExcelDefaultVisaType] = useState<string>(() => {
-    if (!isAdmin && roleDesk && roleDesk !== 'ALL') return roleDesk;
-    return 'AUTO';
-  });
+  const [excelDefaultVisaType, setExcelDefaultVisaType] = useState<string>('AUTO');
   const [importMethod, setImportMethod] = useState<'direct' | 'server'>('direct');
   const [skipDuplicates, setSkipDuplicates] = useState<boolean>(true);
-
-  useEffect(() => {
-    if (!isAdmin && roleDesk && roleDesk !== 'ALL') {
-      setExcelDefaultVisaType(roleDesk);
-    }
-  }, [isAdmin, roleDesk]);
 
   const duplicateStats = useMemo(() => {
     const duplicates = previewRows.filter((r) => r.isDuplicate);
@@ -738,7 +733,7 @@ export default function Leads() {
     }
   };
 
-  const defaultVisaType = isStudyVisa ? 'STUDY_VISA' : isOtherVisa ? 'OTHER_VISA' : 'WORK_VISA';
+  const defaultVisaType: string = myCategories[0]?.type || 'WORK_VISA';
 
   const [newLeadForm, setNewLeadForm] = useState<{
     customerName: string;
@@ -797,7 +792,7 @@ export default function Leads() {
     } finally {
       setLoading(false);
     }
-  }, [visaTypeFilter, isAdmin, roleDesk]);
+  }, [visaTypeFilter]);
 
   const handleVisaTabChange = (vt: string) => {
     setVisaTypeFilter(vt);
@@ -856,18 +851,11 @@ export default function Leads() {
 
   // 2. Desk & Platform Scoping: Used for Status Tabs counts and preserving counselor-assigned candidates
   const deskAndPlatformScopedLeads = useMemo(() => {
-    const userLogin = (currentUser?.login || '').toLowerCase();
     return roleScopedLeads.filter((lead) => {
-      // If a candidate is directly assigned to the logged-in counselor, always keep it in their view
-      const isAssignedToMe = !isAdmin && !!userLogin && (lead.assignedTo || '').toLowerCase() === userLogin;
-
-      // Visa Type / Desk filter (only filter out if not assigned to this counselor)
-      if (visaTypeFilter !== 'ALL' && !isAssignedToMe) {
-        if (visaTypeFilter === 'STUDY_VISA' && !isStudyVisaType(lead.visaType)) return false;
-        if (visaTypeFilter === 'WORK_VISA' && !isWorkVisaType(lead.visaType)) return false;
-        if (visaTypeFilter === 'OTHER_VISA' && !isOtherVisaType(lead.visaType)) return false;
-        if (visaTypeFilter === 'LLB_ADMISSION' && !isLlbType(lead.visaType)) return false;
-        if (visaTypeFilter === 'MBA_ADMISSION' && !isMbaType(lead.visaType)) return false;
+      if (visaTypeFilter === 'OTHER_VISA') {
+        if (!isOtherVisaType(lead.visaType)) return false;
+      } else if (visaTypeFilter !== 'ALL' && categoryOf(lead.visaType)?.type !== visaTypeFilter) {
+        return false;
       }
 
       // Platform filter
@@ -879,7 +867,7 @@ export default function Leads() {
 
       return true;
     });
-  }, [roleScopedLeads, visaTypeFilter, platformFilter, isAdmin, currentUser?.login]);
+  }, [roleScopedLeads, visaTypeFilter, platformFilter]);
 
   const mobileStages = useMemo(() => {
     return [
@@ -908,12 +896,14 @@ export default function Leads() {
   const { campaignFilterOptions, budgetFilterOptions, followUpStatusFilterOptions } = useMemo(() => {
     const campaigns = new Set<string>();
     let hasEmptyCampaign = false;
+    let hasOrganic = false;
     const budgetAmounts = new Set<string>();
     const followUpStatuses = new Set<string>();
 
     deskAndPlatformScopedLeads.forEach((lead) => {
       const camp = (lead.campaignName || '').trim();
       if (camp) campaigns.add(camp);
+      else if (lead.isOrganic === true) hasOrganic = true;
       else hasEmptyCampaign = true;
 
       const meta = budgetMetaByLeadId.get(lead.id) ?? getLeadBudgetDetails(lead);
@@ -926,6 +916,7 @@ export default function Leads() {
     if (
       columnFilters.campaignName !== 'ALL' &&
       columnFilters.campaignName !== '__NONE__' &&
+      columnFilters.campaignName !== '__ORGANIC__' &&
       !campaigns.has(columnFilters.campaignName)
     ) {
       sortedCampaigns.unshift(columnFilters.campaignName);
@@ -934,7 +925,8 @@ export default function Leads() {
     const campaignOpts: Array<{ value: string; label: string }> = [
       { value: 'ALL', label: 'All' },
       ...sortedCampaigns.map((c) => ({ value: c, label: c })),
-      ...(hasEmptyCampaign ? [{ value: '__NONE__', label: 'No Campaign (—)' }] : []),
+      ...(hasOrganic ? [{ value: '__ORGANIC__', label: 'Organic' }] : []),
+      ...(hasEmptyCampaign ? [{ value: '__NONE__', label: 'No campaign recorded' }] : []),
     ];
 
     const sortedAmounts = Array.from(budgetAmounts).sort((a, b) => a.localeCompare(b));
@@ -1048,8 +1040,10 @@ export default function Leads() {
       // Column: Campaign Name
       if (columnFilters.campaignName !== 'ALL') {
         const camp = (lead.campaignName || '').trim();
-        if (columnFilters.campaignName === '__NONE__') {
-          if (camp) return false;
+        if (columnFilters.campaignName === '__ORGANIC__') {
+          if ((lead.campaignName || '').trim() || lead.isOrganic !== true) return false;
+        } else if (columnFilters.campaignName === '__NONE__') {
+          if ((lead.campaignName || '').trim() || lead.isOrganic === true) return false;
         } else if (camp !== columnFilters.campaignName) {
           return false;
         }
@@ -2283,21 +2277,17 @@ export default function Leads() {
               </label>
             </div>
             <div className="tabs" aria-label="Program" style={{ paddingBottom: 2 }}>
-              {([
-                ['ALL', 'All leads', () => true],
-                ['WORK_VISA', 'Work Visa', (l: Lead) => isWorkVisaType(l.visaType)],
-                ['STUDY_VISA', 'USA Visa', (l: Lead) => isStudyVisaType(l.visaType)],
-                ['LLB_ADMISSION', 'LLB', (l: Lead) => isLlbType(l.visaType)],
-                ['MBA_ADMISSION', 'MBA', (l: Lead) => isMbaType(l.visaType)],
-              ] as Array<[string, string, (l: Lead) => boolean]>).map(([value, label, test]) => (
+              {programTabs.map(([value, label]) => (
                 <button
                   key={value}
                   className={`tab ${visaTypeFilter === value ? 'on' : ''}`}
                   onClick={() => setVisaTypeFilter(value)}
                 >
-                  {label}<i>{roleScopedLeads.filter(test).length}</i>
+                  {label}
+                  <i>{value === 'ALL' ? roleScopedLeads.length : roleScopedLeads.filter((l) => categoryOf(l.visaType)?.type === value).length}</i>
                 </button>
               ))}
+              {noCategories && <span style={{ alignSelf: 'center', fontSize: 13, color: '#8e8e93', whiteSpace: 'nowrap' }}>No category given to you yet. Ask your admin.</span>}
             </div>
             <div className="tabs" id="tb">
               <button
@@ -2481,13 +2471,7 @@ export default function Leads() {
               <h2>Filters</h2>
               <h4>Visa type</h4>
               <div className="chips">
-                {[
-                  ['ALL', 'All'],
-                  ['WORK_VISA', 'Work visa'],
-                  ['STUDY_VISA', 'USA visa'],
-                  ['LLB_ADMISSION', 'LLB leads'],
-                  ['MBA_ADMISSION', 'MBA leads'],
-                ].map(([v, label]) => (
+                {programTabs.map(([v, label]) => (
                   <button
                     key={v}
                     type="button"
@@ -2733,58 +2717,22 @@ export default function Leads() {
             {/* Visa Desk Filter Buttons */}
             {(
               <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 overflow-x-auto no-scrollbar w-full sm:w-auto">
-                <button
-                  onClick={() => handleVisaTabChange('ALL')}
-                  className={`px-2.5 !py-0 !h-7 !min-h-0 !min-w-0 !leading-none !text-[12px] rounded-md transition-all whitespace-nowrap ${
-                    visaTypeFilter === 'ALL'
-                      ? 'bg-white text-slate-900 font-semibold shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  All Leads
-                </button>
-                <button
-                  onClick={() => handleVisaTabChange('WORK_VISA')}
-                  className={`px-2.5 !py-0 !h-7 !min-h-0 !min-w-0 !leading-none !text-[12px] rounded-md transition-all whitespace-nowrap ${
-                    visaTypeFilter === 'WORK_VISA'
-                      ? 'bg-white text-slate-900 font-semibold shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Work Visa
-                </button>
-                <button
-                  onClick={() => handleVisaTabChange('STUDY_VISA')}
-                  className={`px-2.5 !py-0 !h-7 !min-h-0 !min-w-0 !leading-none !text-[12px] rounded-md transition-all whitespace-nowrap ${
-                    visaTypeFilter === 'STUDY_VISA'
-                      ? 'bg-white text-slate-900 font-semibold shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  USA Visa
-                </button>
-                <button
-                  onClick={() => handleVisaTabChange('LLB_ADMISSION')}
-                  className={`px-2.5 !py-0 !h-7 !min-h-0 !min-w-0 !leading-none !text-[12px] rounded-md transition-all whitespace-nowrap ${
-                    visaTypeFilter === 'LLB_ADMISSION'
-                      ? 'bg-white text-slate-900 font-semibold shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  LLB Leads
-                </button>
-                <button
-                  onClick={() => handleVisaTabChange('MBA_ADMISSION')}
-                  className={`px-2.5 !py-0 !h-7 !min-h-0 !min-w-0 !leading-none !text-[12px] rounded-md transition-all whitespace-nowrap ${
-                    visaTypeFilter === 'MBA_ADMISSION'
-                      ? 'bg-white text-slate-900 font-semibold shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  MBA Leads
-                </button>
+                {programTabs.map(([value, label]) => (
+                  <button
+                    key={value}
+                    onClick={() => handleVisaTabChange(value)}
+                    className={`px-2.5 !py-0 !h-7 !min-h-0 !min-w-0 !leading-none !text-[12px] rounded-md transition-all whitespace-nowrap ${
+                      visaTypeFilter === value
+                        ? 'bg-white text-slate-900 font-semibold shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
             )}
+            {noCategories && <span className="text-[12px] text-slate-500">No category given to you yet. Ask your admin.</span>}
 
             {/* Platform Filter */}
             <select
@@ -4044,12 +3992,12 @@ export default function Leads() {
                       <span>Quick Presets</span>
                     </label>
                     <div className="flex flex-wrap gap-1.5">
-                      {[
-                        { label: 'Work Visa', visa: 'WORK_VISA', icon: <Briefcase size={12} /> },
-                        { label: 'USA Visa', visa: 'STUDY_VISA', icon: <GraduationCap size={12} /> },
-                        { label: 'LLB Leads', visa: 'LLB_ADMISSION', icon: <Globe size={12} /> },
-                        { label: 'MBA Leads', visa: 'MBA_ADMISSION', icon: <Globe size={12} /> },
-                      ].map((preset) => (
+                      {formCategories.map((c) => ({
+                        label: c.label,
+                        visa: c.type as string,
+                        icon:
+                          c.type === 'WORK_VISA' ? <Briefcase size={12} /> : c.type === 'STUDY_VISA' ? <GraduationCap size={12} /> : <Globe size={12} />,
+                      })).map((preset) => (
                         <button
                           key={preset.visa}
                           type="button"
@@ -4153,10 +4101,9 @@ export default function Leads() {
                         onChange={(e) => setNewLeadForm({ ...newLeadForm, visaType: e.target.value })}
                         className="w-full px-3 py-2 bg-white border border-slate-300 hover:border-slate-400 focus:border-blue-500 rounded-md text-xs text-slate-800 shadow-2xs transition-all cursor-pointer font-medium"
                       >
-                        <option value="WORK_VISA">Work Visa</option>
-                        <option value="STUDY_VISA">USA Visa</option>
-                        <option value="LLB_ADMISSION">LLB Leads</option>
-                        <option value="MBA_ADMISSION">MBA Leads</option>
+                        {formCategories.map((c) => (
+                          <option key={c.type} value={c.type}>{c.label}</option>
+                        ))}
                       </select>
                     </div>
 
@@ -4361,9 +4308,9 @@ export default function Leads() {
                             className="zoho-select w-full cursor-pointer"
                           >
                             <option value="AUTO">Auto-detect from Campaign & AdSet</option>
-                            <option value="WORK_VISA">Force Work Visa</option>
-                            <option value="STUDY_VISA">Force USA Visa</option>
-                            <option value="OTHER_VISA">Force Other Visa</option>
+                            {formCategories.map((c) => (
+                              <option key={c.type} value={c.type}>All as {c.label}</option>
+                            ))}
                           </select>
                         </div>
 

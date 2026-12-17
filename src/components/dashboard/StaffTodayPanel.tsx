@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { NavigateFunction } from 'react-router-dom';
 import { Lead } from '../../types';
 import { encryptLeadId } from '../../utils/leadIdCrypto';
-import { LEAD_STATUSES } from '../../config/constants';
+import { LEAD_STATUSES, visaTypeLabel } from '../../config/constants';
 import { toLocalDateString } from '../../utils/dateTimeUtils';
 import reminderNotificationService from '../../services/reminderNotificationService';
 import callTrackingService from '../../services/callTrackingService';
@@ -208,7 +208,7 @@ export const StaffTodayPanel: React.FC<Props> = ({ leads, todayLeads, navigate }
                 const clean = (l.phoneNumber || '').replace(/\D/g, '');
                 const waitMs = Date.now() - createdMs(l);
                 const long = waitMs > 24 * 3600000;
-                const prog = l.visaType === 'WORK_VISA' ? 'Work Visa' : l.visaType === 'STUDY_VISA' ? 'Study Visa' : '';
+                const prog = l.visaType ? visaTypeLabel(l.visaType) : '';
                 return (
                   <li key={l.id} className="px-4 py-3">
                     <div className="flex items-start justify-between gap-3">

@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Lead } from '../../types';
+import { visaTypeLabel } from '../../config/constants';
 import { encryptLeadId } from '../../utils/leadIdCrypto';
 import { formatCurrencyDisplay, getLeadSourceLabel } from '../../utils/formatUtils';
 import { SmallLoader } from '../common/SmallLoader';
@@ -294,7 +295,7 @@ export const IosLeadList: React.FC<IosLeadListProps> = ({
                   </span>
                   {lead.visaType && (
                     <span className="text-[11px] font-normal text-[#8e8e93] shrink-0">
-                      · {lead.visaType === 'WORK_VISA' ? 'Work Visa' : 'Study Visa'}
+                      · {visaTypeLabel(lead.visaType)}
                     </span>
                   )}
                   {quality !== '—' && (

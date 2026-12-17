@@ -20,9 +20,47 @@ import ReminderToneManager from '../components/tones/ReminderToneManager';
 import { SkeletonBlock, SkeletonCircle } from '../components/common/SkeletonLoader';
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
-import { USER_ROLE_CONFIG, USER_ROLES } from '../config/constants';
+import { LEAD_CATEGORIES, USER_ROLES } from '../config/constants';
+import { categoriesOfRoles } from '../utils/rbac';
 import { formatIndianDate, formatIndianTime } from '../utils/dateTimeUtils';
 import type { User } from '../types';
+
+/** Admin (sees everything) or any number of lead categories. */
+function RolePicker({ value, error, onChange }: { value: string[]; error?: string; onChange: (roles: string[]) => void }) {
+  const admin = value.includes(USER_ROLES.ADMIN);
+  const chip = (on: boolean) =>
+    `inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium transition-all active:scale-95 cursor-pointer ${
+      on ? 'bg-[#007aff] text-white' : 'bg-[#f2f2f7] hover:bg-[#e5e5ea] text-[#1c1c1e]'
+    }`;
+  const toggle = (role: string) => onChange(value.includes(role) ? value.filter((r) => r !== role) : [...value, role]);
+  const categoryRoles: string[] = LEAD_CATEGORIES.map((c) => c.role);
+  const toggleAdmin = () =>
+    onChange(admin ? value.filter((r) => r !== USER_ROLES.ADMIN) : [...value.filter((r) => !categoryRoles.includes(r)), USER_ROLES.ADMIN]);
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" aria-pressed={admin} onClick={toggleAdmin} className={chip(admin)}>
+          {admin && <Check size={12} />}
+          Admin
+        </button>
+        {!admin &&
+          LEAD_CATEGORIES.map((c) => {
+            const on = value.includes(c.role);
+            return (
+              <button key={c.role} type="button" aria-pressed={on} onClick={() => toggle(c.role)} className={chip(on)}>
+                {on && <Check size={12} />}
+                {c.label}
+              </button>
+            );
+          })}
+      </div>
+      <p className={`text-[11px] ${error ? 'text-[#ff3b30] font-medium' : 'text-[#8e8e93]'}`}>
+        {error || (admin ? 'Admin sees all leads.' : 'Pick one or more. They will see only these leads.')}
+      </p>
+    </div>
+  );
+}
 
 export default function Users() {
   const { user: currentUser } = useAuth();
@@ -58,7 +96,7 @@ export default function Users() {
     lastName: '',
     email: '',
     password: '',
-    authorities: [USER_ROLES.WORK_VISA_COUNSELOR],
+    authorities: [],
     activated: true,
     langKey: 'en',
   };
@@ -109,10 +147,7 @@ export default function Users() {
   const openEditModal = (targetUser: User) => {
     setEditingUser(targetUser);
     // The super admin role is not editable here; the server keeps it on save
-    const roles = targetUser.authorities?.filter((r) => r !== USER_ROLES.SUPER_ADMIN);
-    const existingRoles = roles?.length
-      ? roles
-      : [USER_ROLES.WORK_VISA_COUNSELOR];
+    const existingRoles = (targetUser.authorities || []).filter((r) => r !== USER_ROLES.SUPER_ADMIN);
     setFormData({
       login: targetUser.login || '',
       firstName: targetUser.firstName || '',
@@ -128,11 +163,8 @@ export default function Users() {
     setShowPassword(false);
   };
 
-  const handleSelectRole = (role: string) => {
-    setFormData((prev) => ({
-      ...prev,
-      authorities: [role],
-    }));
+  const handleRolesChange = (roles: string[]) => {
+    setFormData((prev) => ({ ...prev, authorities: roles }));
     if (fieldErrors.authorities) {
       setFieldErrors((prev) => ({ ...prev, authorities: undefined }));
     }
@@ -166,8 +198,9 @@ export default function Users() {
       }
     }
 
-    if (!formData.authorities || formData.authorities.length === 0) {
-      errors.authorities = 'Please select a role for this user.';
+    const roles = formData.authorities || [];
+    if (!roles.includes(USER_ROLES.ADMIN) && categoriesOfRoles(roles).length === 0) {
+      errors.authorities = 'Pick at least one category, or Admin.';
     }
 
     setFieldErrors(errors);
@@ -192,9 +225,7 @@ export default function Users() {
         email: formData.email.trim().toLowerCase(),
         activated: formData.activated !== undefined ? formData.activated : true,
         langKey: 'en',
-        authorities: formData.authorities && formData.authorities.length > 0
-          ? formData.authorities
-          : [USER_ROLES.WORK_VISA_COUNSELOR],
+        authorities: formData.authorities,
       };
 
       if (formData.password && formData.password.trim().length > 0) {
@@ -305,11 +336,7 @@ export default function Users() {
   // Helper to get role name
   const getRoleName = (authorities: string[] = []) => {
     if (authorities.includes(USER_ROLES.ADMIN)) return 'Admin';
-    if (authorities.includes(USER_ROLES.WORK_VISA_COUNSELOR)) return 'Work Visa Staff';
-    if (authorities.includes(USER_ROLES.STUDY_VISA_COUNSELOR)) return 'Study Visa Staff';
-    if (authorities.includes(USER_ROLES.DOMESTIC_COLLEGE_ADMISSION))
-      return 'Domestic College Admission Staff';
-    return 'Staff';
+    return categoriesOfRoles(authorities).map((c) => c.label).join(', ') || 'No category';
   };
 
   // Paginated slice
@@ -332,7 +359,7 @@ export default function Users() {
       u.authorities?.includes(USER_ROLES.STUDY_VISA_COUNSELOR)
     ).length;
     const domesticCollege = users.filter((u) =>
-      u.authorities?.includes(USER_ROLES.DOMESTIC_COLLEGE_ADMISSION)
+      categoriesOfRoles(u.authorities).some((c) => c.type.endsWith('_ADMISSION'))
     ).length;
     return { total, active, admins, workVisa, studyVisa, domesticCollege };
   }, [users]);
@@ -403,7 +430,7 @@ export default function Users() {
 
         {/* Study Visa Staff */}
         <div className="ios-card ios-card-hover p-4 flex flex-col justify-between">
-          <h5 className="text-xs font-semibold text-black uppercase tracking-wider">Study Visa Staff</h5>
+          <h5 className="text-xs font-semibold text-black uppercase tracking-wider">USA Visa Staff</h5>
           <p className="text-2xl font-bold tracking-tight text-black mt-2">{stats.studyVisa}</p>
           <p className="text-xs font-semibold text-black mt-0.5">University admissions</p>
         </div>
@@ -412,7 +439,7 @@ export default function Users() {
         <div className="ios-card ios-card-hover p-4 flex flex-col justify-between">
           <h5 className="text-xs font-semibold text-black uppercase tracking-wider">College Admission</h5>
           <p className="text-2xl font-bold tracking-tight text-black mt-2">{stats.domesticCollege}</p>
-          <p className="text-xs font-semibold text-black mt-0.5">Domestic admissions</p>
+          <p className="text-xs font-semibold text-black mt-0.5">LLB, MBA, M.Pharm, MPT, other</p>
         </div>
 
         {/* Admins */}
@@ -869,22 +896,10 @@ export default function Users() {
               {/* Role Assignment Dropdown */}
               <div className="zoho-form-row">
                 <label className="zoho-form-label" title="Role Assignment">
-                  Product / Role
+                  Lead categories
                 </label>
                 <div className="flex-1">
-                  <select
-                    value={formData.authorities?.[0] || USER_ROLES.WORK_VISA_COUNSELOR}
-                    onChange={(e) => handleSelectRole(e.target.value)}
-                    className={`zoho-select font-medium ${
-                      fieldErrors.authorities ? 'border-[#ff3b30] ring-1 ring-[#ff3b30]' : ''
-                    }`}
-                  >
-                    {USER_ROLE_CONFIG.map((roleOpt) => (
-                      <option key={roleOpt.value} value={roleOpt.value}>
-                        {roleOpt.label}
-                      </option>
-                    ))}
-                  </select>
+                  <RolePicker value={formData.authorities || []} error={fieldErrors.authorities} onChange={handleRolesChange} />
                 </div>
               </div>
 
@@ -1015,20 +1030,10 @@ export default function Users() {
               {/* Role Selection Dropdown */}
               <div className="zoho-form-row">
                 <label className="zoho-form-label" title="Role Assignment">
-                  Product / Role
+                  Lead categories
                 </label>
                 <div className="flex-1">
-                  <select
-                    value={formData.authorities?.[0] || USER_ROLES.WORK_VISA_COUNSELOR}
-                    onChange={(e) => handleSelectRole(e.target.value)}
-                    className="zoho-select font-medium"
-                  >
-                    {USER_ROLE_CONFIG.map((roleOpt) => (
-                      <option key={roleOpt.value} value={roleOpt.value}>
-                        {roleOpt.label}
-                      </option>
-                    ))}
-                  </select>
+                  <RolePicker value={formData.authorities || []} error={fieldErrors.authorities} onChange={handleRolesChange} />
                 </div>
               </div>
 

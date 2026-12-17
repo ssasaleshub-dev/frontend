@@ -15,12 +15,11 @@ import crmService from '../services/api/crmService';
 import { CampaignsSkeleton } from '../components/common/SkeletonLoader';
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
-import { isAdmin as checkIsAdmin } from '../utils/rbac';
+import { isAdmin as checkIsAdmin, filterLeadsByUserRole } from '../utils/rbac';
 import { Lead } from '../types';
 import {
   PLATFORMS,
   LEAD_STATUSES,
-  filterLeadsByUserRole,
 } from '../config/constants';
 import { getLeadSourceLabel, LeadSourceLabelKind } from '../utils/formatUtils';
 import { encryptLeadId, formatMaskedLeadRef } from '../utils/leadIdCrypto';
@@ -74,6 +73,8 @@ const PROGRAM_CHOICES: Array<[string, string]> = [
   ['STUDY_VISA', 'USA Visa'],
   ['LLB_ADMISSION', 'LLB'],
   ['MBA_ADMISSION', 'MBA'],
+  ['MPHARM_ADMISSION', 'M.Pharm'],
+  ['MPT_ADMISSION', 'MPT'],
   ['DOMESTIC_COLLEGE_ADMISSION', 'Other college admission'],
 ];
 

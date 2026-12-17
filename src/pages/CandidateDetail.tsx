@@ -70,12 +70,14 @@ import {
   CANONICAL_LEAD_STATUSES,
   AGE_BRACKETS,
   EDUCATION_QUALIFICATIONS,
-  filterLeadsByUserRole,
+  LEAD_CATEGORIES,
+  categoryOf,
+  visaTypeLabel,
   isWorkVisaType,
   isStudyVisaType,
   isDomesticAdmissionType,
 } from '../config/constants';
-import { isAdmin as checkIsAdmin } from '../utils/rbac';
+import { isAdmin as checkIsAdmin, filterLeadsByUserRole } from '../utils/rbac';
 import { useAuth } from '../context/AuthContext';
 import { reminderNotificationService } from '../services/reminderNotificationService';
 import { formatIndianDateTime, formatIndianDate, toLocalDateString } from '../utils/dateTimeUtils';
@@ -707,7 +709,7 @@ export default function CandidateDetail() {
           phoneNumber: candidateData.phoneNumber || '',
           email: candidateData.email || '',
           city: candidateData.city || candidateData.location || '',
-          visaType: candidateData.visaType || 'WORK_VISA',
+          visaType: candidateData.visaType || '',
           closingDate: effectiveClosing ? effectiveClosing.substring(0, 10) : '',
           age: candidateData.age || AGE_BRACKETS[0],
           educationalQualification: candidateData.educationalQualification || EDUCATION_QUALIFICATIONS[2],
@@ -2047,7 +2049,7 @@ export default function CandidateDetail() {
                   <h1>
                     <span>{lead.customerName || 'Candidate'}</span>
                     <span className="tag">
-                      {lead.visaType === 'WORK_VISA' ? 'Work Visa' : lead.visaType === 'STUDY_VISA' ? 'Study Visa' : 'Other Visa'}
+                      {visaTypeLabel(lead.visaType)}
                     </span>
                   </h1>
                   <div className="sub">
@@ -2638,11 +2640,7 @@ export default function CandidateDetail() {
                       <div className="f">
                         <label>Visa Type</label>
                         <span>
-                          {lead.visaType === 'WORK_VISA'
-                            ? 'Work Visa'
-                            : lead.visaType === 'STUDY_VISA'
-                              ? 'Study Visa'
-                              : 'Other Visa'}
+                          {visaTypeLabel(lead.visaType)}
                         </span>
                       </div>
                       <div className="f">
@@ -3102,13 +3100,14 @@ export default function CandidateDetail() {
                   Visa Type
                 </label>
                 <select
-                  value={editFormData.visaType || 'WORK_VISA'}
+                  value={categoryOf(editFormData.visaType)?.type || ''}
                   onChange={(e) => setEditFormData({ ...editFormData, visaType: e.target.value })}
                   className="w-full px-3 py-2 bg-white hover:bg-slate-50 hover:border-slate-400 border border-slate-300 rounded-md text-xs text-slate-800 shadow-2xs focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-all font-medium cursor-pointer"
                 >
-                  <option value="WORK_VISA">Work Visa</option>
-                  <option value="STUDY_VISA">Study Visa</option>
-                  <option value="OTHER_VISA">Other Visa</option>
+                  {!categoryOf(editFormData.visaType) && <option value="">Not set</option>}
+                  {LEAD_CATEGORIES.map((c) => (
+                    <option key={c.type} value={c.type}>{c.label}</option>
+                  ))}
                 </select>
               </div>
 

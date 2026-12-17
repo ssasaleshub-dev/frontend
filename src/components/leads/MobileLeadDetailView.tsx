@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { parseFormResponses, humanizeAnswer, getAttributionRows, getOriginLabel, getInstagramDmRecipientId } from '../../utils/metaLead';
 import { NavigateFunction } from 'react-router-dom';
+import { visaTypeLabel } from '../../config/constants';
 import { Lead, LeadActivity } from '../../types';
 import { formatIndianDate, formatIndianDateTime } from '../../utils/dateTimeUtils';
 import { formatCurrencyDisplay, isAcademicScore, formatAcademicScore } from '../../utils/formatUtils';
@@ -136,12 +137,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
   const candidateName = lead.customerName || 'Candidate';
   const initial = candidateName.charAt(0).toUpperCase();
 
-  const visaLabel =
-    lead.visaType === 'WORK_VISA'
-      ? 'Work Visa'
-      : lead.visaType === 'STUDY_VISA'
-        ? 'Study Visa'
-        : 'Other Visa';
+  const visaLabel = visaTypeLabel(lead.visaType);
 
   const inquiriesDate = formatIndianDateTime(
     lead.createdTime || (lead as any).createdAt,

@@ -98,16 +98,29 @@ export const USER_ROLES = {
   WORK_VISA_COUNSELOR: 'ROLE_WORK_VISA',
   STUDY_VISA_COUNSELOR: 'ROLE_STUDY_VISA',
   DOMESTIC_COLLEGE_ADMISSION: 'ROLE_DOMESTIC_COLLEGE_ADMISSION',
+  LLB: 'ROLE_LLB',
+  MBA: 'ROLE_MBA',
+  MPHARM: 'ROLE_MPHARM',
+  MPT: 'ROLE_MPT',
   OTHER_VISA_COUNSELOR: 'ROLE_OTHER_VISA',
   GENERAL_USER: 'ROLE_USER',
 } as const;
 
-export const USER_ROLE_CONFIG = [
-  { value: 'ROLE_ADMIN', label: 'Admin', desc: 'Super Administrator with global access across all departments and user management' },
-  { value: 'ROLE_WORK_VISA', label: 'Work Visa Staff', desc: 'Handles international employment & work permit inquiries' },
-  { value: 'ROLE_STUDY_VISA', label: 'Study Visa Staff', desc: 'Handles university admissions & study permits' },
-  { value: 'ROLE_DOMESTIC_COLLEGE_ADMISSION', label: 'Domestic College Admission Staff', desc: 'Handles domestic college and university admissions' },
+/**
+ * Lead categories. An admin gives each staff member one or more of these roles, and they only see
+ * leads of those categories. The server applies the same rule (LeadAccessScope).
+ */
+export const LEAD_CATEGORIES = [
+  { type: 'WORK_VISA', role: USER_ROLES.WORK_VISA_COUNSELOR, label: 'Work Visa' },
+  { type: 'STUDY_VISA', role: USER_ROLES.STUDY_VISA_COUNSELOR, label: 'USA Visa' },
+  { type: 'LLB_ADMISSION', role: USER_ROLES.LLB, label: 'LLB' },
+  { type: 'MBA_ADMISSION', role: USER_ROLES.MBA, label: 'MBA' },
+  { type: 'MPHARM_ADMISSION', role: USER_ROLES.MPHARM, label: 'M.Pharm' },
+  { type: 'MPT_ADMISSION', role: USER_ROLES.MPT, label: 'MPT' },
+  { type: 'DOMESTIC_COLLEGE_ADMISSION', role: USER_ROLES.DOMESTIC_COLLEGE_ADMISSION, label: 'Other college' },
 ] as const;
+
+export type LeadCategory = (typeof LEAD_CATEGORIES)[number];
 
 export const PLATFORMS: Record<string, { label: string; color: string; bg?: string; text?: string; border?: string }> = {
   IG: { label: 'Instagram', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]', bg: 'bg-black/[0.04]', text: 'text-[#1c1c1e]', border: 'border-black/[0.06]' },
@@ -189,26 +202,35 @@ export function isMbaType(vt?: string | null): boolean {
   return !!vt && vt.toUpperCase().includes('MBA');
 }
 
+export function isMpharmType(vt?: string | null): boolean {
+  return !!vt && vt.toUpperCase().includes('MPHARM');
+}
+
+export function isMptType(vt?: string | null): boolean {
+  return !!vt && vt.toUpperCase().includes('MPT');
+}
+
 /** Name shown for a stored visa type. STUDY_VISA is the USA visa desk. */
 export function visaTypeLabel(vt?: string | null): string {
   if (isWorkVisaType(vt)) return 'Work Visa';
   if (isStudyVisaType(vt)) return 'USA Visa';
   if (isLlbType(vt)) return 'LLB';
   if (isMbaType(vt)) return 'MBA';
+  if (isMpharmType(vt)) return 'M.Pharm';
+  if (isMptType(vt)) return 'MPT';
+  if (isDomesticAdmissionType(vt)) return 'Other college';
   return 'Other';
+}
+
+/** The one category a stored visa type belongs to; undefined when the lead has none. */
+export function categoryOf(vt?: string | null): LeadCategory | undefined {
+  const label = visaTypeLabel(vt);
+  return LEAD_CATEGORIES.find((c) => c.label === label);
 }
 
 export function isOtherVisaType(vt?: string | null): boolean {
   if (!vt) return false;
   return !isStudyVisaType(vt) && !isWorkVisaType(vt) && !isDomesticAdmissionType(vt);
-}
-
-/**
- * Every signed-in staff member sees all leads. Roles no longer limit the lead list; the function
- * stays so the pages that call it keep working.
- */
-export function filterLeadsByUserRole(leads: any[] = [], _currentUser: any = null): any[] {
-  return Array.isArray(leads) ? leads : [];
 }
 
 export const PREDEFINED_DOCUMENT_TYPE_GROUPS: Array<{ label: string; options: string[] }> = [

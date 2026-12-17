@@ -18,14 +18,10 @@ import { dispatchReminderAlertModal, isReminderNotificationType } from './remind
 import { toLocalDateString, format12HourTime, IST_TIMEZONE, cleanNotificationMessage } from '../utils/dateTimeUtils';
 import { resolveNotificationTarget } from '../utils/notificationNavigation';
 import {
-  filterLeadsByUserRole,
-  isStudyVisaType,
-  isWorkVisaType,
-  isDomesticAdmissionType,
-  isOtherVisaType,
+  categoryOf,
   USER_ROLES,
 } from '../config/constants';
-import { isAdmin } from '../utils/rbac';
+import { isAdmin, categoriesOfRoles, filterLeadsByUserRole } from '../utils/rbac';
 
 export type { CalendarEventDTO as CalendarEvent, NotificationDTO as NotificationItem, EventType, EventPriority, NotificationType };
 
@@ -407,12 +403,8 @@ class ReminderNotificationService {
 
   private matchesUserVisaType(visaType: string | undefined, user: any): boolean {
     if (!visaType || !user || isAdmin(user)) return true;
-    const authorities: string[] = user.authorities || [];
-    if (authorities.includes(USER_ROLES.STUDY_VISA_COUNSELOR)) return isStudyVisaType(visaType);
-    if (authorities.includes(USER_ROLES.WORK_VISA_COUNSELOR)) return isWorkVisaType(visaType);
-    if (authorities.includes(USER_ROLES.DOMESTIC_COLLEGE_ADMISSION)) return isDomesticAdmissionType(visaType);
-    if (authorities.includes(USER_ROLES.OTHER_VISA_COUNSELOR)) return isOtherVisaType(visaType);
-    return false;
+    const type = categoryOf(visaType)?.type;
+    return categoriesOfRoles(user.authorities).some((c) => c.type === type);
   }
 
   public isNotificationAllowedForCurrentUser(n: any): boolean {
@@ -487,17 +479,6 @@ class ReminderNotificationService {
         }
       }
 
-      // 4c. Check explicit visa keyword in notification text
-      const combinedLower = `${titleStr} ${msgStr}`.toLowerCase();
-      if (authorities.includes(USER_ROLES.STUDY_VISA_COUNSELOR)) {
-        if ((combinedLower.includes('work visa') || combinedLower.includes('work_visa')) && !combinedLower.includes('study visa')) {
-          return false;
-        }
-      } else if (authorities.includes(USER_ROLES.WORK_VISA_COUNSELOR)) {
-        if ((combinedLower.includes('study visa') || combinedLower.includes('study_visa')) && !combinedLower.includes('work visa')) {
-          return false;
-        }
-      }
     }
 
     return true;

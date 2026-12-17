@@ -11,20 +11,17 @@ import { DashboardSkeleton } from '../components/common/SkeletonLoader';
 import crmService from '../services/api/crmService';
 import { formatIndianDate, formatIndianTime } from '../utils/dateTimeUtils';
 import {
-  USER_ROLES,
   PLATFORMS,
   LEAD_STATUSES,
   LEAD_STATUS_LIST,
-  filterLeadsByUserRole,
   isStudyVisaType,
   isWorkVisaType,
   isOtherVisaType,
+  visaTypeLabel,
 } from '../config/constants';
 import {
   isAdmin as checkIsAdmin,
-  isWorkVisaStaff,
-  isStudyVisaStaff,
-  isOtherVisaStaff,
+  filterLeadsByUserRole,
 } from '../utils/rbac';
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
@@ -37,24 +34,12 @@ export default function Dashboard() {
   const { showAlert } = useAlert();
 
   const isAdmin = checkIsAdmin(currentUser);
-  const isWorkVisa = isWorkVisaStaff(currentUser);
-  const isStudyVisa = isStudyVisaStaff(currentUser);
-  const isOtherVisa = isOtherVisaStaff(currentUser);
-
-  // Initial desk based strictly on counselor role
-  const userInitialDesk: 'ALL' | 'WORK_VISA' | 'STUDY_VISA' | 'OTHER_VISA' = useMemo(() => {
-    if (isAdmin) return 'ALL';
-    if (isStudyVisa) return 'STUDY_VISA';
-    if (isWorkVisa) return 'WORK_VISA';
-    if (isOtherVisa) return 'OTHER_VISA';
-    return 'ALL';
-  }, [isAdmin, isStudyVisa, isWorkVisa, isOtherVisa]);
 
   const [allLeads, setAllLeads] = useState<Lead[]>([]);
   const [analytics, setAnalytics] = useState<LeadAnalytics | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const [deskFilter, setDeskFilter] = useState<'ALL' | 'WORK_VISA' | 'STUDY_VISA' | 'OTHER_VISA'>(userInitialDesk);
+  const [deskFilter, setDeskFilter] = useState<'ALL' | 'WORK_VISA' | 'STUDY_VISA' | 'OTHER_VISA'>('ALL');
   const [statusModalLead, setStatusModalLead] = useState<Lead | null>(null);
   const [statusForm, setStatusForm] = useState<{ status: string; notes: string }>({
     status: 'CONTACTED',
@@ -79,8 +64,8 @@ export default function Dashboard() {
   const loadDashboardData = useCallback(async (filterParam?: string) => {
     setLoading(true);
     setError(null);
-    // Non-admin counselors are strictly locked to their assigned desk parameter
-    const effectiveDesk = !isAdmin ? userInitialDesk : (filterParam !== undefined ? filterParam : deskFilter);
+    // Staff can hold several categories, and the server sends only theirs, so no desk is asked for
+    const effectiveDesk = !isAdmin ? 'ALL' : (filterParam !== undefined ? filterParam : deskFilter);
     const filterToUse = effectiveDesk !== 'ALL' ? effectiveDesk : undefined;
     try {
       const [analyticsRes, leadsRes] = await Promise.allSettled([
@@ -93,23 +78,25 @@ export default function Dashboard() {
       }
       if (leadsRes.status === 'fulfilled' && Array.isArray(leadsRes.value)) {
         setAllLeads(leadsRes.value);
+      } else {
+        setError('Could not load your leads. Check your internet and tap Retry.');
       }
     } catch (err: any) {
       setError(err?.message || 'Failed to fetch candidate inquiries');
     } finally {
       setLoading(false);
     }
-  }, [deskFilter, isAdmin, userInitialDesk]);
+  }, [deskFilter, isAdmin]);
 
   // Synchronize desk filter when user role or URL param changes
   useEffect(() => {
     if (!isAdmin) {
-      setDeskFilter(userInitialDesk);
+      setDeskFilter('ALL');
     } else if (urlDesk && ['ALL', 'WORK_VISA', 'STUDY_VISA', 'OTHER_VISA'].includes(urlDesk)) {
       setDeskFilter(urlDesk);
       loadDashboardData(urlDesk);
     }
-  }, [isAdmin, userInitialDesk, urlDesk, loadDashboardData]);
+  }, [isAdmin, urlDesk, loadDashboardData]);
 
   const handleDeskChange = (desk: 'ALL' | 'WORK_VISA' | 'STUDY_VISA' | 'OTHER_VISA') => {
     if (!isAdmin) return; // Non-admin cannot switch away from their desk
@@ -414,28 +401,9 @@ export default function Dashboard() {
     }
   };
 
-  const renderVisaBadge = (type?: string) => {
-    const t = (type || '').toUpperCase();
-    if (t === 'WORK_VISA') {
-      return (
-        <span className="text-xs font-medium text-[#1c1c1e]">
-          Work Visa
-        </span>
-      );
-    }
-    if (t === 'STUDY_VISA') {
-      return (
-        <span className="text-xs font-medium text-[#1c1c1e]">
-          Study Visa
-        </span>
-      );
-    }
-    return (
-      <span className="text-xs font-medium text-[#1c1c1e]">
-        {t === 'OTHER_VISA' ? 'Other Visa' : type || 'Other Visa'}
-      </span>
-    );
-  };
+  const renderVisaBadge = (type?: string) => (
+    <span className="text-xs font-medium text-[#1c1c1e]">{visaTypeLabel(type)}</span>
+  );
 
   return (
     <div className="space-y-6">
@@ -458,7 +426,7 @@ export default function Dashboard() {
       {/* ── Role-Specific High-Productivity Views or Skeleton Loader ── */}
       {loading && allLeads.length === 0 ? (
         <DashboardSkeleton />
-      ) : isAdmin ? (
+      ) : error && allLeads.length === 0 ? null : isAdmin ? (
         <AdminDashboardView
           currentUser={currentUser}
           allLeads={allLeads}

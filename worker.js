@@ -67,9 +67,32 @@ async function handleApiRequest(request, env) {
   }
 }
 
+// Live connections (chat, notifications): pass the upgrade straight through to the server.
+// The response must be returned as it is, rebuilding it would break the connection.
+function handleWebSocket(request, env) {
+  const url = new URL(request.url)
+  const envName = (env.APP_ENV || 'development').toLowerCase()
+  const targetBase = env.API_TARGET_URL || (
+    envName === 'production' ? 'https://api.ssasaleshub.cloud:8080' : 'http://localhost:8080'
+  )
+  const headers = new Headers(request.headers)
+  headers.delete('origin')
+  headers.delete('referer')
+  headers.delete('x-origin-verify')
+  if (env.ORIGIN_SECRET) {
+    headers.set('X-Origin-Verify', env.ORIGIN_SECRET)
+  }
+  return fetch(`${targetBase.replace(/\/$/, '')}${url.pathname}${url.search}`, { headers })
+}
+
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url)
+
+    const isLive = (request.headers.get('Upgrade') || '').toLowerCase() === 'websocket'
+    if (isLive && (pathname.startsWith('/api/') || pathname.startsWith('/ws/'))) {
+      return handleWebSocket(request, env)
+    }
 
     if (pathname === '/api' || pathname.startsWith('/api/')) {
       return handleApiRequest(request, env)
