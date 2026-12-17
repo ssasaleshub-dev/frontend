@@ -38,7 +38,10 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import IosLeadList, { IosPlatformSquircle } from '../components/leads/IosLeadList';
-import { LeadsMobileSkeleton, LeadsTableSkeleton, SkeletonBlock, SkeletonCircle } from '../components/common/SkeletonLoader';
+import StatusCell from '../components/leads/StatusCell';
+import leadActivityService from '../services/api/leadActivityService';
+import { CustomizeView, useLeadsView, type ViewChoice } from '../components/leads/leadsView';
+import { LeadsMobileSkeleton, LeadsTableSkeleton, SkeletonBlock } from '../components/common/SkeletonLoader';
 import crmService, { readLeadPreferenceField } from '../services/api/crmService';
 import adminService from '../services/api/adminService';
 import {
@@ -71,6 +74,8 @@ import { Lead } from '../types';
 import { encryptLeadId, formatMaskedLeadRef } from '../utils/leadIdCrypto';
 import { formatIndianDateTime, formatIndianDate, formatIndianTime, toISTDateKey } from '../utils/dateTimeUtils';
 import { formatCurrencyDisplay, getLeadSourceLabel } from '../utils/formatUtils';
+import { addCallResult } from '../utils/remarks';
+import { CALL_RESULTS, lastCallResult, shownCallResult, stageAfterCall } from '../utils/callResult';
 import { formResponsesFromSheetRow } from '../utils/metaLead';
 
 export interface ParsedLeadPreview {
@@ -137,6 +142,7 @@ type TableColumnKey =
   | 'campaignName'
   | 'candidateName'
   | 'mobileNumber'
+  | 'callResult'
   | 'whatsapp'
   | 'city'
   | 'budget'
@@ -148,6 +154,7 @@ type TableColumnKey =
   | 'actions';
 
 const TABLE_COLUMNS: Array<{ key: TableColumnKey; label: string; alignRight?: boolean }> = [
+  { key: 'callResult', label: 'Status' },
   { key: 'leadSource', label: 'Lead Source' },
   { key: 'campaignName', label: 'Campaign Name' },
   { key: 'candidateName', label: 'Candidate Name' },
@@ -168,6 +175,7 @@ const DEFAULT_TABLE_COLUMN_WIDTHS: Record<TableColumnKey, number> = {
   campaignName: 145,
   candidateName: 185,
   mobileNumber: 135,
+  callResult: 135,
   whatsapp: 120,
   city: 115,
   budget: 130,
@@ -261,8 +269,10 @@ const TableTextFilterCell: React.FC<{
   onChange: (value: string) => void;
   placeholder: string;
   ariaLabel: string;
-}> = ({ value, onChange, placeholder, ariaLabel }) => {
+  suggestions?: string[];
+}> = ({ value, onChange, placeholder, ariaLabel, suggestions }) => {
   const active = value.trim().length > 0;
+  const listId = React.useId();
   return (
     <th className="py-2 px-1.5 align-middle font-normal overflow-hidden border-r border-black/[0.04] last:border-r-0">
       <div className="relative w-full min-w-0">
@@ -272,11 +282,19 @@ const TableTextFilterCell: React.FC<{
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           aria-label={ariaLabel}
+          list={suggestions ? listId : undefined}
           className={`h-[30px] w-full min-w-0 pl-2.5 pr-6 rounded-md text-[12px] font-normal border transition-colors bg-white ${active
               ? 'border-blue-600 text-slate-900 font-semibold shadow-2xs'
               : 'border-slate-300 hover:border-slate-400 text-slate-800 placeholder:text-slate-400 shadow-2xs'
             }`}
         />
+        {suggestions && (
+          <datalist id={listId}>
+            {suggestions.map((s) => (
+              <option key={s} value={s} />
+            ))}
+          </datalist>
+        )}
         {active && (
           <button
             type="button"
@@ -321,6 +339,32 @@ const TableSelectFilterCell: React.FC<{
   );
 };
 
+const SOURCE_OPTIONS = [
+  { value: 'ALL', label: 'All' },
+  { value: 'IG', label: 'Instagram' },
+  { value: 'FB', label: 'Facebook' },
+  { value: 'WHATSAPP', label: 'WhatsApp' },
+  { value: 'OTHER', label: 'Direct / Walk-in' },
+];
+
+const sourceOf = (lead: Lead) => (lead.platform && PLATFORMS[lead.platform] ? lead.platform : 'OTHER');
+
+const TOP_FILTERS: Array<[string, string]> = [
+  ['callResult', 'Status'],
+  ['stage', 'Stage'],
+  ['category', 'Category'],
+  ['source', 'Source'],
+  ['sort', 'Sort order'],
+];
+
+// The name and the action buttons always stay, so a row can still be recognised and opened
+const FIXED_COLUMNS: TableColumnKey[] = ['candidateName', 'actions'];
+
+/** Leaves only the choices some lead really has (plus "All" and whatever is picked now). */
+function onlyAvailable<T extends { value: string }>(options: T[], available: Set<string>, picked: string): T[] {
+  return options.filter((o) => o.value === 'ALL' || o.value === picked || available.has(o.value));
+}
+
 export default function Leads() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -353,17 +397,6 @@ export default function Leads() {
   const [statusFilter, setStatusFilter] = useState<string>(searchParams.get('status') || 'ALL');
   const [platformFilter, setPlatformFilter] = useState<string>('ALL');
   const [callResultFilter, setCallResultFilter] = useState<string>('ALL');
-  const CALL_RESULT_OPTIONS: Array<[string, string]> = [
-    ['ALL', 'Call result: all'],
-    ['NONE', 'No call result yet'],
-    ['not answered', 'Not answered'],
-    ['busy', 'Busy'],
-    ['switched off', 'Switched off'],
-    ['wrong number', 'Wrong number'],
-    ['connected', 'Spoke to customer'],
-    ['callback requested', 'Call back later'],
-    ['not interested', 'Not interested'],
-  ];
   const [visaTypeFilter, setVisaTypeFilter] = useState<string>(() => {
     const queryParam = searchParams.get('visaType');
     return queryParam && (isAdmin || programTabs.some(([v]) => v === queryParam)) ? queryParam : 'ALL';
@@ -460,14 +493,8 @@ export default function Leads() {
 
   // Column-wise Table Filters
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>(DEFAULT_COLUMN_FILTERS);
-  const [showColumnFilters, setShowColumnFilters] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('ssa_leads_show_col_filters');
-      if (saved !== null) return saved === 'true';
-      return window.innerWidth >= 768;
-    }
-    return false;
-  });
+  const [leadsView, setLeadsView] = useLeadsView(((currentUser as any)?.login || '').toLowerCase());
+  const showColumnFilters = leadsView.columnFilterRow;
 
   const updateColumnFilter = useCallback(
     <K extends keyof ColumnFiltersState>(key: K, value: ColumnFiltersState[K]) => {
@@ -476,13 +503,103 @@ export default function Leads() {
     []
   );
 
-  const toggleColumnFiltersRow = useCallback(() => {
-    setShowColumnFilters((prev) => {
-      const next = !prev;
-      localStorage.setItem('ssa_leads_show_col_filters', String(next));
-      return next;
+  const isColumnShown = (key: TableColumnKey) => FIXED_COLUMNS.includes(key) || !leadsView.hiddenColumns.includes(key);
+  const visibleColumns = TABLE_COLUMNS.filter((c) => isColumnShown(c.key));
+  const columnFilterShown = (key: TableColumnKey) => viewMode === 'table' && showColumnFilters && isColumnShown(key);
+
+  // With one category, "All Leads" and that category are the same list, so the buttons are left out,
+  // unless a lead from another category is assigned to this person
+  const categoryUseful = useMemo(
+    () =>
+      programTabs.length > 2 ||
+      visaTypeFilter !== 'ALL' ||
+      (programTabs.length === 2 && filterLeadsByUserRole(rawLeads, currentUser).some((l) => categoryOf(l.visaType)?.type !== programTabs[1][0])),
+    [programTabs, visaTypeFilter, rawLeads, currentUser]
+  );
+
+  // A hidden filter comes back while it is in use (for example opened from a dashboard link),
+  // so the list is never cut down without the user seeing why.
+  const isFilterShown = (key: string): boolean => {
+    if (key === 'category' && !categoryUseful) return false;
+    if (!leadsView.hiddenFilters.includes(key)) return true;
+    if (key === 'stage') return statusFilter !== 'ALL' && !columnFilterShown('currentStage');
+    if (key === 'callResult') return callResultFilter !== 'ALL' && !columnFilterShown('callResult');
+    if (key === 'source') return platformFilter !== 'ALL' && !columnFilterShown('leadSource');
+    if (key === 'category') return visaTypeFilter !== 'ALL';
+    return false;
+  };
+
+  // Stage and status buttons sit in one row and work as one choice, so the number on a button
+  // is always the number of leads shown after pressing it
+  const pickStage = (value: string) => {
+    setStatusFilter(value);
+    setCallResultFilter('ALL');
+  };
+  const pickStatus = (value: string) => {
+    setCallResultFilter(value);
+    setStatusFilter('ALL');
+  };
+  const nothingPicked = statusFilter === 'ALL' && callResultFilter === 'ALL';
+
+  const toggleFilter = (key: string) => {
+    const hide = !leadsView.hiddenFilters.includes(key);
+    if (hide) {
+      if (key === 'callResult') setCallResultFilter('ALL');
+      if (key === 'stage') setStatusFilter('ALL');
+      if (key === 'category') setVisaTypeFilter('ALL');
+      if (key === 'source') setPlatformFilter('ALL');
+      if (key === 'sort') setSortBy('NEWEST');
+    }
+    setLeadsView({
+      ...leadsView,
+      hiddenFilters: hide ? [...leadsView.hiddenFilters, key] : leadsView.hiddenFilters.filter((k) => k !== key),
     });
-  }, []);
+  };
+
+  const toggleColumn = (key: TableColumnKey) => {
+    const hide = !leadsView.hiddenColumns.includes(key);
+    if (hide) {
+      if (key === 'leadSource') setPlatformFilter('ALL');
+      else if (key === 'currentStage') setStatusFilter('ALL');
+      else if (key === 'callResult') setCallResultFilter('ALL');
+      else if (key in DEFAULT_COLUMN_FILTERS) {
+        const k = key as keyof ColumnFiltersState;
+        updateColumnFilter(k, DEFAULT_COLUMN_FILTERS[k]);
+      }
+    }
+    setLeadsView({
+      ...leadsView,
+      hiddenColumns: hide ? [...leadsView.hiddenColumns, key] : leadsView.hiddenColumns.filter((k) => k !== key),
+    });
+  };
+
+  const toggleColumnFilterRow = () => {
+    if (showColumnFilters) setColumnFilters(DEFAULT_COLUMN_FILTERS);
+    setLeadsView({ ...leadsView, columnFilterRow: !showColumnFilters });
+  };
+
+  const topFilterChoices: ViewChoice[] = TOP_FILTERS.filter(([key]) => key !== 'category' || categoryUseful).map(([key, label]) => ({
+    key,
+    label,
+    on: !leadsView.hiddenFilters.includes(key),
+    onToggle: () => toggleFilter(key),
+  }));
+  const filterChoices: ViewChoice[] =
+    viewMode === 'table'
+      ? [
+          ...topFilterChoices,
+          { key: 'columnFilterRow', label: 'Filter boxes in the table', on: showColumnFilters, onToggle: toggleColumnFilterRow },
+        ]
+      : topFilterChoices;
+  const columnChoices: ViewChoice[] =
+    viewMode === 'table'
+      ? TABLE_COLUMNS.filter((c) => !FIXED_COLUMNS.includes(c.key)).map((c) => ({
+          key: c.key,
+          label: c.label,
+          on: isColumnShown(c.key),
+          onToggle: () => toggleColumn(c.key),
+        }))
+      : [];
 
   // Mobile accordion card expansion tracking (Zero horizontal scroll on mobile)
   const [expandedLeadIds, setExpandedLeadIds] = useState<Set<number>>(new Set());
@@ -539,10 +656,7 @@ export default function Leads() {
     }
   }, []);
 
-  const totalTableWidth = useMemo(
-    () => (Object.values(columnWidths) as number[]).reduce((sum, w) => sum + w, 0),
-    [columnWidths]
-  );
+  const totalTableWidth = visibleColumns.reduce((sum, c) => sum + columnWidths[c.key], 0);
 
   const hasCustomColumnWidths = useMemo(
     () =>
@@ -860,9 +974,7 @@ export default function Leads() {
 
       // Platform filter
       if (platformFilter !== 'ALL') {
-        const normalizedPlatform =
-          lead.platform && PLATFORMS[lead.platform] ? lead.platform : 'OTHER';
-        if (normalizedPlatform !== platformFilter) return false;
+        if (sourceOf(lead) !== platformFilter) return false;
       }
 
       return true;
@@ -898,6 +1010,7 @@ export default function Leads() {
     let hasEmptyCampaign = false;
     let hasOrganic = false;
     const budgetAmounts = new Set<string>();
+    const budgetKinds = new Set<string>();
     const followUpStatuses = new Set<string>();
 
     deskAndPlatformScopedLeads.forEach((lead) => {
@@ -908,6 +1021,13 @@ export default function Leads() {
 
       const meta = budgetMetaByLeadId.get(lead.id) ?? getLeadBudgetDetails(lead);
       if (meta.formattedBudget) budgetAmounts.add(meta.formattedBudget);
+      const word = meta.fallbackLabel.trim().toLowerCase();
+      const paid = meta.paymentStatus === 'PAID' || meta.paymentStatus === 'PARTIAL';
+      if (paid) budgetKinds.add(meta.paymentStatus as string);
+      if (word === 'yes') budgetKinds.add('YES');
+      if (word === 'no') budgetKinds.add('NO');
+      if (meta.formattedBudget || paid || word === 'yes') budgetKinds.add('HAS_VALUE');
+      else if (meta.fallbackLabel === '—') budgetKinds.add('NONE');
 
       followUpStatuses.add(getFollowUpStatusText(lead));
     });
@@ -931,13 +1051,19 @@ export default function Leads() {
 
     const sortedAmounts = Array.from(budgetAmounts).sort((a, b) => a.localeCompare(b));
     const budgetOpts: Array<{ value: string; label: string }> = [
-      { value: 'ALL', label: 'All' },
-      { value: 'HAS_VALUE', label: 'Has Budget / Yes' },
-      { value: 'PAID', label: 'Paid' },
-      { value: 'PARTIAL', label: 'Partial' },
-      { value: 'YES', label: 'Yes' },
-      { value: 'NO', label: 'No' },
-      { value: 'NONE', label: 'Not Set (—)' },
+      ...onlyAvailable(
+        [
+          { value: 'ALL', label: 'All' },
+          { value: 'HAS_VALUE', label: 'Has Budget / Yes' },
+          { value: 'PAID', label: 'Paid' },
+          { value: 'PARTIAL', label: 'Partial' },
+          { value: 'YES', label: 'Yes' },
+          { value: 'NO', label: 'No' },
+          { value: 'NONE', label: 'Not Set (—)' },
+        ],
+        budgetKinds,
+        columnFilters.budget
+      ),
       ...sortedAmounts.map((amt) => ({ value: `AMT:${amt}`, label: amt })),
     ];
 
@@ -958,12 +1084,78 @@ export default function Leads() {
       budgetFilterOptions: budgetOpts,
       followUpStatusFilterOptions: followUpOpts,
     };
-  }, [deskAndPlatformScopedLeads, budgetMetaByLeadId, columnFilters.campaignName, columnFilters.followUpStatus]);
+  }, [deskAndPlatformScopedLeads, budgetMetaByLeadId, columnFilters.campaignName, columnFilters.budget, columnFilters.followUpStatus]);
+
+  // The other dropdowns also offer only what the leads in this category really have
+  const { sourceOptions, stageOptions, statusChips, qualityOptions, whatsappOptions, cityOptions } = useMemo(() => {
+    const sources = new Set<string>();
+    roleScopedLeads.forEach((lead) => {
+      const inCategory =
+        visaTypeFilter === 'ALL' ||
+        (visaTypeFilter === 'OTHER_VISA' ? isOtherVisaType(lead.visaType) : categoryOf(lead.visaType)?.type === visaTypeFilter);
+      if (inCategory) sources.add(sourceOf(lead));
+    });
+
+    const stages = new Set<string>();
+    const calls = new Map<string, number>();
+    const qualities = new Set<string>();
+    const whatsapp = new Set<string>();
+    const cities = new Map<string, string>();
+    deskAndPlatformScopedLeads.forEach((lead) => {
+      const st = lead.status || 'CREATED';
+      stages.add(st === 'NEW' || st === 'NEW_LEAD' ? 'CREATED' : st);
+      const call = lastCallResult(lead)?.value || 'NONE';
+      calls.set(call, (calls.get(call) || 0) + 1);
+      const q = getLeadQualityText(lead);
+      qualities.add(q === '—' ? 'NONE' : q);
+      whatsapp.add(lead.phoneNumber && String(lead.phoneNumber).trim() ? 'YES' : 'NO');
+      const city = (lead.city || lead.location || '').trim();
+      if (city && !cities.has(city.toLowerCase())) cities.set(city.toLowerCase(), city);
+    });
+
+    return {
+      sourceOptions: onlyAvailable(SOURCE_OPTIONS, sources, platformFilter),
+      stageOptions: onlyAvailable(LEAD_STATUS_LIST, stages, statusFilter),
+      // Interested, Not interested and RNR are always offered; the rest only when some lead has them
+      statusChips: [
+        ...CALL_RESULTS.filter((r) => r.main || calls.has(r.value) || callResultFilter === r.value).map((r) => ({
+          value: r.value,
+          label: r.label,
+          count: calls.get(r.value) || 0,
+        })),
+        ...(calls.has('NONE') || callResultFilter === 'NONE'
+          ? [{ value: 'NONE', label: 'No call result', count: calls.get('NONE') || 0 }]
+          : []),
+      ],
+      qualityOptions: onlyAvailable(
+        [
+          { value: 'ALL', label: 'All' },
+          { value: 'Hot', label: 'Hot' },
+          { value: 'Warm', label: 'Warm' },
+          { value: 'Cold', label: 'Cold' },
+          { value: 'NONE', label: 'Not Set (—)' },
+        ],
+        qualities,
+        columnFilters.quality
+      ),
+      whatsappOptions: onlyAvailable(
+        [
+          { value: 'ALL', label: 'All' },
+          { value: 'YES', label: 'Yes' },
+          { value: 'NO', label: 'None (—)' },
+        ],
+        whatsapp,
+        columnFilters.whatsapp
+      ),
+      cityOptions: Array.from(cities.values()).sort((a, b) => a.localeCompare(b)),
+    };
+  }, [roleScopedLeads, deskAndPlatformScopedLeads, visaTypeFilter, platformFilter, statusFilter, callResultFilter, columnFilters.quality, columnFilters.whatsapp]);
 
   const activeColumnFilterCount = useMemo(() => {
     let count = 0;
     if (platformFilter !== 'ALL') count += 1;
     if (statusFilter !== 'ALL') count += 1;
+    if (callResultFilter !== 'ALL') count += 1;
     if (columnFilters.campaignName !== 'ALL') count += 1;
     if (columnFilters.candidateName.trim()) count += 1;
     if (columnFilters.mobileNumber.trim()) count += 1;
@@ -975,12 +1167,13 @@ export default function Leads() {
     if (columnFilters.followUpStatus !== 'ALL') count += 1;
     if (columnFilters.remarks.trim()) count += 1;
     return count;
-  }, [platformFilter, statusFilter, columnFilters]);
+  }, [platformFilter, statusFilter, callResultFilter, columnFilters]);
 
   const clearColumnFilters = useCallback((clearGlobalSearch = false) => {
     setColumnFilters(DEFAULT_COLUMN_FILTERS);
     setPlatformFilter('ALL');
     setStatusFilter('ALL');
+    setCallResultFilter('ALL');
     if (clearGlobalSearch) {
       setSearchTerm('');
     }
@@ -1027,15 +1220,8 @@ export default function Leads() {
         }
       }
 
-      // Call result (from the call popup, saved in notes as "[Call Outcome: ...]")
-      if (callResultFilter !== 'ALL') {
-        const n = (lead.notes || '').toLowerCase();
-        if (callResultFilter === 'NONE') {
-          if (n.includes('[call outcome:')) return false;
-        } else if (!n.includes('[call outcome: ' + callResultFilter)) {
-          return false;
-        }
-      }
+      // Result of the last call
+      if (callResultFilter !== 'ALL' && (lastCallResult(lead)?.value || 'NONE') !== callResultFilter) return false;
 
       // Column: Campaign Name
       if (columnFilters.campaignName !== 'ALL') {
@@ -1213,6 +1399,41 @@ export default function Leads() {
         icon: 'error',
         buttonText: 'OK',
       });
+    }
+  };
+
+  const [savingStatusId, setSavingStatusId] = useState<Lead['id'] | null>(null);
+
+  /** Call result picked in the table: added to the notes, and the stage moves when the result calls for it. */
+  const handlePickStatus = async (leadItem: Lead, result: string) => {
+    const saveAs = CALL_RESULTS.find((r) => r.value === result)?.saveAs;
+    if (!saveAs || savingStatusId !== null) return;
+    setSavingStatusId(leadItem.id);
+    try {
+      // Read the lead again first, so notes or a stage saved by someone else are not overwritten
+      const fresh = await crmService.getDetailedLeadById(leadItem.id);
+      const stage = fresh.status || 'CREATED';
+      const notes = addCallResult(fresh.notes, saveAs, '', currentUser?.firstName || currentUser?.login || 'Counselor');
+      const nextStage = stageAfterCall(result, stage);
+      if (nextStage !== stage) await crmService.updateLeadStatus(leadItem.id, nextStage, notes);
+      else await crmService.patchLead(leadItem.id, { notes });
+      leadActivityService.logActivity(leadItem.id, {
+        userName: currentUser?.login || currentUser?.firstName || 'Counselor',
+        userRole: currentUser?.authorities?.[0],
+        actionType: 'OUTREACH',
+        title: `Call Logged: ${saveAs}`,
+        description: 'Status updated from the Candidates table',
+      });
+      setRawLeads((prev) => prev.map((l) => (l.id === leadItem.id ? { ...l, status: nextStage as Lead['status'], notes } : l)));
+    } catch (err: any) {
+      showAlert({
+        title: 'Status not changed',
+        message: err?.message || 'Could not save. Please try again.',
+        icon: 'error',
+        buttonText: 'OK',
+      });
+    } finally {
+      setSavingStatusId(null);
     }
   };
 
@@ -2276,6 +2497,7 @@ export default function Leads() {
                 />
               </label>
             </div>
+            {(isFilterShown('category') || noCategories) && (
             <div className="tabs" aria-label="Program" style={{ paddingBottom: 2 }}>
               {programTabs.map(([value, label]) => (
                 <button
@@ -2289,36 +2511,35 @@ export default function Leads() {
               ))}
               {noCategories && <span style={{ alignSelf: 'center', fontSize: 13, color: '#8e8e93', whiteSpace: 'nowrap' }}>No category given to you yet. Ask your admin.</span>}
             </div>
+            )}
+            {(isFilterShown('stage') || isFilterShown('callResult')) && (
             <div className="tabs" id="tb">
               <button
-                className={`tab ${statusFilter === 'ALL' ? 'on' : ''}`}
-                onClick={() => setStatusFilter('ALL')}
+                className={`tab ${nothingPicked ? 'on' : ''}`}
+                onClick={() => pickStage('ALL')}
               >
                 All<i>{deskAndPlatformScopedLeads.length}</i>
               </button>
-              {mobileStages.map((s) => (
+              {isFilterShown('stage') && mobileStages.filter((s) => s.count > 0 || statusFilter === s.value).map((s) => (
                 <button
                   key={s.value}
                   className={`tab ${statusFilter === s.value ? 'on' : ''}`}
-                  onClick={() => setStatusFilter(s.value)}
+                  onClick={() => pickStage(s.value)}
                 >
                   {s.label}<i>{s.count}</i>
                 </button>
               ))}
-            </div>
-          </div>
-
-          <div style={{ padding: '0 14px 8px' }}>
-            <select
-              aria-label="Call result"
-              value={callResultFilter}
-              onChange={(e) => setCallResultFilter(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 !py-0 h-[34px] !text-[13px] text-slate-800"
-            >
-              {CALL_RESULT_OPTIONS.map(([v, l]) => (
-                <option key={v} value={v}>{l}</option>
+              {isFilterShown('callResult') && statusChips.map((o) => (
+                <button
+                  key={o.value}
+                  className={`tab ${callResultFilter === o.value ? 'on' : ''}`}
+                  onClick={() => pickStatus(o.value)}
+                >
+                  {o.label}<i>{o.count}</i>
+                </button>
               ))}
-            </select>
+            </div>
+            )}
           </div>
 
           {/* Summary */}
@@ -2398,6 +2619,9 @@ export default function Leads() {
                         <span className="vs">{visaLabel}</span>
                       </div>
                       <div className="l2">
+                        {shownCallResult(lead) && (
+                          <><span className={`font-medium ${shownCallResult(lead)?.color}`}>{shownCallResult(lead)?.label}</span> · </>
+                        )}
                         {city} · {dateFormatted}
                       </div>
                       <div className="l3">
@@ -2469,6 +2693,8 @@ export default function Leads() {
             <div className="sheet" id="sh">
               <div className="gr"></div>
               <h2>Filters</h2>
+              {categoryUseful && (
+                <>
               <h4>Visa type</h4>
               <div className="chips">
                 {programTabs.map(([v, label]) => (
@@ -2482,6 +2708,8 @@ export default function Leads() {
                   </button>
                 ))}
               </div>
+                </>
+              )}
               <h4>Sort by</h4>
               <div className="chips">
                 {[
@@ -2498,6 +2726,16 @@ export default function Leads() {
                     {label}
                   </button>
                 ))}
+              </div>
+              <h4>Show on this page</h4>
+              <div className="chips">
+                {topFilterChoices
+                  .filter((c) => c.key === 'category' || c.key === 'stage' || c.key === 'callResult')
+                  .map((c) => (
+                    <button key={c.key} type="button" aria-pressed={c.on} className={`chip ${c.on ? 'on' : ''}`} onClick={c.onToggle}>
+                      {c.label}
+                    </button>
+                  ))}
               </div>
               <div className="ft">
                 <button
@@ -2601,17 +2839,6 @@ export default function Leads() {
             )}
           </div>
 
-          <select
-            aria-label="Call result"
-            value={callResultFilter}
-            onChange={(e) => setCallResultFilter(e.target.value)}
-            className="hidden md:block h-[36px] shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2 text-xs text-slate-800"
-          >
-            {CALL_RESULT_OPTIONS.map(([v, l]) => (
-              <option key={v} value={v}>{l}</option>
-            ))}
-          </select>
-
           {/* Filter Toggle Button (Mobile) */}
           <button
             type="button"
@@ -2631,6 +2858,12 @@ export default function Leads() {
               </span>
             )}
           </button>
+
+          <CustomizeView
+            filters={filterChoices}
+            columns={columnChoices}
+            onShowAll={() => setLeadsView({ hiddenFilters: [], hiddenColumns: [], columnFilterRow: true })}
+          />
 
           {/* View Toggle (List vs Table) */}
           <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg text-xs font-medium shrink-0 border border-slate-200 h-[36px]">
@@ -2671,25 +2904,26 @@ export default function Leads() {
           </div>
         </div>
 
-        {/* Row 2: Status Filter Tabs (Horizontal Scrollable Chips) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth py-0.5">
+        {/* Row 2: Stage and status buttons */}
+        {(isFilterShown('stage') || isFilterShown('callResult')) && (
+        <div className="flex flex-wrap items-center gap-1.5 py-0.5">
           <button
-            onClick={() => setStatusFilter('ALL')}
+            onClick={() => pickStage('ALL')}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
-              statusFilter === 'ALL'
+              nothingPicked
                 ? 'bg-slate-900 text-white font-semibold shadow-2xs'
                 : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
             }`}
           >
             All ({deskAndPlatformScopedLeads.length})
           </button>
-          {LEAD_STATUS_LIST.map((st) => {
+          {isFilterShown('stage') && stageOptions.map((st) => {
             const count = deskAndPlatformScopedLeads.filter((l) => (l.status || 'CREATED') === st.value).length;
             const active = statusFilter === st.value;
             return (
               <button
                 key={st.value}
-                onClick={() => setStatusFilter(st.value)}
+                onClick={() => pickStage(st.value)}
                 className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
                   active
                     ? 'bg-slate-900 text-white font-semibold shadow-2xs'
@@ -2709,13 +2943,38 @@ export default function Leads() {
               </button>
             );
           })}
+          {isFilterShown('stage') && isFilterShown('callResult') && <span className="w-px h-5 mx-1 bg-slate-200" aria-hidden="true" />}
+          {isFilterShown('callResult') &&
+            statusChips.map((o) => {
+              const active = callResultFilter === o.value;
+              return (
+                <button
+                  key={o.value}
+                  onClick={() => pickStatus(o.value)}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
+                    active ? 'bg-slate-900 text-white font-semibold shadow-2xs' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  <span>{o.label}</span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-semibold ${
+                      active ? 'bg-white/20 text-white' : 'bg-white text-slate-600 border border-slate-200'
+                    }`}
+                  >
+                    {o.count}
+                  </span>
+                </button>
+              );
+            })}
         </div>
+        )}
 
         {/* Collapsible Secondary Filters: Visa Desk + Platform + Sort */}
+        {(noCategories || ['category', 'source', 'sort'].some(isFilterShown)) && (
         <div className={`${showMobileFilters ? 'flex' : 'hidden'} md:flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-slate-100`}>
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
             {/* Visa Desk Filter Buttons */}
-            {(
+            {isFilterShown('category') && (
               <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 overflow-x-auto no-scrollbar w-full sm:w-auto">
                 {programTabs.map(([value, label]) => (
                   <button
@@ -2735,19 +2994,20 @@ export default function Leads() {
             {noCategories && <span className="text-[12px] text-slate-500">No category given to you yet. Ask your admin.</span>}
 
             {/* Platform Filter */}
+            {isFilterShown('source') && (
             <select
               value={platformFilter}
               onChange={(e) => setPlatformFilter(e.target.value)}
               className="h-[32px] pl-2.5 pr-7 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 font-medium focus:outline-none focus:border-blue-500 shadow-2xs transition-colors cursor-pointer flex-1 sm:flex-initial"
             >
-              <option value="ALL">All Sources</option>
-              <option value="IG">Instagram</option>
-              <option value="FB">Facebook</option>
-              <option value="WHATSAPP">WhatsApp</option>
-              <option value="OTHER">Direct / Walk-in</option>
+              {sourceOptions.map((o) => (
+                <option key={o.value} value={o.value}>{o.value === 'ALL' ? 'All Sources' : o.label}</option>
+              ))}
             </select>
+            )}
 
             {/* Sort */}
+            {isFilterShown('sort') && (
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as any)}
@@ -2757,11 +3017,11 @@ export default function Leads() {
               <option value="OLDEST">Oldest Inquiries</option>
               <option value="NAME">Name (A–Z)</option>
             </select>
+            )}
           </div>
         </div>
+        )}
       </div>
-
-
 
       {error && (
         <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center justify-between">
@@ -2851,22 +3111,23 @@ export default function Leads() {
             <div className="hidden sm:block overflow-x-auto">
               <table
                 ref={tableRef}
-                style={{ width: `${totalTableWidth}px` }}
+                style={{ width: `${totalTableWidth}px`, minWidth: '100%' }}
                 className="text-left text-xs border-collapse table-fixed"
               >
                 <colgroup>
-                  {TABLE_COLUMNS.map((col) => (
+                  {visibleColumns.map((col) => (
                     <col key={col.key} style={{ width: `${columnWidths[col.key]}px` }} />
                   ))}
                 </colgroup>
                 <thead>
                   <tr className="bg-[#fbfbfd] border-b border-black/[0.06] text-[12px] font-medium text-[#8e8e93] select-none">
-                    {TABLE_COLUMNS.map((col) => {
+                    {visibleColumns.map((col) => {
                       const isColFiltered =
                         (col.key === 'leadSource' && platformFilter !== 'ALL') ||
                         (col.key === 'campaignName' && columnFilters.campaignName !== 'ALL') ||
                         (col.key === 'candidateName' && columnFilters.candidateName.trim().length > 0) ||
                         (col.key === 'mobileNumber' && columnFilters.mobileNumber.trim().length > 0) ||
+                        (col.key === 'callResult' && !nothingPicked) ||
                         (col.key === 'whatsapp' && columnFilters.whatsapp !== 'ALL') ||
                         (col.key === 'city' && columnFilters.city.trim().length > 0) ||
                         (col.key === 'budget' && columnFilters.budget !== 'ALL') ||
@@ -2911,70 +3172,90 @@ export default function Leads() {
                   </tr>
                   {showColumnFilters && (
                     <tr className="bg-[#fbfbfd] border-b border-black/[0.06]">
+                      {isColumnShown('callResult') && (
+                      <TableSelectFilterCell
+                        value={
+                          callResultFilter !== 'ALL' ? `result:${callResultFilter}` : statusFilter !== 'ALL' ? `stage:${statusFilter}` : 'ALL'
+                        }
+                        onChange={(val) => {
+                          if (val.startsWith('result:')) pickStatus(val.slice(7));
+                          else pickStage(val.replace('stage:', ''));
+                        }}
+                        ariaLabel="Filter by Status"
+                        options={[
+                          { value: 'ALL', label: 'All' },
+                          // New Lead is left out here; it is listed only while its button on top is pressed
+                          ...stageOptions
+                            .filter((o) => o.value !== 'CREATED' || statusFilter === 'CREATED')
+                            .map((o) => ({ value: `stage:${o.value}`, label: o.label })),
+                          ...statusChips.map((o) => ({ value: `result:${o.value}`, label: o.label })),
+                        ]}
+                      />
+                      )}
+                      {isColumnShown('leadSource') && (
                       <TableSelectFilterCell
                         value={platformFilter}
                         onChange={setPlatformFilter}
                         ariaLabel="Filter by Lead Source"
-                        options={[
-                          { value: 'ALL', label: 'All' },
-                          { value: 'IG', label: 'Instagram' },
-                          { value: 'FB', label: 'Facebook' },
-                          { value: 'WHATSAPP', label: 'WhatsApp' },
-                          { value: 'OTHER', label: 'Direct / Walk-in' },
-                        ]}
+                        options={sourceOptions}
                       />
+                      )}
+                      {isColumnShown('campaignName') && (
                       <TableSelectFilterCell
                         value={columnFilters.campaignName}
                         onChange={(val) => updateColumnFilter('campaignName', val)}
                         ariaLabel="Filter by Campaign Name"
                         options={campaignFilterOptions}
                       />
+                      )}
                       <TableTextFilterCell
                         value={columnFilters.candidateName}
                         onChange={(val) => updateColumnFilter('candidateName', val)}
                         placeholder="Search"
                         ariaLabel="Filter by Candidate Name"
                       />
+                      {isColumnShown('mobileNumber') && (
                       <TableTextFilterCell
                         value={columnFilters.mobileNumber}
                         onChange={(val) => updateColumnFilter('mobileNumber', val)}
                         placeholder="Search"
                         ariaLabel="Filter by Mobile Number"
                       />
+                      )}
+                      {isColumnShown('whatsapp') && (
                       <TableSelectFilterCell
                         value={columnFilters.whatsapp}
                         onChange={(val) => updateColumnFilter('whatsapp', val)}
                         ariaLabel="Filter by WhatsApp Number"
-                        options={[
-                          { value: 'ALL', label: 'All' },
-                          { value: 'YES', label: 'Yes' },
-                          { value: 'NO', label: 'None (—)' },
-                        ]}
+                        options={whatsappOptions}
                       />
+                      )}
+                      {isColumnShown('city') && (
                       <TableTextFilterCell
                         value={columnFilters.city}
                         onChange={(val) => updateColumnFilter('city', val)}
                         placeholder="Search"
                         ariaLabel="Filter by City"
+                        suggestions={cityOptions}
                       />
+                      )}
+                      {isColumnShown('budget') && (
                       <TableSelectFilterCell
                         value={columnFilters.budget}
                         onChange={(val) => updateColumnFilter('budget', val)}
                         ariaLabel="Filter by Budget / Payment"
                         options={budgetFilterOptions}
                       />
+                      )}
+                      {isColumnShown('quality') && (
                       <TableSelectFilterCell
                         value={columnFilters.quality}
                         onChange={(val) => updateColumnFilter('quality', val)}
                         ariaLabel="Filter by Lead Quality"
-                        options={[
-                          { value: 'ALL', label: 'All' },
-                          { value: 'Hot', label: 'Hot' },
-                          { value: 'Warm', label: 'Warm' },
-                          { value: 'Cold', label: 'Cold' },
-                          { value: 'NONE', label: 'Not Set (—)' },
-                        ]}
+                        options={qualityOptions}
                       />
+                      )}
+                      {isColumnShown('followUpDate') && (
                       <th className="py-2 px-1.5 align-middle font-normal overflow-hidden border-r border-black/[0.04] last:border-r-0">
                         <div className="flex items-center gap-1 w-full min-w-0">
                           <input
@@ -2999,27 +3280,31 @@ export default function Leads() {
                           )}
                         </div>
                       </th>
+                      )}
+                      {isColumnShown('followUpStatus') && (
                       <TableSelectFilterCell
                         value={columnFilters.followUpStatus}
                         onChange={(val) => updateColumnFilter('followUpStatus', val)}
                         ariaLabel="Filter by Follow-up Status"
                         options={followUpStatusFilterOptions}
                       />
+                      )}
+                      {isColumnShown('currentStage') && (
                       <TableSelectFilterCell
                         value={statusFilter}
                         onChange={setStatusFilter}
                         ariaLabel="Filter by Current Stage"
-                        options={[
-                          { value: 'ALL', label: 'All' },
-                          ...LEAD_STATUS_LIST.map((st) => ({ value: st.value, label: st.label })),
-                        ]}
+                        options={[{ value: 'ALL', label: 'All' }, ...stageOptions]}
                       />
+                      )}
+                      {isColumnShown('remarks') && (
                       <TableTextFilterCell
                         value={columnFilters.remarks}
                         onChange={(val) => updateColumnFilter('remarks', val)}
                         placeholder="Search"
                         ariaLabel="Filter by Remarks"
                       />
+                      )}
                       <th className="py-2 px-3.5 text-right align-middle font-normal overflow-hidden">
                         {activeColumnFilterCount > 0 && (
                           <button
@@ -3038,20 +3323,14 @@ export default function Leads() {
                   {loading && rawLeads.length === 0 ? (
                     Array.from({ length: 8 }).map((_, i) => (
                       <tr key={i} className="animate-fadeIn">
-                        <td className="px-4 py-3.5"><SkeletonBlock className="w-4 h-4 rounded" /></td>
-                        <td className="px-4 py-3.5"><SkeletonCircle size={32} /></td>
-                        <td className="px-4 py-3.5"><SkeletonBlock className="w-32 h-4 rounded" /></td>
-                        <td className="px-4 py-3.5"><SkeletonBlock className="w-24 h-4 rounded" /></td>
-                        <td className="px-4 py-3.5"><SkeletonBlock className="w-20 h-5 rounded-full" /></td>
-                        <td className="px-4 py-3.5"><SkeletonBlock className="w-24 h-5 rounded-md" /></td>
-                        <td className="px-4 py-3.5"><SkeletonBlock className="w-20 h-4 rounded" /></td>
-                        <td className="px-4 py-3.5"><SkeletonBlock className="w-16 h-4 rounded" /></td>
-                        <td className="px-4 py-3.5 text-right"><SkeletonBlock className="w-14 h-7 rounded-md" /></td>
+                        {visibleColumns.map((c) => (
+                          <td key={c.key} className="px-3.5 py-3.5"><SkeletonBlock className="w-3/4 h-4 rounded" /></td>
+                        ))}
                       </tr>
                     ))
                   ) : paginatedLeads.length === 0 ? (
                     <tr>
-                      <td colSpan={13} className="py-12 text-center text-[#8e8e93]">
+                      <td colSpan={visibleColumns.length} className="py-12 text-center text-[#8e8e93]">
                         {loading ? (
                           <span className="flex items-center justify-center">
                             <DotsLoader size="md" label="Loading candidates..." />
@@ -3084,14 +3363,24 @@ export default function Leads() {
                           onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`)}
                           className="hover:bg-[#007aff]/[0.02] transition-colors cursor-pointer group"
                         >
+                          {/* Status (result of the last call) */}
+                          {isColumnShown('callResult') && (
+                          <td data-col="callResult" className="py-2 px-1.5 whitespace-nowrap overflow-hidden">
+                            <StatusCell lead={lead} saving={savingStatusId === lead.id} onPick={(result) => handlePickStatus(lead, result)} />
+                          </td>
+                          )}
+
                           {/* Lead Source */}
+                          {isColumnShown('leadSource') && (
                           <td data-col="leadSource" className="py-3 px-3.5 whitespace-nowrap overflow-hidden">
                             <span className="font-semibold text-xs text-[#1c1c1e] block truncate" title={plat.label}>
                               {plat.label}
                             </span>
                           </td>
+                          )}
 
                           {/* Campaign Name */}
+                          {isColumnShown('campaignName') && (
                           <td data-col="campaignName" className="py-3 px-3.5 overflow-hidden">
                             {(() => {
                               const src = getLeadSourceLabel(lead);
@@ -3119,6 +3408,7 @@ export default function Leads() {
                               );
                             })()}
                           </td>
+                          )}
 
                           {/* Candidate Name */}
                           <td data-col="candidateName" className="py-3 px-3.5 overflow-hidden">
@@ -3137,30 +3427,39 @@ export default function Leads() {
                           </td>
 
                           {/* Mobile Number */}
+                          {isColumnShown('mobileNumber') && (
                           <td data-col="mobileNumber" className="py-3 px-3.5 whitespace-nowrap overflow-hidden">
                             <span className="font-sf-mono text-[12px] text-[#1c1c1e] font-medium tracking-tight block truncate" title={lead.phoneNumber || '—'}>
                               {lead.phoneNumber || '—'}
                             </span>
                           </td>
+                          )}
 
                           {/* WhatsApp Number */}
+                          {isColumnShown('whatsapp') && (
                           <td data-col="whatsapp" className="py-3 px-3.5 whitespace-nowrap overflow-hidden text-xs text-[#1c1c1e]">
                             <span className="block truncate">{lead.phoneNumber ? 'Yes' : '—'}</span>
                           </td>
+                          )}
 
                           {/* City */}
+                          {isColumnShown('city') && (
                           <td data-col="city" className="py-3 px-3.5 whitespace-nowrap overflow-hidden">
                             <span className="text-xs text-[#1c1c1e] capitalize block truncate" title={lead.city || lead.location || '—'}>
                               {lead.city || lead.location || '—'}
                             </span>
                           </td>
+                          )}
 
                           {/* Budget Ready */}
+                          {isColumnShown('budget') && (
                           <td data-col="budget" className="py-3 px-3.5 whitespace-nowrap overflow-hidden text-xs text-[#1c1c1e]">
                             {getBudgetReady(lead)}
                           </td>
+                          )}
 
                           {/* Lead Quality */}
+                          {isColumnShown('quality') && (
                           <td data-col="quality" className="py-3 px-3.5 whitespace-nowrap overflow-hidden text-xs text-[#1c1c1e]">
                             {(() => {
                               const q = getLeadQuality(lead);
@@ -3188,30 +3487,39 @@ export default function Leads() {
                               return <span className="text-xs text-[#8e8e93] block truncate">—</span>;
                             })()}
                           </td>
+                          )}
 
                           {/* Follow-up Date */}
+                          {isColumnShown('followUpDate') && (
                           <td data-col="followUpDate" className="py-3 px-3.5 text-[#64748b] text-[11px] whitespace-nowrap font-normal overflow-hidden text-ellipsis" title={formatDate(lead.followUpDate || lead.createdTime || lead.createdAt)}>
                             {formatDate(lead.followUpDate || lead.createdTime || lead.createdAt)}
                           </td>
+                          )}
 
                           {/* Follow-up Status */}
+                          {isColumnShown('followUpStatus') && (
                           <td data-col="followUpStatus" className="py-3 px-3.5 whitespace-nowrap overflow-hidden">
                             <span className="text-xs font-medium text-[#1c1c1e] block truncate" title={getFollowUpStatusText(lead)}>
                               {getFollowUpStatusText(lead)}
                             </span>
                           </td>
+                          )}
 
                           {/* Current Stage */}
+                          {isColumnShown('currentStage') && (
                           <td data-col="currentStage" className="py-3 px-3.5 whitespace-nowrap overflow-hidden text-ellipsis">
                             {renderStageBadge(lead)}
                           </td>
+                          )}
 
                           {/* Remarks */}
+                          {isColumnShown('remarks') && (
                           <td data-col="remarks" className="py-3 px-3.5 overflow-hidden">
                             <div className="text-[11px] text-[#475569] truncate w-full" title={lead.notes || '—'}>
                               {lead.notes || '—'}
                             </div>
                           </td>
+                          )}
 
                           {/* Outreach & Actions (Clean macOS Style Icon Buttons with Chevron) */}
                           <td data-col="actions" className="py-3 px-3.5 text-right overflow-hidden" onClick={(e) => e.stopPropagation()}>

@@ -52,7 +52,9 @@ import {
 } from '../components/icons/BrandIcons';
 import crmService, { readLeadPreferenceField } from '../services/api/crmService';
 import { CandidateDetailSkeleton } from '../components/common/SkeletonLoader';
-import { parseRemarks, buildRemarkEntry, joinRemarks, sanitizeRemarkText, type RemarkEntry } from '../utils/remarks';
+import LeadOwnerField from '../components/leads/LeadOwnerField';
+import LeadNotes from '../components/leads/LeadNotes';
+import { parseRemarks, addCallResult, isFormNote, buildRemarkEntry, joinRemarks, sanitizeRemarkText, type RemarkEntry } from '../utils/remarks';
 import adminService from '../services/api/adminService';
 import leadActivityService from '../services/api/leadActivityService';
 import integrationsService from '../services/api/integrationsService';
@@ -242,7 +244,8 @@ export default function CandidateDetail() {
 
   // Post-Call Outcome / Disposition State (Legacy CRM Standard)
   const [showCallOutcomeModal, setShowCallOutcomeModal] = useState<boolean>(false);
-  const [callOutcome, setCallOutcome] = useState<string>('CONNECTED');
+  const [callOutcome, setCallOutcome] = useState<string>('');
+  const [showOtherOutcomes, setShowOtherOutcomes] = useState<boolean>(false);
   const [callNotes, setCallNotes] = useState<string>('');
   const [callCallbackDate, setCallCallbackDate] = useState<string>('');
   const [callCallbackTime, setCallCallbackTime] = useState<string>('10:00');
@@ -250,7 +253,10 @@ export default function CandidateDetail() {
   // "Remind me to call again": NONE | H1 | H3 | TOM | PICK
   const [remindChoice, setRemindChoice] = useState<string>('NONE');
   useEffect(() => {
-    if (showCallOutcomeModal) setRemindChoice('NONE');
+    if (showCallOutcomeModal) {
+      setRemindChoice('NONE');
+      setShowOtherOutcomes(false);
+    }
   }, [showCallOutcomeModal]);
 
   const handleInitiateCall = () => {
@@ -267,14 +273,14 @@ export default function CandidateDetail() {
       const tomorrow = new Date();
       tomorrow.setDate(tomorrow.getDate() + 1);
       setCallCallbackDate(toLocalDateString(tomorrow));
-      setCallOutcome('CONNECTED');
+      setCallOutcome('');
       setCallNotes('');
       setShowCallOutcomeModal(true);
     }
   };
 
   const handleSaveCallOutcome = async () => {
-    if (!lead) return;
+    if (!lead || !callOutcome) return;
     if (callOutcome === 'CALLBACK') {
       const when = new Date(`${callCallbackDate}T${callCallbackTime || '10:00'}`);
       if (!callCallbackDate || isNaN(when.getTime()) || when.getTime() <= Date.now()) {
@@ -307,8 +313,8 @@ export default function CandidateDetail() {
         outcomeLabel = 'Connected & Qualified';
         if (lead.status === 'CREATED') nextStatus = 'CONTACTED';
       } else if (callOutcome === 'INTERESTED') {
-        outcomeLabel = 'Highly Interested Candidate';
-        nextStatus = 'QUALIFIED';
+        outcomeLabel = 'Interested';
+        if (lead.status === 'CREATED' || lead.status === 'LOST') nextStatus = 'CONTACTED';
       } else if (callOutcome === 'NO_ANSWER') {
         outcomeLabel = 'Not answered';
       } else if (callOutcome === 'BUSY') {
@@ -324,16 +330,16 @@ export default function CandidateDetail() {
         nextStatus = 'LOST';
       }
 
-      const noteEntry = `[Call Outcome: ${outcomeLabel}]${callNotes.trim() ? ` ${callNotes.trim()}` : ''}`;
-      const updatedNotes = lead.notes ? `${lead.notes}\n${noteEntry}` : noteEntry;
+      const updatedNotes = addCallResult(lead.notes, outcomeLabel, callNotes.trim(), currentUser?.firstName || currentUser?.login || 'Counselor');
 
       if (nextStatus && nextStatus !== lead.status) {
         await crmService.updateLeadStatus(lead.id, nextStatus, updatedNotes);
         setLead((prev) => (prev ? { ...prev, status: nextStatus, notes: updatedNotes } : prev));
       } else {
-        await crmService.patchLead(lead.id, { notes: updatedNotes }).catch(() => { });
+        await crmService.patchLead(lead.id, { notes: updatedNotes });
         setLead((prev) => (prev ? { ...prev, notes: updatedNotes } : prev));
       }
+      setNotesHistory(toNotesHistory(updatedNotes, lead));
 
       leadActivityService.logActivity(lead.id, {
         userName: currentUser?.login || currentUser?.firstName || 'Counselor',
@@ -811,8 +817,9 @@ export default function CandidateDetail() {
 
   const handleAssignStaff = async (newAssignee: string) => {
     if (!lead) return;
-    const oldAssignee = lead.assignedTo || 'Unassigned';
-    if (oldAssignee === newAssignee) return;
+    if ((lead.assignedTo || '') === newAssignee) return;
+    const oldAssignee = lead.assignedTo || 'Not assigned';
+    const newOwner = newAssignee || 'Not assigned';
 
     setAssigningStaff(true);
     try {
@@ -825,10 +832,10 @@ export default function CandidateDetail() {
         userRole: currentUser?.authorities?.[0],
         actionType: 'ASSIGNMENT',
         title: 'Counselor Assignment Updated',
-        description: `Candidate dossier reassigned from ${oldAssignee} to ${newAssignee}.`,
+        description: `Candidate dossier reassigned from ${oldAssignee} to ${newOwner}.`,
         fieldChanged: 'assignedTo',
         oldValue: oldAssignee,
-        newValue: newAssignee,
+        newValue: newOwner,
       });
     } catch (err: any) {
       showAlert({ title: 'Candidate', message: `Staff assignment failed: ${err?.message || 'Server error'}` });
@@ -851,7 +858,7 @@ export default function CandidateDetail() {
       const tomorrow = new Date();
       tomorrow.setDate(tomorrow.getDate() + 1);
       setCallCallbackDate(toLocalDateString(tomorrow));
-      setCallOutcome('CONNECTED');
+      setCallOutcome('');
       setCallNotes('');
       setShowCallOutcomeModal(true);
       return;
@@ -951,7 +958,7 @@ export default function CandidateDetail() {
       await crmService.updateLeadStatus(lead.id, lead.status || 'CONTACTED', combinedNotes);
 
       setNotesHistory((prev) => [
-        { note: noteText, date: now.toISOString(), author, raw: entry },
+        { note: noteText, date: now.toISOString(), author, raw: entry, dated: true },
         ...prev,
       ]);
 
@@ -1896,6 +1903,7 @@ export default function CandidateDetail() {
           </div>
         )}
         <MobileLeadDetailView
+          myLogin={currentUser?.login}
           lead={lead}
           notesHistory={notesHistory}
           activities={activities}
@@ -2078,7 +2086,7 @@ export default function CandidateDetail() {
                       const tomorrow = new Date();
                       tomorrow.setDate(tomorrow.getDate() + 1);
                       setCallCallbackDate(toLocalDateString(tomorrow));
-                      setCallOutcome('NO_ANSWER');
+                      setCallOutcome('');
                       setCallNotes('');
                       setShowCallOutcomeModal(true);
                     }}
@@ -2221,7 +2229,7 @@ export default function CandidateDetail() {
                 }}
               >
                 <span>Notes</span>
-                <small>{notesHistory.length}</small>
+                <small>{notesHistory.filter((n) => !isFormNote(n)).length}</small>
               </a>
               <a
                 className={activeSection === 'activity' ? 'on' : ''}
@@ -2376,29 +2384,8 @@ export default function CandidateDetail() {
                       </button>
                     </div>
                   </div>
-                  <div className="p-5 space-y-4">
-                    {notesHistory.length > 0 ? (
-                      notesHistory.map((n, i) => (
-                        <div key={i} className="pl-3.5 border-l-2 border-blue-600 flex items-start justify-between gap-3">
-                          <div className="space-y-0.5 min-w-0">
-                            <div className="text-[12px] text-slate-500">
-                              {n.author || 'Counselor'} · {formatDate(n.date)}
-                            </div>
-                            <p className="text-[13px] text-slate-900 break-words">{n.note}</p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRemark(i)}
-                            title="Delete note"
-                            className="text-slate-400 hover:text-rose-600 text-xs px-1 cursor-pointer shrink-0"
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      ))
-                    ) : (
-                      <p className="text-xs text-slate-400 py-6 text-center">No notes recorded yet</p>
-                    )}
+                  <div className="px-5 py-1">
+                    <LeadNotes notes={notesHistory} onDelete={handleDeleteRemark} />
                   </div>
                 </section>
               ) : activeRelatedView === 'activity' ? (
@@ -2624,18 +2611,14 @@ export default function CandidateDetail() {
                       </div>
                       <div className="f">
                         <label>Lead Owner</label>
-                        <select
-                          value={lead.assignedTo || ''}
-                          onChange={(e) => handleAssignStaff(e.target.value)}
-                          disabled={assigningStaff || !isAdmin}
-                        >
-                          <option value="">Unassigned (General Pool)</option>
-                          {availableStaff.map((staff) => (
-                            <option key={staff.login} value={staff.login}>
-                              {staff.name || staff.login}
-                            </option>
-                          ))}
-                        </select>
+                        <LeadOwnerField
+                          owner={lead.assignedTo}
+                          myLogin={currentUser?.login}
+                          canChange={isAdmin}
+                          saving={assigningStaff}
+                          staff={availableStaff}
+                          onChange={handleAssignStaff}
+                        />
                       </div>
                       <div className="f">
                         <label>Visa Type</label>
@@ -2925,6 +2908,7 @@ export default function CandidateDetail() {
             {/* Right Aside: Notes & WhatsApp Shortcuts */}
             <aside>
               {/* Notes Section */}
+              {activeRelatedView !== 'notes' && (
               <section className="card sec" id="notes-section">
                 <h3>Notes</h3>
                 <div className="note-in">
@@ -2946,28 +2930,11 @@ export default function CandidateDetail() {
                     </button>
                   </div>
                 </div>
-                <div className="nl" id="nl">
-                  {notesHistory.length > 0 ? (
-                    notesHistory.map((n, i) => (
-                      <div key={i} className="n">
-                        <div>
-                          <span>{n.author || 'Counselor'} · {formatDate(n.date)}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRemark(i)}
-                            title="Delete remark"
-                          >
-                            ✕
-                          </button>
-                        </div>
-                        <p>{n.note}</p>
-                      </div>
-                    ))
-                  ) : (
-                    <p className="text-xs text-slate-400 py-3 text-center">No notes recorded yet</p>
-                  )}
+                <div className="px-5 py-1">
+                  <LeadNotes notes={notesHistory} onDelete={handleDeleteRemark} />
                 </div>
               </section>
+              )}
 
               {/* WhatsApp Shortcuts */}
               <section className="card sec">
@@ -3446,23 +3413,42 @@ export default function CandidateDetail() {
             <div className="px-5 pb-2 max-h-[65vh] overflow-y-auto">
               <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
                 {([
-                  ['NO_ANSWER', 'Not answered'],
+                  ['INTERESTED', 'Interested'],
+                  ['NOT_INTERESTED', 'Not interested'],
+                  ['NO_ANSWER', 'RNR (not answered)'],
+                  ['OTHERS', 'Others'],
                   ['BUSY', 'Busy'],
                   ['SWITCHED_OFF', 'Switched off / not reachable'],
                   ['WRONG_NUMBER', 'Wrong number'],
                   ['CONNECTED', 'Spoke to the customer'],
-                  ['NOT_INTERESTED', 'Not interested'],
-                ] as [string, string][]).map(([val, label]) => (
-                  <label key={val} className="flex cursor-pointer items-center gap-3 px-3 py-2.5 text-[14px] text-slate-900">
-                    <input
-                      type="radio"
-                      name="call-outcome"
-                      checked={callOutcome === val}
-                      onChange={() => setCallOutcome(val)}
-                    />
-                    {label}
-                  </label>
-                ))}
+                ] as [string, string][]).map(([val, label], i) =>
+                  val === 'OTHERS' ? (
+                    <button
+                      key={val}
+                      type="button"
+                      aria-expanded={showOtherOutcomes}
+                      onClick={() => {
+                        // Closing the list drops a choice made in it, so nothing hidden gets saved
+                        if (showOtherOutcomes && ['BUSY', 'SWITCHED_OFF', 'WRONG_NUMBER', 'CONNECTED'].includes(callOutcome)) setCallOutcome('');
+                        setShowOtherOutcomes(!showOtherOutcomes);
+                      }}
+                      className="flex w-full cursor-pointer items-center justify-between px-3 py-2.5 text-left text-[14px] text-slate-600"
+                    >
+                      {label}
+                      <ChevronDown size={16} className={`text-slate-400 transition-transform ${showOtherOutcomes ? 'rotate-180' : ''}`} />
+                    </button>
+                  ) : i > 3 && !showOtherOutcomes ? null : (
+                    <label key={val} className={`flex cursor-pointer items-center gap-3 py-2.5 pr-3 text-[14px] text-slate-900 ${i > 3 ? 'pl-6' : 'pl-3'}`}>
+                      <input
+                        type="radio"
+                        name="call-outcome"
+                        checked={callOutcome === val}
+                        onChange={() => setCallOutcome(val)}
+                      />
+                      {label}
+                    </label>
+                  )
+                )}
               </div>
               <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
                 <div className="flex items-center justify-between gap-3">
@@ -3545,11 +3531,11 @@ export default function CandidateDetail() {
                 onChange={(e) => setCallNotes(e.target.value)}
                 rows={2}
                 className="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-[13px]"
-              /> <p className="mt-1 text-[12px] text-slate-400">Note is optional. Not answered, busy, switched off and wrong number keep the same stage.</p>
+              />
             </div>
             <div className="mt-2 flex justify-end gap-2 border-t border-slate-100 px-5 py-3">
               <button type="button" onClick={() => setShowCallOutcomeModal(false)} className="rounded-lg px-4 py-2 text-[14px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer">Cancel</button>
-              <button type="button" disabled={savingCallOutcome} onClick={handleSaveCallOutcome} className="rounded-lg bg-[#007aff] px-4 py-2 text-[14px] font-semibold text-white hover:bg-[#0062cc] disabled:opacity-50 cursor-pointer">{savingCallOutcome ? 'Saving…' : 'Save'}</button>
+              <button type="button" disabled={savingCallOutcome || !callOutcome} onClick={handleSaveCallOutcome} className="rounded-lg bg-[#007aff] px-4 py-2 text-[14px] font-semibold text-white hover:bg-[#0062cc] disabled:opacity-50 cursor-pointer">{savingCallOutcome ? 'Saving…' : 'Save'}</button>
             </div>
           </div>
         </div>

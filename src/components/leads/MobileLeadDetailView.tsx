@@ -1,4 +1,7 @@
 import React, { useState, useRef } from 'react';
+import LeadOwnerField from './LeadOwnerField';
+import LeadNotes from './LeadNotes';
+import { isFormNote, type RemarkEntry } from '../../utils/remarks';
 import { parseFormResponses, humanizeAnswer, getAttributionRows, getOriginLabel, getInstagramDmRecipientId } from '../../utils/metaLead';
 import { NavigateFunction } from 'react-router-dom';
 import { visaTypeLabel } from '../../config/constants';
@@ -13,7 +16,8 @@ import callTrackingService from '../../services/callTrackingService';
 
 export interface MobileLeadDetailViewProps {
   lead: Lead;
-  notesHistory: Array<{ note: string; date: string; author: string; raw?: string }>;
+  myLogin?: string;
+  notesHistory: RemarkEntry[];
   activities: LeadActivity[];
   availableStaff: Array<{ login: string; name?: string }>;
   isAdmin: boolean;
@@ -65,6 +69,7 @@ export interface MobileLeadDetailViewProps {
 
 export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
   lead,
+  myLogin,
   notesHistory,
   activities,
   availableStaff,
@@ -264,7 +269,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
                 className={className}
                 onClick={async () => {
                   await handleStatusChange(s.key);
-                  showToast(`Stage: ${s.label}`);
+                  if (s.key !== 'CONTACTED') showToast(`Stage: ${s.label}`); // Contacted asks for the call result first
                 }}
                 title={`Move stage to ${s.label}`}
               >
@@ -303,7 +308,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
           className={`tab ${activeTab === 'nt' ? 'on' : ''}`}
           onClick={() => setActiveTab('nt')}
         >
-          Notes<i>{notesHistory.length}</i>
+          Notes<i>{notesHistory.filter((n) => !isFormNote(n)).length}</i>
         </button>
         <button
           type="button"
@@ -407,19 +412,14 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
           <div className="f">
             <span className="l">Owner</span>
             <span className="v">
-              <select
-                id="ow"
-                value={lead.assignedTo || ''}
-                onChange={(e) => onAssignStaff(e.target.value)}
-                disabled={assigningStaff || !isAdmin}
-              >
-                <option value="">Unassigned (General Pool)</option>
-                {availableStaff.map((staff) => (
-                  <option key={staff.login} value={staff.login}>
-                    {staff.name ? `${staff.name} (${staff.login})` : staff.login}
-                  </option>
-                ))}
-              </select>
+              <LeadOwnerField
+                owner={lead.assignedTo}
+                myLogin={myLogin}
+                canChange={isAdmin}
+                saving={assigningStaff}
+                staff={availableStaff}
+                onChange={onAssignStaff}
+              />
             </span>
           </div>
 
@@ -627,33 +627,8 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
               </button>
             </div>
           </div>
-          <div style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {notesHistory.length > 0 ? (
-              notesHistory.map((n, i) => (
-                <div key={i} style={{ paddingLeft: 12, borderLeft: '2px solid #0066ff', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                      {n.author} · {formatDate(n.date)}
-                    </div>
-                    <p style={{ margin: '3px 0 0', fontSize: 13, color: 'var(--text)', whiteSpace: 'pre-wrap', lineHeight: 1.4 }}>
-                      {n.note}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteRemark(i)}
-                    style={{ border: 0, background: 'none', color: '#94a3b8', padding: '2px 6px', cursor: 'pointer', fontSize: 13 }}
-                    title="Delete note"
-                  >
-                    ✕
-                  </button>
-                </div>
-              ))
-            ) : (
-              <p style={{ margin: 0, padding: '24px 0', fontSize: 12, color: '#94a3b8', textAlign: 'center' }}>
-                No notes added yet
-              </p>
-            )}
+          <div style={{ padding: '4px 18px' }}>
+            <LeadNotes notes={notesHistory} onDelete={handleDeleteRemark} />
           </div>
         </section>
       </div>
@@ -1136,7 +1111,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
               onClick={async () => {
                 setShowStageSheet(false);
                 await handleStatusChange(s.key);
-                showToast(`Stage: ${s.label}`);
+                if (s.key !== 'CONTACTED') showToast(`Stage: ${s.label}`); // Contacted asks for the call result first
               }}
             >
               <i />

@@ -16,6 +16,7 @@ import { isAdmin as checkIsAdmin } from './utils/rbac';
 import { loadUserSettings, saveUserSetting, stopUserSettingsSync } from './services/userSettings';
 import { applyServerAppearance, hasLocalAppearance, persistAppearance, resetAppearanceLocal } from './theme/appTheme';
 import { hasLocalPrefs, importPrefs } from './components/board/boardEngine';
+import { importLeadsView } from './components/leads/leadsView';
 
 // Pages load on demand so the app opens fast on slow phones
 /**
@@ -90,6 +91,8 @@ function UserSettingsSync() {
 
       if (saved.appearance) applyServerAppearance(saved.appearance);
       else if (hasLocalAppearance()) persistAppearance(); // first time: keep the look this device already had
+
+      if (saved.leads_view) importLeadsView(login, saved.leads_view);
 
       if (saved.board_prefs) importPrefs(login, saved.board_prefs);
       else if (hasLocalPrefs(login)) {

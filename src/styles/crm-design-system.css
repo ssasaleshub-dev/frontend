@@ -275,7 +275,7 @@
   padding: 0;
   cursor: pointer;
 }
-.crm-page .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; padding: 8px 20px 14px; }
+.crm-page .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 0 32px; padding: 8px 20px 14px; }
 @media (max-width: 600px) { .crm-page .fields { grid-template-columns: 1fr; } }
 .crm-page .f {
   display: grid;

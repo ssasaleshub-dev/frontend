@@ -13,6 +13,8 @@ export interface RemarkEntry {
   author: string;
   /** The exact stored segment, used to rebuild the notes field without altering other entries. */
   raw: string;
+  /** False when the stored text has no date and author of its own (form details, older call results). */
+  dated: boolean;
 }
 
 const REMARK_SEPARATOR = ' | ';
@@ -50,18 +52,29 @@ export function parseRemarks(
 ): RemarkEntry[] {
   if (!notes) return [];
   return notes
-    .split(/\s*\|\s*/)
+    .split(/\s*\|\s*|\s*\n(?=\[Call Outcome:)/i) // older call results were added on a new line
     .filter(Boolean)
     .map((raw) => {
       const m = raw.match(ENTRY_PREFIX);
       if (m) {
-        return { note: m[4], date: `${m[1]}T${m[2]}:00+05:30`, author: m[3].trim(), raw };
+        return { note: m[4], date: `${m[1]}T${m[2]}:00+05:30`, author: m[3].trim(), raw, dated: true };
       }
-      return { note: raw, date: fallbackDate, author: fallbackAuthor, raw };
+      return { note: raw, date: fallbackDate, author: fallbackAuthor, raw, dated: false };
     });
 }
 
 /** Rebuilds the notes field from entries given in stored order. */
 export function joinRemarks(entries: RemarkEntry[]): string {
   return entries.map((e) => e.raw).join(REMARK_SEPARATOR);
+}
+
+/** Lines the server writes by itself when a lead comes in from a Meta form. */
+export function isFormNote(entry: RemarkEntry): boolean {
+  return !entry.dated && /^(captured via|page id:|campaign:|cgpa\/percentage:)/i.test(entry.note.trim());
+}
+
+/** Adds a call result to the stored notes, with its own date and author. */
+export function addCallResult(notes: string | undefined | null, savedAs: string, text: string, author: string): string {
+  const entry = buildRemarkEntry(`[Call Outcome: ${savedAs}] ${text}`, author);
+  return notes ? `${notes}${REMARK_SEPARATOR}${entry}` : entry;
 }

@@ -11,7 +11,6 @@ import {
   Eye,
   EyeOff,
   Users as UsersIcon,
-  Check,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
@@ -22,42 +21,38 @@ import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
 import { LEAD_CATEGORIES, USER_ROLES } from '../config/constants';
 import { categoriesOfRoles } from '../utils/rbac';
-import { formatIndianDate, formatIndianTime } from '../utils/dateTimeUtils';
 import type { User } from '../types';
 
 /** Admin (sees everything) or any number of lead categories. */
 function RolePicker({ value, error, onChange }: { value: string[]; error?: string; onChange: (roles: string[]) => void }) {
   const admin = value.includes(USER_ROLES.ADMIN);
-  const chip = (on: boolean) =>
-    `inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium transition-all active:scale-95 cursor-pointer ${
-      on ? 'bg-[#007aff] text-white' : 'bg-[#f2f2f7] hover:bg-[#e5e5ea] text-[#1c1c1e]'
-    }`;
   const toggle = (role: string) => onChange(value.includes(role) ? value.filter((r) => r !== role) : [...value, role]);
   const categoryRoles: string[] = LEAD_CATEGORIES.map((c) => c.role);
   const toggleAdmin = () =>
     onChange(admin ? value.filter((r) => r !== USER_ROLES.ADMIN) : [...value.filter((r) => !categoryRoles.includes(r)), USER_ROLES.ADMIN]);
 
+  const row = 'flex items-center gap-2.5 px-3 h-9 min-w-0 text-[13px] text-[#1c1c1e] cursor-pointer select-none';
+  const box = 'w-4 h-4 shrink-0 accent-[#007aff] cursor-pointer';
+
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap gap-1.5">
-        <button type="button" aria-pressed={admin} onClick={toggleAdmin} className={chip(admin)}>
-          {admin && <Check size={12} />}
-          Admin
-        </button>
-        {!admin &&
-          LEAD_CATEGORIES.map((c) => {
-            const on = value.includes(c.role);
-            return (
-              <button key={c.role} type="button" aria-pressed={on} onClick={() => toggle(c.role)} className={chip(on)}>
-                {on && <Check size={12} />}
-                {c.label}
-              </button>
-            );
-          })}
+    <div className="space-y-1.5">
+      <div className={`rounded-lg bg-white ring-1 ring-inset ${error ? 'ring-[#ff3b30]' : 'ring-slate-300'}`}>
+        <label className={row}>
+          <input type="checkbox" checked={admin} onChange={toggleAdmin} className={box} />
+          Admin (all leads)
+        </label>
+        {!admin && (
+          <div className="grid grid-cols-2 border-t border-slate-200 py-1">
+            {LEAD_CATEGORIES.map((c) => (
+              <label key={c.role} className={`${row} last:col-span-2`}>
+                <input type="checkbox" checked={value.includes(c.role)} onChange={() => toggle(c.role)} className={box} />
+                <span className="truncate">{c.label}</span>
+              </label>
+            ))}
+          </div>
+        )}
       </div>
-      <p className={`text-[11px] ${error ? 'text-[#ff3b30] font-medium' : 'text-[#8e8e93]'}`}>
-        {error || (admin ? 'Admin sees all leads.' : 'Pick one or more. They will see only these leads.')}
-      </p>
+      {error && <p className="text-[11px] font-medium text-[#ff3b30]">{error}</p>}
     </div>
   );
 }
@@ -763,7 +758,7 @@ export default function Users() {
             )}
 
             <div className="text-xs font-semibold text-slate-500 mt-3 mb-4">
-              Order Information
+              User details
             </div>
 
             <form onSubmit={handleCreateUser} className="text-xs">
@@ -799,8 +794,8 @@ export default function Users() {
 
               {/* Work Email (Required: Red Left Accent Bar) */}
               <div className="zoho-form-row">
-                <label className="zoho-form-label" title="Customer Email">
-                  Customer Email
+                <label className="zoho-form-label" title="Email">
+                  Email
                 </label>
                 <div className="flex-1">
                   <input
@@ -894,27 +889,12 @@ export default function Users() {
               </div>
 
               {/* Role Assignment Dropdown */}
-              <div className="zoho-form-row">
-                <label className="zoho-form-label" title="Role Assignment">
+              <div className="zoho-form-row sm:!items-start">
+                <label className="zoho-form-label pt-2" title="Which leads this user can see">
                   Lead categories
                 </label>
                 <div className="flex-1">
                   <RolePicker value={formData.authorities || []} error={fieldErrors.authorities} onChange={handleRolesChange} />
-                </div>
-              </div>
-
-              {/* Date & Time (Compound Input matching screenshot) */}
-              <div className="zoho-form-row">
-                <label className="zoho-form-label" title="Date and Time">
-                  Date and Time of ...
-                </label>
-                <div className="flex-1 flex rounded-md overflow-hidden border border-[#d0dcf0] bg-[#edf2f9]">
-                  <div className="flex-1 px-3 py-2 border-r border-[#d0dcf0] text-xs text-slate-800 bg-[#edf2f9]">
-                    {formatIndianDate(new Date())}
-                  </div>
-                  <div className="w-28 px-3 py-2 text-xs text-slate-800 bg-[#edf2f9] text-center font-medium">
-                    {formatIndianTime(new Date())}
-                  </div>
                 </div>
               </div>
 
@@ -960,7 +940,7 @@ export default function Users() {
             )}
 
             <div className="text-xs font-semibold text-slate-500 mt-3 mb-4">
-              Order Information
+              User details
             </div>
 
             <form onSubmit={handleUpdateUser} className="text-xs">
@@ -979,10 +959,10 @@ export default function Users() {
                 </div>
               </div>
 
-              {/* Customer Email */}
+              {/* Email */}
               <div className="zoho-form-row">
-                <label className="zoho-form-label" title="Customer Email">
-                  Customer Email
+                <label className="zoho-form-label" title="Email">
+                  Email
                 </label>
                 <div className="flex-1">
                   <input
@@ -1028,27 +1008,12 @@ export default function Users() {
               </div>
 
               {/* Role Selection Dropdown */}
-              <div className="zoho-form-row">
-                <label className="zoho-form-label" title="Role Assignment">
+              <div className="zoho-form-row sm:!items-start">
+                <label className="zoho-form-label pt-2" title="Which leads this user can see">
                   Lead categories
                 </label>
                 <div className="flex-1">
                   <RolePicker value={formData.authorities || []} error={fieldErrors.authorities} onChange={handleRolesChange} />
-                </div>
-              </div>
-
-              {/* Date & Time */}
-              <div className="zoho-form-row">
-                <label className="zoho-form-label" title="Date and Time">
-                  Date and Time of ...
-                </label>
-                <div className="flex-1 flex rounded-md overflow-hidden border border-[#d0dcf0] bg-[#edf2f9]">
-                  <div className="flex-1 px-3 py-2 border-r border-[#d0dcf0] text-xs text-slate-800 bg-[#edf2f9]">
-                    {formatIndianDate(new Date())}
-                  </div>
-                  <div className="w-28 px-3 py-2 text-xs text-slate-800 bg-[#edf2f9] text-center font-medium">
-                    {formatIndianTime(new Date())}
-                  </div>
                 </div>
               </div>
 

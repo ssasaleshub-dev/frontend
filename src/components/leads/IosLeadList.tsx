@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Lead } from '../../types';
 import { visaTypeLabel } from '../../config/constants';
+import { shownCallResult } from '../../utils/callResult';
 import { encryptLeadId } from '../../utils/leadIdCrypto';
 import { formatCurrencyDisplay, getLeadSourceLabel } from '../../utils/formatUtils';
 import { SmallLoader } from '../common/SmallLoader';
@@ -229,6 +230,7 @@ export const IosLeadList: React.FC<IosLeadListProps> = ({
           const stage = (lead.status || 'CREATED').toUpperCase();
 
           // Clean status indicators (minimalist dot + text, no neon pills)
+          const callResult = shownCallResult(lead);
           let stageLabel = 'New Lead';
           let stageDotColor = 'bg-slate-400';
           let stageTextColor = 'text-slate-700';
@@ -344,6 +346,7 @@ export const IosLeadList: React.FC<IosLeadListProps> = ({
                   >
                     <span className={stageTextColor}>{stageLabel}</span>
                   </button>
+                  {callResult && <span className={`text-[11px] font-medium ${callResult.color}`}>{callResult.label}</span>}
                   {formattedBudget && (
                     <span className="text-[11px] font-semibold text-[#1c1c1e]">
                       {formattedBudget}
@@ -413,6 +416,7 @@ export const IosLeadList: React.FC<IosLeadListProps> = ({
                 >
                   <span className={stageTextColor}>{stageLabel}</span>
                 </button>
+                {callResult && <span className={`text-[11px] font-medium ${callResult.color}`}>{callResult.label}</span>}
                 <span className="text-[11px] text-[#8e8e93] mt-1 font-mono">
                   {formatDate(lead.followUpDate || lead.createdTime || lead.createdAt)}
                 </span>
