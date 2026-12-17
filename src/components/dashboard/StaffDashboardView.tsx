@@ -14,6 +14,7 @@ import { LEAD_STATUSES } from '../../config/constants';
 import { encryptLeadId, formatMaskedLeadRef } from '../../utils/leadIdCrypto';
 import { formatIndianDate } from '../../utils/dateTimeUtils';
 import StaffTodayPanel from './StaffTodayPanel';
+import StatusLists from './StatusLists';
 
 export interface StaffDashboardViewProps {
   currentUser: any;
@@ -302,6 +303,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
 
       {/* ── Today's work: follow-ups and new leads to call ── */}
       <StaffTodayPanel leads={leads} todayLeads={todayLeads} navigate={navigate} />
+      <StatusLists leads={leads} login={(currentUser?.login || '').toLowerCase()} navigate={navigate} />
 
       {/* ── My Leads Workspace (Filterable Operational Desk Table) ── */}
       <div className="bg-white border border-slate-200 rounded-2xl shadow-2xs overflow-hidden">

@@ -409,7 +409,7 @@ export default function Leads() {
   const [searchTerm, setSearchTerm] = useState<string>(searchParams.get('search') || '');
   const [statusFilter, setStatusFilter] = useState<string>(searchParams.get('status') || 'ALL');
   const [platformFilter, setPlatformFilter] = useState<string>('ALL');
-  const [callResultFilter, setCallResultFilter] = useState<string>('ALL');
+  const [callResultFilter, setCallResultFilter] = useState<string>(searchParams.get('call') || 'ALL');
   const [visaTypeFilter, setVisaTypeFilter] = useState<string>(() => {
     const queryParam = searchParams.get('visaType');
     return queryParam && (isAdmin || programTabs.some(([v]) => v === queryParam)) ? queryParam : 'ALL';
