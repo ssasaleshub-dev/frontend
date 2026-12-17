@@ -1,6 +1,7 @@
 import axiosClient from './axiosClient';
 import { API_ENDPOINTS } from '../../config/constants';
 import type { Lead, Customer } from '../../types';
+import { leadsDownloadStarted } from '../savedLeads';
 
 const DETAILED_LEADS_TTL_MS = 30000;
 const detailedLeadsCache = new Map<string, { at: number; promise: Promise<Lead[]> }>();
@@ -73,7 +74,9 @@ export const crmService = {
     const key = visaType && visaType !== 'ALL' ? visaType : 'ALL';
     const hit = detailedLeadsCache.get(key);
     if (hit && Date.now() - hit.at < DETAILED_LEADS_TTL_MS) return hit.promise;
+    const remember = key === 'ALL' ? leadsDownloadStarted() : undefined;
     const promise: Promise<Lead[]> = axiosClient.get(API_ENDPOINTS.LEADS_DETAILED, params ? { params } : undefined);
+    if (remember) promise.then(remember, () => {});
     detailedLeadsCache.set(key, { at: Date.now(), promise });
     promise.catch(() => {
       if (detailedLeadsCache.get(key)?.promise === promise) detailedLeadsCache.delete(key);

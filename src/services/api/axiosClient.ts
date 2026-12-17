@@ -1,4 +1,5 @@
 import { clearUserCaches } from '../../utils/userCache';
+import { savedLeadsOutdated } from '../savedLeads';
 import axios, { type AxiosRequestConfig } from 'axios';
 import { API_BASE_URL, STORAGE_KEYS } from '../../config/constants';
 
@@ -37,6 +38,7 @@ instance.interceptors.response.use(
     const leadsUntouched = /\/api\/user-settings/.test(response.config?.url || '');
     if (method !== 'get' && !leadsUntouched && typeof window !== 'undefined') {
       window.dispatchEvent(new Event('ssa-leads-stale'));
+      if (/lead|customer|campaign/i.test(response.config?.url || '')) savedLeadsOutdated();
     }
     return response.data;
   },

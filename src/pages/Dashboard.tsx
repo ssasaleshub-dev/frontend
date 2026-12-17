@@ -9,6 +9,7 @@ import AdminDashboardView from '../components/dashboard/AdminDashboardView';
 import StaffDashboardView from '../components/dashboard/StaffDashboardView';
 import { DashboardSkeleton } from '../components/common/SkeletonLoader';
 import crmService from '../services/api/crmService';
+import { readSavedLeads, rememberAnalytics } from '../services/savedLeads';
 import { formatIndianDate, formatIndianTime } from '../utils/dateTimeUtils';
 import {
   PLATFORMS,
@@ -68,13 +69,25 @@ export default function Dashboard() {
     const effectiveDesk = !isAdmin ? 'ALL' : (filterParam !== undefined ? filterParam : deskFilter);
     const filterToUse = effectiveDesk !== 'ALL' ? effectiveDesk : undefined;
     try {
-      const [analyticsRes, leadsRes] = await Promise.allSettled([
+      const download = Promise.allSettled([
         crmService.getLeadAnalytics(filterToUse),
         crmService.getDetailedLeads(filterToUse),
       ]);
+      // Until the new list is here, show the last one instead of an empty page
+      let downloaded = false;
+      if (!filterToUse) {
+        readSavedLeads().then((saved) => {
+          if (!saved || downloaded) return;
+          setAllLeads((now) => (now.length ? now : saved.leads));
+          if (saved.analytics) setAnalytics((now) => now || saved.analytics || null);
+        });
+      }
+      const [analyticsRes, leadsRes] = await download;
+      downloaded = true;
 
       if (analyticsRes.status === 'fulfilled' && analyticsRes.value) {
         setAnalytics(analyticsRes.value);
+        if (!filterToUse) rememberAnalytics(analyticsRes.value);
       }
       if (leadsRes.status === 'fulfilled' && Array.isArray(leadsRes.value)) {
         setAllLeads(leadsRes.value);

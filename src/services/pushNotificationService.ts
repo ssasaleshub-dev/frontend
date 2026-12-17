@@ -11,8 +11,6 @@ import {
   PushNotificationSchema,
   ActionPerformed,
 } from '@capacitor/push-notifications';
-import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getMessaging, getToken, onMessage, isSupported } from 'firebase/messaging';
 import axiosClient from './api/axiosClient';
 import { resolveNotificationTarget } from '../utils/notificationNavigation';
 import { dispatchReminderAlertModal, isReminderNotificationType } from './reminderAlertService';
@@ -42,6 +40,8 @@ const firebaseWebConfig = {
   messagingSenderId: "701029569745",
   appId: "1:701029569745:android:a6cc3a97fbe3cd8c46a1f0",
 };
+
+const loadFirebase = () => import('./firebaseWeb');
 
 const NativeNotificationSettings = registerPlugin<{
   status(): Promise<{ enabled: boolean }>;
@@ -466,6 +466,7 @@ class PushNotificationService {
         return;
       }
 
+      const { initializeApp, getApps, getApp, getMessaging, onMessage, isSupported } = await loadFirebase();
       const supported = await isSupported().catch(() => false);
       if (!supported) {
         console.info('[PushNotifications] Firebase Web Messaging is not supported in this environment.');
@@ -530,6 +531,7 @@ class PushNotificationService {
       if (typeof window === 'undefined' || !('Notification' in window)) return false;
       const perm = await Notification.requestPermission();
       if (perm === 'granted') {
+        const { initializeApp, getApps, getApp, getMessaging, isSupported } = await loadFirebase();
         const supported = await isSupported().catch(() => false);
         if (supported) {
           try {
@@ -589,6 +591,7 @@ class PushNotificationService {
 
   private async registerWebPushToken(messaging: any, swReg: ServiceWorkerRegistration): Promise<string | null> {
     try {
+      const { getToken } = await loadFirebase();
       const token = await getToken(messaging, {
         vapidKey: VAPID_KEY,
         serviceWorkerRegistration: swReg,

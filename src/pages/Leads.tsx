@@ -74,6 +74,7 @@ import { Lead } from '../types';
 import { encryptLeadId, formatMaskedLeadRef } from '../utils/leadIdCrypto';
 import { formatIndianDateTime, formatIndianDate, formatIndianTime, toISTDateKey } from '../utils/dateTimeUtils';
 import { formatCurrencyDisplay, getLeadSourceLabel } from '../utils/formatUtils';
+import { readSavedLeads } from '../services/savedLeads';
 import { addCallResult } from '../utils/remarks';
 import { useOwnCallStatuses } from '../services/ownCallStatuses';
 import { CALL_RESULTS, lastCallResult, ownStatusValue, shownCallResult } from '../utils/callResult';
@@ -364,6 +365,18 @@ const FIXED_COLUMNS: TableColumnKey[] = ['candidateName', 'actions'];
 /** Leaves only the choices some lead really has (plus "All" and whatever is picked now). */
 function onlyAvailable<T extends { value: string }>(options: T[], available: Set<string>, picked: string): T[] {
   return options.filter((o) => o.value === 'ALL' || o.value === picked || available.has(o.value));
+}
+
+function toLeadRow(l: any): Lead {
+  return {
+    ...l,
+    customerName: l.customerName || l.customer?.fullName || l.customer?.name || l.name || '',
+    phoneNumber: l.phoneNumber || l.customer?.phoneNumber || l.customer?.rawPhoneNumber || l.customer?.phone || '',
+    email: l.email || l.customer?.email || '',
+    city: l.city || l.location || l.customer?.location || l.customer?.city || '',
+    visaType: l.visaType || l.leadPreference?.visaType || l.preference?.visaType || '',
+    assignedTo: l.assignedTo || l.leadPreference?.assignedTo || l.preference?.assignedTo || '',
+  };
 }
 
 /** Table columns grow together with the text sizes in ".leads-desk" (index.css). */
@@ -895,25 +908,22 @@ export default function Leads() {
   const fetchLeads = useCallback(async (typeParam?: string) => {
     setLoading(true);
     setError(null);
+    let downloaded = false;
+    // Until the new list is here, show the last one instead of an empty page
+    readSavedLeads().then((saved) => {
+      if (saved && !downloaded) setRawLeads((now) => (now.length ? now : saved.leads.map(toLeadRow)));
+    });
     try {
       const activeParam = typeof typeParam === 'string' ? typeParam : visaTypeFilter;
       const data = await crmService.getDetailedLeads(
         activeParam && activeParam !== 'ALL' ? activeParam : undefined
       );
       const list = Array.isArray(data) ? data : (data as any)?.content || [];
-      const normalized = list.map((l: any) => ({
-        ...l,
-        customerName: l.customerName || l.customer?.fullName || l.customer?.name || l.name || '',
-        phoneNumber: l.phoneNumber || l.customer?.phoneNumber || l.customer?.rawPhoneNumber || l.customer?.phone || '',
-        email: l.email || l.customer?.email || '',
-        city: l.city || l.location || l.customer?.location || l.customer?.city || '',
-        visaType: l.visaType || l.leadPreference?.visaType || l.preference?.visaType || '',
-        assignedTo: l.assignedTo || l.leadPreference?.assignedTo || l.preference?.assignedTo || '',
-      }));
-      setRawLeads(normalized);
+      downloaded = true;
+      setRawLeads(list.map(toLeadRow));
     } catch (err: any) {
+      downloaded = true;
       setError(err?.message || 'Failed to load candidate leads');
-      setRawLeads([]);
     } finally {
       setLoading(false);
     }
