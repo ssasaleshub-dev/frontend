@@ -1185,3 +1185,74 @@ button:has(> svg.lucide-refresh-cw:only-child),
 button:has(> svg.lucide-rotate-cw:only-child) {
   display: none !important;
 }
+
+/* Candidates page on computers: readable sizes that step up with the screen width */
+.leads-desk { --fs: 12px; --fs-sm: 11px; --fs-lg: 13px; --ctl: 32px; }
+@media (min-width: 1600px) { .leads-desk { --fs: 12.5px; --fs-sm: 11.5px; --fs-lg: 13.5px; --ctl: 33px; } }
+@media (min-width: 2200px) { .leads-desk { --fs: 14px; --fs-sm: 12.5px; --fs-lg: 15px; --ctl: 37px; } }
+.leads-desk .text-xs,
+.leads-desk .text-\[12px\],
+.leads-desk .text-\[13px\] { font-size: var(--fs); line-height: 1.4; }
+.leads-desk .text-\[10px\],
+.leads-desk .text-\[11px\] { font-size: var(--fs-sm); line-height: 1.4; }
+.leads-desk td[data-col="candidateName"] > .font-semibold,
+.leads-desk .text-\[14px\],
+.leads-desk .text-\[15px\] { font-size: var(--fs-lg); }
+.leads-desk td[data-col="followUpDate"] { font-size: var(--fs); }
+.leads-desk select,
+.leads-desk input:not([type="checkbox"]) { height: var(--ctl) !important; font-size: var(--fs) !important; }
+.leads-desk .h-\[36px\] { height: var(--ctl); }
+.leads-desk .h-\[28px\] { height: 100%; }
+
+/* Candidates table like a database grid: every other row shaded, thin lines between cells.
+   See-through greys, so it works with every colour theme and in dark mode. */
+.leads-grid tr { background-color: transparent; }
+.leads-grid tr:nth-child(even) { background-color: rgb(100 116 139 / 0.045); }
+.leads-grid tr.group:hover { background-color: rgb(59 130 246 / 0.08); }
+.leads-grid td { border-bottom: 1px solid rgb(100 116 139 / 0.12); border-right: 1px solid rgb(100 116 139 / 0.12); }
+.leads-grid td:last-child { border-right: 0; }
+.leads-grid tr.group > td { padding-top: 5px; padding-bottom: 5px; }
+/* The call status looks like a normal cell until it is pointed at or opened */
+.leads-grid td[data-col="callResult"] button:not(:hover):not(:focus-visible):not([aria-expanded="true"]) {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+/* Leads Sheet: real leads in rows and cells, like an Excel file */
+.leads-sheet table { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.leads-sheet th {
+  position: sticky; top: 0; z-index: 2; height: 36px; padding: 0; text-align: left;
+  background: #107c41; color: #fff; font-size: 13px; font-weight: 600;
+  border-right: 1px solid rgb(255 255 255 / 0.35);
+}
+.leads-sheet td {
+  height: 38px; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: #fff; color: #0f172a; font-size: 13px; cursor: cell; outline: none;
+  border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0;
+}
+.leads-sheet td:focus, .leads-sheet td[data-open] { box-shadow: inset 0 0 0 2px #107c41; }
+.leads-sheet .stick { position: sticky; left: 0; z-index: 1; }
+.leads-sheet th.stick { z-index: 3; }
+.leads-sheet td.num { background: #f8fafc; color: #475569; font-size: 12px; text-align: center; padding: 0 4px; cursor: default; }
+.leads-sheet tr.won td { background: #f1faf4; }
+.leads-sheet tr.won td.num { box-shadow: inset 4px 0 0 #107c41; }
+.leads-sheet tr.lost td { background: #fff4f2; }
+.leads-sheet tr.lost td.num { box-shadow: inset 4px 0 0 #dc2626; }
+.leads-sheet tr:not(.won):not(.lost):hover td { background: #f1f5f9; }
+.leads-sheet td input.cell-edit {
+  width: 100% !important; height: 100% !important; padding: 0 !important; border: 0 !important;
+  border-radius: 0 !important; background: transparent !important; box-shadow: none !important; font-size: 13px;
+}
+.leads-sheet .grip { position: absolute; top: 0; right: -4px; width: 9px; height: 100%; cursor: col-resize; touch-action: none; z-index: 1; }
+.leads-sheet .grip:hover { background: rgb(255 255 255 / 0.45); }
+@media (min-width: 768px) {
+  .leads-sheet .stick-name { position: sticky; left: 48px; z-index: 1; }
+  .leads-sheet th.stick-name { z-index: 3; }
+}
+html[data-mode="dark"] .leads-sheet td { background: #1c1c1e; color: #f1f5f9; border-color: #38383a; }
+html[data-mode="dark"] .leads-sheet td.num { background: #242426; color: #cbd5e1; }
+html[data-mode="dark"] .leads-sheet tr.won td { background: #14271c; }
+html[data-mode="dark"] .leads-sheet tr.lost td { background: #2d1917; }
+html[data-mode="dark"] .leads-sheet tr:not(.won):not(.lost):hover td { background: #2c2c2e; }
+select.sheet-filter { padding-top: 0 !important; padding-bottom: 0 !important; line-height: 30px; }
+html[data-mode="dark"] select.sheet-filter { background-color: #1c1c1e; color: #f1f5f9; border-color: #38383a; }

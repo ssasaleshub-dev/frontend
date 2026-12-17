@@ -190,6 +190,9 @@ export const crmService = {
     axiosClient.post(API_ENDPOINTS.CUSTOMERS, customerData),
   updateCustomer: (id: string | number, customerData: Partial<Customer>): Promise<Customer> =>
     axiosClient.put(`${API_ENDPOINTS.CUSTOMERS}/${id}`, customerData),
+  /** Changes only the given fields */
+  patchCustomer: (id: string | number, customerData: Partial<Customer>): Promise<Customer> =>
+    axiosClient.patch(`${API_ENDPOINTS.CUSTOMERS}/${id}`, customerData),
   deleteCustomer: (id: string | number): Promise<any> =>
     axiosClient.delete(`${API_ENDPOINTS.CUSTOMERS}/${id}`),
 

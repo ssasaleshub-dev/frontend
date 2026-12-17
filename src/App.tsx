@@ -13,10 +13,13 @@ import PostCallOutcomeModal from './components/calls/PostCallOutcomeModal';
 import ReminderAlertModal from './components/ReminderAlertModal';
 import { useAuth } from './context/AuthContext';
 import { isAdmin as checkIsAdmin } from './utils/rbac';
-import { loadUserSettings, saveUserSetting, stopUserSettingsSync } from './services/userSettings';
+import { loadUserSettings, saveUserSetting, stopUserSettingsSync, userSettingsLoaded } from './services/userSettings';
 import { applyServerAppearance, hasLocalAppearance, persistAppearance, resetAppearanceLocal } from './theme/appTheme';
 import { hasLocalPrefs, importPrefs } from './components/board/boardEngine';
 import { importLeadsView } from './components/leads/leadsView';
+import { importOwnCallStatuses } from './services/ownCallStatuses';
+import { importSheetWidths } from './components/leads/sheetColumns';
+import { importCustomizeGuide } from './components/leads/CustomizeGuide';
 
 // Pages load on demand so the app opens fast on slow phones
 /**
@@ -43,6 +46,7 @@ const Dashboard = lazyPage(() => import('./pages/Dashboard'));
 const Leads = lazyPage(() => import('./pages/Leads'));
 const Campaigns = lazyPage(() => import('./pages/Campaigns'));
 const Board = lazyPage(() => import('./pages/Board'));
+const LeadsSheet = lazyPage(() => import('./pages/LeadsSheet'));
 const AdminLeads = lazyPage(() => import('./pages/AdminLeads'));
 const MetaTracking = lazyPage(() => import('./pages/MetaTracking'));
 const ImportLeads = lazyPage(() => import('./pages/ImportLeads'));
@@ -93,6 +97,11 @@ function UserSettingsSync() {
       else if (hasLocalAppearance()) persistAppearance(); // first time: keep the look this device already had
 
       if (saved.leads_view) importLeadsView(login, saved.leads_view);
+      if (userSettingsLoaded()) {
+        importCustomizeGuide(login, saved.leads_customize_guide);
+        importOwnCallStatuses(login, saved.call_statuses);
+        importSheetWidths(login, saved.leads_sheet_widths);
+      }
 
       if (saved.board_prefs) importPrefs(login, saved.board_prefs);
       else if (hasLocalPrefs(login)) {
@@ -442,6 +451,7 @@ export default function App() {
               <Route index element={<Dashboard />} />
               <Route path="leads" element={<Leads />} />
               <Route path="board" element={<Board />} />
+              <Route path="sheet" element={<LeadsSheet />} />
               <Route
                 path="admin-leads"
                 element={

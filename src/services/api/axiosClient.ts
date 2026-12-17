@@ -33,7 +33,9 @@ instance.interceptors.request.use((config) => {
 instance.interceptors.response.use(
   (response) => {
     const method = (response.config?.method || 'get').toLowerCase();
-    if (method !== 'get' && typeof window !== 'undefined') {
+    // Saving a setting does not change any lead
+    const leadsUntouched = /\/api\/user-settings/.test(response.config?.url || '');
+    if (method !== 'get' && !leadsUntouched && typeof window !== 'undefined') {
       window.dispatchEvent(new Event('ssa-leads-stale'));
     }
     return response.data;

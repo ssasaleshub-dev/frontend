@@ -75,7 +75,8 @@ import { encryptLeadId, formatMaskedLeadRef } from '../utils/leadIdCrypto';
 import { formatIndianDateTime, formatIndianDate, formatIndianTime, toISTDateKey } from '../utils/dateTimeUtils';
 import { formatCurrencyDisplay, getLeadSourceLabel } from '../utils/formatUtils';
 import { addCallResult } from '../utils/remarks';
-import { CALL_RESULTS, lastCallResult, shownCallResult, stageAfterCall } from '../utils/callResult';
+import { useOwnCallStatuses } from '../services/ownCallStatuses';
+import { CALL_RESULTS, lastCallResult, ownStatusValue, shownCallResult } from '../utils/callResult';
 import { formResponsesFromSheetRow } from '../utils/metaLead';
 
 export interface ParsedLeadPreview {
@@ -154,7 +155,7 @@ type TableColumnKey =
   | 'actions';
 
 const TABLE_COLUMNS: Array<{ key: TableColumnKey; label: string; alignRight?: boolean }> = [
-  { key: 'callResult', label: 'Status' },
+  { key: 'callResult', label: 'Call Status' },
   { key: 'leadSource', label: 'Lead Source' },
   { key: 'campaignName', label: 'Campaign Name' },
   { key: 'candidateName', label: 'Candidate Name' },
@@ -350,8 +351,8 @@ const SOURCE_OPTIONS = [
 const sourceOf = (lead: Lead) => (lead.platform && PLATFORMS[lead.platform] ? lead.platform : 'OTHER');
 
 const TOP_FILTERS: Array<[string, string]> = [
-  ['callResult', 'Status'],
-  ['stage', 'Stage'],
+  ['stage', 'Lead status'],
+  ['callResult', 'Call status'],
   ['category', 'Category'],
   ['source', 'Source'],
   ['sort', 'Sort order'],
@@ -363,6 +364,18 @@ const FIXED_COLUMNS: TableColumnKey[] = ['candidateName', 'actions'];
 /** Leaves only the choices some lead really has (plus "All" and whatever is picked now). */
 function onlyAvailable<T extends { value: string }>(options: T[], available: Set<string>, picked: string): T[] {
   return options.filter((o) => o.value === 'ALL' || o.value === picked || available.has(o.value));
+}
+
+/** Table columns grow together with the text sizes in ".leads-desk" (index.css). */
+function useTableScale(): number {
+  const read = () => (window.innerWidth >= 2200 ? 1.15 : window.innerWidth >= 1600 ? 1.05 : 1);
+  const [scale, setScale] = useState(read);
+  useEffect(() => {
+    const onResize = () => setScale(read());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  return scale;
 }
 
 export default function Leads() {
@@ -495,6 +508,7 @@ export default function Leads() {
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>(DEFAULT_COLUMN_FILTERS);
   const [leadsView, setLeadsView] = useLeadsView(((currentUser as any)?.login || '').toLowerCase());
   const showColumnFilters = leadsView.columnFilterRow;
+  const ownStatuses = useOwnCallStatuses(((currentUser as any)?.login || '').toLowerCase());
 
   const updateColumnFilter = useCallback(
     <K extends keyof ColumnFiltersState>(key: K, value: ColumnFiltersState[K]) => {
@@ -529,17 +543,12 @@ export default function Leads() {
     return false;
   };
 
-  // Stage and status buttons sit in one row and work as one choice, so the number on a button
-  // is always the number of leads shown after pressing it
+  // Lead status is the main choice and call status narrows it down. A new lead status starts with all
+  // call statuses again, so the number on a button is always the number of leads shown after pressing it
   const pickStage = (value: string) => {
     setStatusFilter(value);
     setCallResultFilter('ALL');
   };
-  const pickStatus = (value: string) => {
-    setCallResultFilter(value);
-    setStatusFilter('ALL');
-  };
-  const nothingPicked = statusFilter === 'ALL' && callResultFilter === 'ALL';
 
   const toggleFilter = (key: string) => {
     const hide = !leadsView.hiddenFilters.includes(key);
@@ -648,6 +657,8 @@ export default function Leads() {
     };
   }, []);
 
+  const tableScale = useTableScale();
+
   const persistColumnWidths = useCallback((widths: Record<TableColumnKey, number>) => {
     try {
       localStorage.setItem(TABLE_COL_WIDTHS_STORAGE_KEY, JSON.stringify(widths));
@@ -656,7 +667,7 @@ export default function Leads() {
     }
   }, []);
 
-  const totalTableWidth = visibleColumns.reduce((sum, c) => sum + columnWidths[c.key], 0);
+  const totalTableWidth = visibleColumns.reduce((sum, c) => sum + Math.round(columnWidths[c.key] * tableScale), 0);
 
   const hasCustomColumnWidths = useMemo(
     () =>
@@ -692,7 +703,7 @@ export default function Leads() {
       document.body.style.userSelect = 'none';
 
       const handlePointerMove = (moveEvent: PointerEvent) => {
-        const deltaX = moveEvent.clientX - startX;
+        const deltaX = (moveEvent.clientX - startX) / tableScale;
         const nextWidth = Math.round(
           Math.max(minWidth, Math.min(MAX_COLUMN_WIDTH, startWidth + deltaX))
         );
@@ -724,7 +735,7 @@ export default function Leads() {
       window.addEventListener('pointerup', handlePointerUp);
       window.addEventListener('pointercancel', handlePointerUp);
     },
-    [columnWidths, persistColumnWidths]
+    [columnWidths, persistColumnWidths, tableScale]
   );
 
   const handleAutoFitColumn = useCallback(
@@ -1104,8 +1115,11 @@ export default function Leads() {
     deskAndPlatformScopedLeads.forEach((lead) => {
       const st = lead.status || 'CREATED';
       stages.add(st === 'NEW' || st === 'NEW_LEAD' ? 'CREATED' : st);
-      const call = lastCallResult(lead)?.value || 'NONE';
-      calls.set(call, (calls.get(call) || 0) + 1);
+      // Call statuses are counted inside the chosen lead status
+      if (statusFilter === 'ALL' || st === statusFilter) {
+        const call = lastCallResult(lead)?.value || 'NONE';
+        calls.set(call, (calls.get(call) || 0) + 1);
+      }
       const q = getLeadQualityText(lead);
       qualities.add(q === '—' ? 'NONE' : q);
       whatsapp.add(lead.phoneNumber && String(lead.phoneNumber).trim() ? 'YES' : 'NO');
@@ -1123,8 +1137,14 @@ export default function Leads() {
           label: r.label,
           count: calls.get(r.value) || 0,
         })),
+        // Statuses this person added are a filter for them only
+        ...ownStatuses.map((label) => ({
+          value: ownStatusValue(label),
+          label,
+          count: calls.get(ownStatusValue(label)) || 0,
+        })),
         ...(calls.has('NONE') || callResultFilter === 'NONE'
-          ? [{ value: 'NONE', label: 'No call result', count: calls.get('NONE') || 0 }]
+          ? [{ value: 'NONE', label: 'Not set', count: calls.get('NONE') || 0 }]
           : []),
       ],
       qualityOptions: onlyAvailable(
@@ -1149,7 +1169,7 @@ export default function Leads() {
       ),
       cityOptions: Array.from(cities.values()).sort((a, b) => a.localeCompare(b)),
     };
-  }, [roleScopedLeads, deskAndPlatformScopedLeads, visaTypeFilter, platformFilter, statusFilter, callResultFilter, columnFilters.quality, columnFilters.whatsapp]);
+  }, [roleScopedLeads, deskAndPlatformScopedLeads, visaTypeFilter, platformFilter, statusFilter, callResultFilter, ownStatuses, columnFilters.quality, columnFilters.whatsapp]);
 
   const activeColumnFilterCount = useMemo(() => {
     let count = 0;
@@ -1404,30 +1424,27 @@ export default function Leads() {
 
   const [savingStatusId, setSavingStatusId] = useState<Lead['id'] | null>(null);
 
-  /** Call result picked in the table: added to the notes, and the stage moves when the result calls for it. */
+  /** Call status picked in the table: added to the notes. The lead status stays as it is. */
   const handlePickStatus = async (leadItem: Lead, result: string) => {
     const saveAs = CALL_RESULTS.find((r) => r.value === result)?.saveAs;
     if (!saveAs || savingStatusId !== null) return;
     setSavingStatusId(leadItem.id);
     try {
-      // Read the lead again first, so notes or a stage saved by someone else are not overwritten
+      // Read the lead again first, so notes saved by someone else are not overwritten
       const fresh = await crmService.getDetailedLeadById(leadItem.id);
-      const stage = fresh.status || 'CREATED';
       const notes = addCallResult(fresh.notes, saveAs, '', currentUser?.firstName || currentUser?.login || 'Counselor');
-      const nextStage = stageAfterCall(result, stage);
-      if (nextStage !== stage) await crmService.updateLeadStatus(leadItem.id, nextStage, notes);
-      else await crmService.patchLead(leadItem.id, { notes });
+      await crmService.patchLead(leadItem.id, { notes });
       leadActivityService.logActivity(leadItem.id, {
         userName: currentUser?.login || currentUser?.firstName || 'Counselor',
         userRole: currentUser?.authorities?.[0],
         actionType: 'OUTREACH',
         title: `Call Logged: ${saveAs}`,
-        description: 'Status updated from the Candidates table',
+        description: 'Call status updated from the Candidates table',
       });
-      setRawLeads((prev) => prev.map((l) => (l.id === leadItem.id ? { ...l, status: nextStage as Lead['status'], notes } : l)));
+      setRawLeads((prev) => prev.map((l) => (l.id === leadItem.id ? { ...l, notes } : l)));
     } catch (err: any) {
       showAlert({
-        title: 'Status not changed',
+        title: 'Call status not changed',
         message: err?.message || 'Could not save. Please try again.',
         icon: 'error',
         buttonText: 'OK',
@@ -2512,15 +2529,15 @@ export default function Leads() {
               {noCategories && <span style={{ alignSelf: 'center', fontSize: 13, color: '#8e8e93', whiteSpace: 'nowrap' }}>No category given to you yet. Ask your admin.</span>}
             </div>
             )}
-            {(isFilterShown('stage') || isFilterShown('callResult')) && (
-            <div className="tabs" id="tb">
+            {isFilterShown('stage') && (
+            <div className="tabs" id="tb" role="group" aria-label="Lead status">
               <button
-                className={`tab ${nothingPicked ? 'on' : ''}`}
+                className={`tab ${statusFilter === 'ALL' ? 'on' : ''}`}
                 onClick={() => pickStage('ALL')}
               >
                 All<i>{deskAndPlatformScopedLeads.length}</i>
               </button>
-              {isFilterShown('stage') && mobileStages.filter((s) => s.count > 0 || statusFilter === s.value).map((s) => (
+              {mobileStages.filter((s) => s.count > 0 || statusFilter === s.value).map((s) => (
                 <button
                   key={s.value}
                   className={`tab ${statusFilter === s.value ? 'on' : ''}`}
@@ -2529,11 +2546,19 @@ export default function Leads() {
                   {s.label}<i>{s.count}</i>
                 </button>
               ))}
-              {isFilterShown('callResult') && statusChips.map((o) => (
+            </div>
+            )}
+            {isFilterShown('callResult') && (
+            <div className="tabs" role="group" aria-label="Call status">
+              <span className="self-center shrink-0 pr-1 text-[12px] text-slate-500">Call status</span>
+              <button className={`tab ${callResultFilter === 'ALL' ? 'on' : ''}`} onClick={() => setCallResultFilter('ALL')}>
+                All
+              </button>
+              {statusChips.map((o) => (
                 <button
                   key={o.value}
                   className={`tab ${callResultFilter === o.value ? 'on' : ''}`}
-                  onClick={() => pickStatus(o.value)}
+                  onClick={() => setCallResultFilter(o.value)}
                 >
                   {o.label}<i>{o.count}</i>
                 </button>
@@ -2766,7 +2791,7 @@ export default function Leads() {
       </div>
 
       {/* ── DESKTOP VIEW: Full Cross-Device Enterprise Table & List (>= 768px) ── */}
-      <div className="hidden md:block space-y-4">
+      <div className="leads-desk hidden md:block space-y-4">
       {/* Executive Clean Header Bar */}
       <div className="flex items-center justify-between gap-2.5">
         <div className="flex items-center gap-2">
@@ -2860,6 +2885,7 @@ export default function Leads() {
           </button>
 
           <CustomizeView
+            login={((currentUser as any)?.login || '').toLowerCase()}
             filters={filterChoices}
             columns={columnChoices}
             onShowAll={() => setLeadsView({ hiddenFilters: [], hiddenColumns: [], columnFilterRow: true })}
@@ -2904,20 +2930,21 @@ export default function Leads() {
           </div>
         </div>
 
-        {/* Row 2: Stage and status buttons */}
-        {(isFilterShown('stage') || isFilterShown('callResult')) && (
-        <div className="flex flex-wrap items-center gap-1.5 py-0.5">
+        {/* Row 2: lead status (the main one) */}
+        {isFilterShown('stage') && (
+        <div className="flex flex-wrap items-center gap-1.5 py-0.5" role="group" aria-label="Lead status">
+          <span className="w-[76px] shrink-0 text-xs text-slate-500">Lead status</span>
           <button
             onClick={() => pickStage('ALL')}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
-              nothingPicked
+              statusFilter === 'ALL'
                 ? 'bg-slate-900 text-white font-semibold shadow-2xs'
                 : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
             }`}
           >
             All ({deskAndPlatformScopedLeads.length})
           </button>
-          {isFilterShown('stage') && stageOptions.map((st) => {
+          {stageOptions.map((st) => {
             const count = deskAndPlatformScopedLeads.filter((l) => (l.status || 'CREATED') === st.value).length;
             const active = statusFilter === st.value;
             return (
@@ -2943,14 +2970,27 @@ export default function Leads() {
               </button>
             );
           })}
-          {isFilterShown('stage') && isFilterShown('callResult') && <span className="w-px h-5 mx-1 bg-slate-200" aria-hidden="true" />}
-          {isFilterShown('callResult') &&
-            statusChips.map((o) => {
+        </div>
+        )}
+
+        {/* Row 3: call status, set by staff after a call; it narrows down the chosen lead status */}
+        {isFilterShown('callResult') && (
+        <div className="flex flex-wrap items-center gap-1.5 py-0.5" role="group" aria-label="Call status">
+          <span className="w-[76px] shrink-0 text-xs text-slate-500">Call status</span>
+          <button
+            onClick={() => setCallResultFilter('ALL')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+              callResultFilter === 'ALL' ? 'bg-slate-900 text-white font-semibold shadow-2xs' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+            }`}
+          >
+            All
+          </button>
+            {statusChips.map((o) => {
               const active = callResultFilter === o.value;
               return (
                 <button
                   key={o.value}
-                  onClick={() => pickStatus(o.value)}
+                  onClick={() => setCallResultFilter(o.value)}
                   className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
                     active ? 'bg-slate-900 text-white font-semibold shadow-2xs' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                   }`}
@@ -2975,12 +3015,12 @@ export default function Leads() {
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
             {/* Visa Desk Filter Buttons */}
             {isFilterShown('category') && (
-              <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 overflow-x-auto no-scrollbar w-full sm:w-auto">
+              <div className="flex items-center h-[36px] bg-slate-100 p-0.5 rounded-lg border border-slate-200 overflow-x-auto no-scrollbar w-full sm:w-auto">
                 {programTabs.map(([value, label]) => (
                   <button
                     key={value}
                     onClick={() => handleVisaTabChange(value)}
-                    className={`px-2.5 !py-0 !h-7 !min-h-0 !min-w-0 !leading-none !text-[12px] rounded-md transition-all whitespace-nowrap ${
+                    className={`px-2.5 !py-0 !h-full !min-h-0 !min-w-0 !leading-none text-[13px] rounded-md transition-all whitespace-nowrap ${
                       visaTypeFilter === value
                         ? 'bg-white text-slate-900 font-semibold shadow-2xs'
                         : 'text-slate-600 hover:text-slate-900'
@@ -3116,7 +3156,7 @@ export default function Leads() {
               >
                 <colgroup>
                   {visibleColumns.map((col) => (
-                    <col key={col.key} style={{ width: `${columnWidths[col.key]}px` }} />
+                    <col key={col.key} style={{ width: `${Math.round(columnWidths[col.key] * tableScale)}px` }} />
                   ))}
                 </colgroup>
                 <thead>
@@ -3127,7 +3167,7 @@ export default function Leads() {
                         (col.key === 'campaignName' && columnFilters.campaignName !== 'ALL') ||
                         (col.key === 'candidateName' && columnFilters.candidateName.trim().length > 0) ||
                         (col.key === 'mobileNumber' && columnFilters.mobileNumber.trim().length > 0) ||
-                        (col.key === 'callResult' && !nothingPicked) ||
+                        (col.key === 'callResult' && callResultFilter !== 'ALL') ||
                         (col.key === 'whatsapp' && columnFilters.whatsapp !== 'ALL') ||
                         (col.key === 'city' && columnFilters.city.trim().length > 0) ||
                         (col.key === 'budget' && columnFilters.budget !== 'ALL') ||
@@ -3174,22 +3214,10 @@ export default function Leads() {
                     <tr className="bg-[#fbfbfd] border-b border-black/[0.06]">
                       {isColumnShown('callResult') && (
                       <TableSelectFilterCell
-                        value={
-                          callResultFilter !== 'ALL' ? `result:${callResultFilter}` : statusFilter !== 'ALL' ? `stage:${statusFilter}` : 'ALL'
-                        }
-                        onChange={(val) => {
-                          if (val.startsWith('result:')) pickStatus(val.slice(7));
-                          else pickStage(val.replace('stage:', ''));
-                        }}
-                        ariaLabel="Filter by Status"
-                        options={[
-                          { value: 'ALL', label: 'All' },
-                          // New Lead is left out here; it is listed only while its button on top is pressed
-                          ...stageOptions
-                            .filter((o) => o.value !== 'CREATED' || statusFilter === 'CREATED')
-                            .map((o) => ({ value: `stage:${o.value}`, label: o.label })),
-                          ...statusChips.map((o) => ({ value: `result:${o.value}`, label: o.label })),
-                        ]}
+                        value={callResultFilter}
+                        onChange={setCallResultFilter}
+                        ariaLabel="Filter by call status"
+                        options={[{ value: 'ALL', label: 'All' }, ...statusChips.map((o) => ({ value: o.value, label: o.label }))]}
                       />
                       )}
                       {isColumnShown('leadSource') && (
@@ -3319,7 +3347,7 @@ export default function Leads() {
                     </tr>
                   )}
                 </thead>
-                <tbody className="divide-y divide-black/[0.04]">
+                <tbody className="leads-grid">
                   {loading && rawLeads.length === 0 ? (
                     Array.from({ length: 8 }).map((_, i) => (
                       <tr key={i} className="animate-fadeIn">
@@ -3361,7 +3389,7 @@ export default function Leads() {
                         <tr
                           key={lead.id}
                           onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`)}
-                          className="hover:bg-[#007aff]/[0.02] transition-colors cursor-pointer group"
+                          className="cursor-pointer group"
                         >
                           {/* Status (result of the last call) */}
                           {isColumnShown('callResult') && (

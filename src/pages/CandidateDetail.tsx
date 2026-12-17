@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import DotsLoader from '../components/common/DotsLoader';
 import DocumentTypeSelect from '../components/common/DocumentTypeSelect';
@@ -51,9 +52,10 @@ import {
   BrandReminderIcon,
 } from '../components/icons/BrandIcons';
 import crmService, { readLeadPreferenceField } from '../services/api/crmService';
-import { CandidateDetailSkeleton } from '../components/common/SkeletonLoader';
+import { CandidateDetailSkeleton, LeadListSkeleton } from '../components/common/SkeletonLoader';
 import LeadOwnerField from '../components/leads/LeadOwnerField';
 import LeadNotes from '../components/leads/LeadNotes';
+import CallResultPicker from '../components/leads/CallResultPicker';
 import { parseRemarks, addCallResult, isFormNote, buildRemarkEntry, joinRemarks, sanitizeRemarkText, type RemarkEntry } from '../utils/remarks';
 import adminService from '../services/api/adminService';
 import leadActivityService from '../services/api/leadActivityService';
@@ -88,7 +90,21 @@ import { parseFormResponses, humanizeAnswer, getAttributionRows, getOriginLabel,
 import { Lead, LeadActivity } from '../types';
 import { encryptLeadId, decryptLeadId, formatMaskedLeadRef } from '../utils/leadIdCrypto';
 
-export default function CandidateDetail() {
+type RelatedView = 'notes' | 'activity' | 'emails' | 'calls' | 'documents' | null;
+
+interface LeadPanelProps {
+  /** The lead as the list already knows it: shown at once while the full record loads */
+  seed: Lead | null;
+  /** Right side of the desktop page (the leads list on the left stays in place) */
+  desktopSlot: HTMLElement | null;
+  availableStaff: Array<{ login: string; name?: string }>;
+  /** Kept while moving between leads: the open view and unsaved notes */
+  openViewRef: React.MutableRefObject<RelatedView>;
+  draftsRef: React.MutableRefObject<Record<string, string>>;
+}
+
+/** One lead. Mounted fresh for every lead, so nothing from the previous one can leak into it. */
+function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }: LeadPanelProps) {
   const { id: rawParamId } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const location = useLocation();
@@ -103,53 +119,30 @@ export default function CandidateDetail() {
 
   const resolvedLeadId = decryptLeadId(rawParamId);
 
-  // Silently and immediately replace open numeric database ID with encrypted token in the URL bar
-  useEffect(() => {
-    if (rawParamId && resolvedLeadId) {
-      const encrypted = encryptLeadId(resolvedLeadId);
-      if (rawParamId !== encrypted) {
-        navigate(`/leads/${encrypted}`, { replace: true });
-      }
-    }
-  }, [rawParamId, resolvedLeadId, navigate]);
-
   const isAdmin = checkIsAdmin(currentUser);
-  const [availableStaff, setAvailableStaff] = useState<Array<{ login: string; name?: string }>>([]);
   const [assigningStaff, setAssigningStaff] = useState<boolean>(false);
 
   const [lead, setLead] = useState<Lead | null>(null);
-  // Left-side "other leads" list (like a chat list)
-  const [switcherLeads, setSwitcherLeads] = useState<Lead[]>([]);
-  const [switcherQuery, setSwitcherQuery] = useState<string>('');
-  useEffect(() => {
-    let alive = true;
-    crmService
-      .getDetailedLeads()
-      .then((all) => {
-        if (!alive || !Array.isArray(all)) return;
-        const scoped = isAdmin ? all : filterLeadsByUserRole(all, currentUser);
-        setSwitcherLeads(
-          [...scoped].sort(
-            (a: any, b: any) =>
-              new Date(b.updatedAt || b.createdTime || b.createdAt || 0).getTime() -
-              new Date(a.updatedAt || a.createdTime || a.createdAt || 0).getTime()
-          )
-        );
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolvedLeadId]);
   const [loading, setLoading] = useState<boolean>(true);
+  // False until the server copy has arrived; the page cannot be edited before that
+  const [fresh, setFresh] = useState<boolean>(false);
+  const aliveRef = useRef<boolean>(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [isServerDown, setIsServerDown] = useState<boolean>(false);
   const [copiedPhone, setCopiedPhone] = useState<boolean>(false);
   const [submittingNote, setSubmittingNote] = useState<boolean>(false);
-  const [newNote, setNewNote] = useState<string>('');
+  const [newNote, setNewNote] = useState<string>(() => draftsRef.current[String(resolvedLeadId)] || '');
+  useEffect(() => {
+    draftsRef.current[String(resolvedLeadId)] = newNote;
+  }, [newNote, resolvedLeadId, draftsRef]);
   const [notesHistory, setNotesHistory] = useState<RemarkEntry[]>([]);
-  const [activeSection, setActiveSection] = useState<'info' | 'payments' | 'eligibility' | 'form' | 'attribution' | 'notes' | 'activity' | 'emails' | 'calls' | 'documents' | 'lead-info'>('info');
+  const [activeSection, setActiveSection] = useState<'info' | 'payments' | 'eligibility' | 'form' | 'attribution' | 'notes' | 'activity' | 'emails' | 'calls' | 'documents' | 'lead-info'>(openViewRef.current || 'info');
   const [callLogsCount, setCallLogsCount] = useState<number>(0);
   const [copiedMetaId, setCopiedMetaId] = useState<string | null>(null);
 
@@ -185,7 +178,11 @@ export default function CandidateDetail() {
   const [schedulingMeet, setSchedulingMeet] = useState<boolean>(false);
 
   // Related List inline views: 'notes' | 'activity' | 'emails' | 'documents' | null
-  const [activeRelatedView, setActiveRelatedView] = useState<'notes' | 'activity' | 'emails' | 'calls' | 'documents' | null>(null);
+  const [activeRelatedView, setActiveRelatedView] = useState<RelatedView>(openViewRef.current);
+  useEffect(() => {
+    // The email form belongs to one person, so it is not carried over
+    openViewRef.current = activeRelatedView === 'emails' ? null : activeRelatedView;
+  }, [activeRelatedView, openViewRef]);
   const [connectedGoogleEmail, setConnectedGoogleEmail] = useState<string>('');
   const [emailTo, setEmailTo] = useState<string>('');
   const [emailSubject, setEmailSubject] = useState<string>('');
@@ -245,7 +242,8 @@ export default function CandidateDetail() {
   // Post-Call Outcome / Disposition State (Legacy CRM Standard)
   const [showCallOutcomeModal, setShowCallOutcomeModal] = useState<boolean>(false);
   const [callOutcome, setCallOutcome] = useState<string>('');
-  const [showOtherOutcomes, setShowOtherOutcomes] = useState<boolean>(false);
+  // True when the popup was opened by pressing the "Contacted" lead status
+  const [markContacted, setMarkContacted] = useState<boolean>(false);
   const [callNotes, setCallNotes] = useState<string>('');
   const [callCallbackDate, setCallCallbackDate] = useState<string>('');
   const [callCallbackTime, setCallCallbackTime] = useState<string>('10:00');
@@ -253,10 +251,8 @@ export default function CandidateDetail() {
   // "Remind me to call again": NONE | H1 | H3 | TOM | PICK
   const [remindChoice, setRemindChoice] = useState<string>('NONE');
   useEffect(() => {
-    if (showCallOutcomeModal) {
-      setRemindChoice('NONE');
-      setShowOtherOutcomes(false);
-    }
+    if (showCallOutcomeModal) setRemindChoice('NONE');
+    else setMarkContacted(false);
   }, [showCallOutcomeModal]);
 
   const handleInitiateCall = () => {
@@ -306,15 +302,14 @@ export default function CandidateDetail() {
     setSavingCallOutcome(true);
     let reminderFailed = false;
     try {
-      let outcomeLabel = 'Connected & Spoke with Candidate';
-      let nextStatus = lead.status;
+      let outcomeLabel = 'Spoke to customer';
+      // The lead status moves only when "Contacted" itself was pressed, never because of the call status
+      const nextStatus = markContacted ? 'CONTACTED' : lead.status;
 
       if (callOutcome === 'CONNECTED') {
-        outcomeLabel = 'Connected & Qualified';
-        if (lead.status === 'CREATED') nextStatus = 'CONTACTED';
+        outcomeLabel = 'Spoke to customer';
       } else if (callOutcome === 'INTERESTED') {
         outcomeLabel = 'Interested';
-        if (lead.status === 'CREATED' || lead.status === 'LOST') nextStatus = 'CONTACTED';
       } else if (callOutcome === 'NO_ANSWER') {
         outcomeLabel = 'Not answered';
       } else if (callOutcome === 'BUSY') {
@@ -326,8 +321,9 @@ export default function CandidateDetail() {
       } else if (callOutcome === 'CALLBACK') {
         outcomeLabel = `Callback Requested for ${callCallbackDate} at ${callCallbackTime}`;
       } else if (callOutcome === 'NOT_INTERESTED') {
-        outcomeLabel = 'Not Interested / Lost';
-        nextStatus = 'LOST';
+        outcomeLabel = 'Not interested';
+      } else if (callOutcome.startsWith('TEXT:')) {
+        outcomeLabel = callOutcome.slice(5);
       }
 
       const updatedNotes = addCallResult(lead.notes, outcomeLabel, callNotes.trim(), currentUser?.firstName || currentUser?.login || 'Counselor');
@@ -600,6 +596,110 @@ export default function CandidateDetail() {
 
   const hasLoadedRef = useRef<boolean>(false);
 
+  const applyLead = useCallback((candidateData: Lead) => {
+    hasLoadedRef.current = true;
+    const cachedClosing = localStorage.getItem(`ssa_lead_closing_date_${candidateData.id}`);
+    const effectiveClosing = candidateData.closingDate || (candidateData as any).purchaseTimeline || cachedClosing || '';
+    if (effectiveClosing && !candidateData.closingDate) {
+      candidateData.closingDate = effectiveClosing;
+    }
+
+    const cachedBudget = localStorage.getItem(`ssa_lead_budget_${candidateData.id}`);
+    const cachedPaymentStatus = localStorage.getItem(`ssa_lead_payment_status_${candidateData.id}`);
+    const cachedPaymentDetails = localStorage.getItem(`ssa_lead_payment_details_${candidateData.id}`);
+    const cachedPercentage = localStorage.getItem(`ssa_lead_percentage_${candidateData.id}`);
+
+    // Extract student percentage from notes if available (e.g. "CGPA: RNR" or "CGPA/Percentage: 65-75%_(6.5-7.5_cgpa)")
+    let extractedPercentage = '';
+    if (candidateData.notes) {
+      const m = candidateData.notes.match(/(?:what_is_your_cgpa_or_current_percentage|cgpa[\s/]*percentage|cgpa|percentage|score|marks)\s*[:=?/]\s*([^|\n,;]+)/i);
+      if (m && m[1]) {
+        extractedPercentage = formatAcademicScore(m[1].trim());
+      }
+    }
+
+    // Also check Meta Form Responses JSON for academic score if present
+    if (!extractedPercentage && candidateData.metaFormResponses) {
+      try {
+        const parsed = JSON.parse(candidateData.metaFormResponses);
+        if (Array.isArray(parsed)) {
+          const scoreEntry = parsed.find(
+            (r: any) =>
+              r &&
+              (/cgpa|percentage|score|marks|grade/i.test(r.key || '') ||
+                /cgpa|percentage|score|marks|grade/i.test(r.label || ''))
+          );
+          if (scoreEntry && scoreEntry.value) {
+            extractedPercentage = formatAcademicScore(String(scoreEntry.value).trim());
+          }
+        }
+      } catch { }
+    }
+
+    // Check whether raw budgetRange was erroneously populated with CGPA / percentage
+    const rawBudgetCandidate = candidateData.budgetRange || (candidateData as any).budget || (candidateData as any).clientBudget || cachedBudget || '';
+    const budgetIsScore = isAcademicScore(rawBudgetCandidate);
+    if (!extractedPercentage && budgetIsScore) {
+      extractedPercentage = formatAcademicScore(rawBudgetCandidate);
+    }
+
+    const effectiveBudget = budgetIsScore ? '' : rawBudgetCandidate;
+    const effectivePaymentStatus = readLeadPreferenceField(candidateData, 'paymentStatus') || cachedPaymentStatus || 'UNPAID';
+    const effectivePaymentDetails = readLeadPreferenceField(candidateData, 'paymentDetails') || cachedPaymentDetails || '';
+    const effectivePercentage = formatAcademicScore(
+      (candidateData as any).studentPercentage || (candidateData as any).cgpa || cachedPercentage || extractedPercentage || ''
+    );
+
+    candidateData.budgetRange = effectiveBudget;
+    candidateData.clientBudget = effectiveBudget;
+    (candidateData as any).paymentStatus = effectivePaymentStatus;
+    (candidateData as any).paymentDetails = effectivePaymentDetails;
+    candidateData.studentPercentage = effectivePercentage;
+    candidateData.cgpa = effectivePercentage;
+
+    setBudgetInput(effectiveBudget);
+    setPaymentDetailsInput(effectivePaymentDetails);
+    setPercentageInput(effectivePercentage);
+    setLead(candidateData);
+    setEditFormData({
+      customerName: candidateData.customerName || '',
+      phoneNumber: candidateData.phoneNumber || '',
+      email: candidateData.email || '',
+      city: candidateData.city || candidateData.location || '',
+      visaType: candidateData.visaType || '',
+      closingDate: effectiveClosing ? effectiveClosing.substring(0, 10) : '',
+      age: candidateData.age || AGE_BRACKETS[0],
+      educationalQualification: candidateData.educationalQualification || EDUCATION_QUALIFICATIONS[2],
+      areYouWorking: candidateData.areYouWorking || 'yes',
+      areYouInterested: candidateData.areYouInterested || 'yes',
+      leadConfirm: candidateData.leadConfirm || 'Confirmed',
+      notes: candidateData.notes || '',
+      budgetRange: effectiveBudget,
+      clientBudget: effectiveBudget,
+      paymentStatus: effectivePaymentStatus,
+      paymentDetails: effectivePaymentDetails,
+      studentPercentage: effectivePercentage,
+      cgpa: effectivePercentage,
+    });
+
+    // Newest first; entries saved with a "[date · author]" prefix keep their own date and author
+    setNotesHistory(
+      parseRemarks(
+        candidateData.notes,
+        candidateData.createdTime || candidateData.createdAt || new Date().toISOString(),
+        candidateData.assignedTo || 'Counselor'
+      ).reverse()
+    );
+  }, []);
+
+  // Show what the list already knows before the first paint
+  useLayoutEffect(() => {
+    if (seed && !hasLoadedRef.current) {
+      applyLead({ ...seed });
+      setLoading(false);
+    }
+  }, [seed, applyLead]);
+
   const fetchCandidate = useCallback(async () => {
     const targetId = resolvedLeadId;
     if (!targetId) {
@@ -611,7 +711,7 @@ export default function CandidateDetail() {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!hasLoadedRef.current) setLoading(true);
     setError(null);
     setIsServerDown(false);
 
@@ -647,100 +747,11 @@ export default function CandidateDetail() {
           throw new Error(`Access restricted: Candidate belongs to a different category outside your assigned scope.`);
         }
 
-        const cachedClosing = localStorage.getItem(`ssa_lead_closing_date_${candidateData.id}`);
-        const effectiveClosing = candidateData.closingDate || (candidateData as any).purchaseTimeline || cachedClosing || '';
-        if (effectiveClosing && !candidateData.closingDate) {
-          candidateData.closingDate = effectiveClosing;
-        }
-
-        const cachedBudget = localStorage.getItem(`ssa_lead_budget_${candidateData.id}`);
-        const cachedPaymentStatus = localStorage.getItem(`ssa_lead_payment_status_${candidateData.id}`);
-        const cachedPaymentDetails = localStorage.getItem(`ssa_lead_payment_details_${candidateData.id}`);
-        const cachedPercentage = localStorage.getItem(`ssa_lead_percentage_${candidateData.id}`);
-
-        // Extract student percentage from notes if available (e.g. "CGPA: RNR" or "CGPA/Percentage: 65-75%_(6.5-7.5_cgpa)")
-        let extractedPercentage = '';
-        if (candidateData.notes) {
-          const m = candidateData.notes.match(/(?:what_is_your_cgpa_or_current_percentage|cgpa[\s/]*percentage|cgpa|percentage|score|marks)\s*[:=?/]\s*([^|\n,;]+)/i);
-          if (m && m[1]) {
-            extractedPercentage = formatAcademicScore(m[1].trim());
-          }
-        }
-
-        // Also check Meta Form Responses JSON for academic score if present
-        if (!extractedPercentage && candidateData.metaFormResponses) {
-          try {
-            const parsed = JSON.parse(candidateData.metaFormResponses);
-            if (Array.isArray(parsed)) {
-              const scoreEntry = parsed.find(
-                (r: any) =>
-                  r &&
-                  (/cgpa|percentage|score|marks|grade/i.test(r.key || '') ||
-                    /cgpa|percentage|score|marks|grade/i.test(r.label || ''))
-              );
-              if (scoreEntry && scoreEntry.value) {
-                extractedPercentage = formatAcademicScore(String(scoreEntry.value).trim());
-              }
-            }
-          } catch { }
-        }
-
-        // Check whether raw budgetRange was erroneously populated with CGPA / percentage
-        const rawBudgetCandidate = candidateData.budgetRange || (candidateData as any).budget || (candidateData as any).clientBudget || cachedBudget || '';
-        const budgetIsScore = isAcademicScore(rawBudgetCandidate);
-        if (!extractedPercentage && budgetIsScore) {
-          extractedPercentage = formatAcademicScore(rawBudgetCandidate);
-        }
-
-        const effectiveBudget = budgetIsScore ? '' : rawBudgetCandidate;
-        const effectivePaymentStatus = readLeadPreferenceField(candidateData, 'paymentStatus') || cachedPaymentStatus || 'UNPAID';
-        const effectivePaymentDetails = readLeadPreferenceField(candidateData, 'paymentDetails') || cachedPaymentDetails || '';
-        const effectivePercentage = formatAcademicScore(
-          (candidateData as any).studentPercentage || (candidateData as any).cgpa || cachedPercentage || extractedPercentage || ''
-        );
-
-        candidateData.budgetRange = effectiveBudget;
-        candidateData.clientBudget = effectiveBudget;
-        (candidateData as any).paymentStatus = effectivePaymentStatus;
-        (candidateData as any).paymentDetails = effectivePaymentDetails;
-        candidateData.studentPercentage = effectivePercentage;
-        candidateData.cgpa = effectivePercentage;
-
-        setBudgetInput(effectiveBudget);
-        setPaymentDetailsInput(effectivePaymentDetails);
-        setPercentageInput(effectivePercentage);
-        setLead(candidateData);
-        setEditFormData({
-          customerName: candidateData.customerName || '',
-          phoneNumber: candidateData.phoneNumber || '',
-          email: candidateData.email || '',
-          city: candidateData.city || candidateData.location || '',
-          visaType: candidateData.visaType || '',
-          closingDate: effectiveClosing ? effectiveClosing.substring(0, 10) : '',
-          age: candidateData.age || AGE_BRACKETS[0],
-          educationalQualification: candidateData.educationalQualification || EDUCATION_QUALIFICATIONS[2],
-          areYouWorking: candidateData.areYouWorking || 'yes',
-          areYouInterested: candidateData.areYouInterested || 'yes',
-          leadConfirm: candidateData.leadConfirm || 'Confirmed',
-          notes: candidateData.notes || '',
-          budgetRange: effectiveBudget,
-          clientBudget: effectiveBudget,
-          paymentStatus: effectivePaymentStatus,
-          paymentDetails: effectivePaymentDetails,
-          studentPercentage: effectivePercentage,
-          cgpa: effectivePercentage,
-        });
-
-        // Newest first; entries saved with a "[date · author]" prefix keep their own date and author
-        setNotesHistory(
-          parseRemarks(
-            candidateData.notes,
-            candidateData.createdTime || candidateData.createdAt || new Date().toISOString(),
-            candidateData.assignedTo || 'Counselor'
-          ).reverse()
-        );
+        applyLead(candidateData);
+        setFresh(true);
       }
     } catch (err: any) {
+      if (!aliveRef.current) return;
       const serverDown = Boolean(
         err?.isServerDown ||
         (err?.status && err.status >= 500) ||
@@ -756,7 +767,7 @@ export default function CandidateDetail() {
     } finally {
       setLoading(false);
     }
-  }, [resolvedLeadId, isAdmin, currentUser, fromNotification, notificationFallbackPath, navigate]);
+  }, [resolvedLeadId, applyLead, isAdmin, currentUser, fromNotification, notificationFallbackPath, navigate]);
 
   useEffect(() => {
     fetchCandidate();
@@ -794,26 +805,6 @@ export default function CandidateDetail() {
     window.addEventListener('ssa_lead_activity_logged', handleActivityLogged);
     return () => window.removeEventListener('ssa_lead_activity_logged', handleActivityLogged);
   }, [resolvedLeadId, rawParamId]);
-
-  useEffect(() => {
-    if (!isAdmin) return;
-    adminService
-      .getUsers(0, 100)
-      .then((users) => {
-        const list = Array.isArray(users) ? users : (users as any)?.content || [];
-        if (Array.isArray(list)) {
-          setAvailableStaff(
-            list.map((u) => ({
-              login: u.login,
-              name: `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.login,
-            }))
-          );
-        }
-      })
-      .catch(() => {
-        setAvailableStaff([]);
-      });
-  }, [isAdmin]);
 
   const handleAssignStaff = async (newAssignee: string) => {
     if (!lead) return;
@@ -854,7 +845,8 @@ export default function CandidateDetail() {
   const handleStatusChange = async (newStatus: string) => {
     if (!lead) return;
     if (newStatus === 'CONTACTED') {
-      // Ask how the call went first; the popup decides whether the stage changes.
+      // Ask how the call went first; the lead becomes Contacted when the popup is saved
+      setMarkContacted(true);
       const tomorrow = new Date();
       tomorrow.setDate(tomorrow.getDate() + 1);
       setCallCallbackDate(toLocalDateString(tomorrow));
@@ -1684,12 +1676,16 @@ export default function CandidateDetail() {
   };
 
   if (loading) {
-    return <CandidateDetailSkeleton />;
+    return (
+      <>
+        <CandidateDetailSkeleton part="mobile" />
+        {desktopSlot && createPortal(<CandidateDetailSkeleton part="desktop" />, desktopSlot)}
+      </>
+    );
   }
 
   if (error || !lead) {
-    if (isServerDown) {
-      return (
+    const message = isServerDown ? (
         <div className="py-20 max-w-md mx-auto text-center space-y-4 px-4">
           <div className="w-14 h-14 rounded-2xl bg-black/[0.04] text-[#ff3b30] flex items-center justify-center mx-auto border border-black/[0.06] shadow-2xs">
             <AlertCircle size={26} />
@@ -1703,7 +1699,7 @@ export default function CandidateDetail() {
           <div className="flex items-center justify-center gap-2 pt-2">
             <button
               onClick={() => fetchCandidate()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#007aff] hover:bg-[#0071e3] text-white rounded-xl text-xs font-semibold shadow-xs transition-all active:scale-95 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#007aff] hover:bg-[#0071e3] text-white! rounded-xl text-xs font-semibold shadow-xs transition-all active:scale-95 cursor-pointer"
             >
               <RefreshCw size={13} />
               <span>Retry</span>
@@ -1717,10 +1713,7 @@ export default function CandidateDetail() {
             </button>
           </div>
         </div>
-      );
-    }
-
-    return (
+    ) : (
       <div className="py-20 max-w-md mx-auto text-center space-y-4 px-4">
         <div className="w-14 h-14 rounded-2xl bg-black/[0.04] text-[#8e8e93] flex items-center justify-center mx-auto border border-black/[0.06] shadow-2xs">
           <AlertCircle size={26} />
@@ -1739,6 +1732,12 @@ export default function CandidateDetail() {
           <span>Back to Candidates</span>
         </button>
       </div>
+    );
+    return (
+      <>
+        <div className="md:hidden">{message}</div>
+        {desktopSlot && createPortal(<div className="flex-1 min-w-0">{message}</div>, desktopSlot)}
+      </>
     );
   }
 
@@ -1877,7 +1876,7 @@ export default function CandidateDetail() {
   return (
     <>
       {/* Mobile Screen Lead Detail Layout (< 768px) */}
-      <div className="block md:hidden">
+      <div className="block md:hidden" inert={!fresh}>
         {/* Duplicate Lead Detection Alert Banner (Mobile) */}
         {duplicateLeads.length > 0 && (
           <div className="mx-3 mt-2 p-2.5 bg-amber-500/[0.08] border border-amber-500/25 rounded-xl flex items-center justify-between gap-2.5 animate-in fade-in">
@@ -1953,67 +1952,8 @@ export default function CandidateDetail() {
       </div>
 
       {/* Desktop Screen Lead Detail Layout (>= 768px) */}
-      <div className="hidden md:block crm-page" id="crmPage">
-        <div className="flex flex-1 min-h-0 items-stretch gap-3" style={{ height: '100%' }}>
-        {switcherLeads.length > 1 && (
-          <aside
-            className="hidden xl:flex w-[260px] shrink-0 flex-col overflow-hidden rounded-md border border-[#e3e6ea] bg-white"
-            style={{ height: '100%' }}
-            aria-label="Other leads"
-          >
-            <div className="border-b border-[#e3e6ea] px-3 py-3">
-              <div className="mb-2 text-[14px] font-semibold text-[#172B4D]">Leads</div>
-              <input
-                type="search"
-                aria-label="Search leads"
-                title="Search name or phone"
-                value={switcherQuery}
-                onChange={(e) => setSwitcherQuery(e.target.value)}
-                className="w-full rounded-md border border-[#e3e6ea] bg-[#f4f5f7] px-2.5 py-1.5 text-[13px]"
-              />
-            </div>
-            <div className="flex-1 overflow-y-auto">
-              {(() => {
-                const q = switcherQuery.trim().toLowerCase();
-                const list = switcherLeads
-                  .filter(
-                    (l) =>
-                      !q ||
-                      (l.customerName || '').toLowerCase().includes(q) ||
-                      (l.phoneNumber || '').replace(/\D/g, '').includes(q.replace(/\D/g, '') || '\u0000') ||
-                      (l.phoneNumber || '').toLowerCase().includes(q)
-                  )
-                  .slice(0, 150);
-                if (list.length === 0) {
-                  return <div className="px-3 py-6 text-center text-[13px] text-slate-400">No leads found</div>;
-                }
-                return list.map((l) => {
-                  const isCur = String(l.id) === String(lead.id);
-                  const name = l.customerName || l.fullName || 'Candidate';
-                  return (
-                    <button
-                      key={l.id}
-                      type="button"
-                      onClick={() => !isCur && navigate(`/leads/${encryptLeadId(l.id as any)}`)}
-                      className={`flex w-full items-center gap-2.5 border-b border-slate-100 px-3 py-2.5 text-left ${isCur ? 'bg-[#e7f0ff]' : 'hover:bg-slate-50'}`}
-                    >
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0866ff] text-[14px] font-semibold text-white">
-                        {name.charAt(0).toUpperCase()}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13.5px] font-semibold text-[#172B4D]">{name}</span>
-                        <span className="block truncate text-[12px] text-slate-500">
-                          {(LEAD_STATUSES[l.status || '']?.label || 'New Lead')} · {l.phoneNumber || '—'}
-                        </span>
-                      </span>
-                    </button>
-                  );
-                });
-              })()}
-            </div>
-          </aside>
-        )}
-        <div className="wrap" style={{ flex: 1, minWidth: 0, margin: 0, height: '100%' }}>
+      {desktopSlot && createPortal(
+        <div className="wrap" inert={!fresh} style={{ flex: 1, minWidth: 0, margin: 0, height: '100%' }}>
           {/* Fixed Top Header Area (stays pinned while only center section scrolls) */}
           <div className="shrink-0 bg-[#f4f5f7] pt-1 pb-2">
             <a className="crumb" onClick={() => navigate('/leads')}>
@@ -2977,9 +2917,9 @@ export default function CandidateDetail() {
               </section>
             </aside>
           </div>
-        </div>
-        </div>
-      </div>
+        </div>,
+        desktopSlot
+      )}
       {/* Edit Candidate Details Modal (Apple HIG Glass Sheet UI) */}
       {showEditModal && (
         <div className="ios-modal-backdrop animate-in fade-in duration-200">
@@ -3401,56 +3341,20 @@ export default function CandidateDetail() {
       {showCallOutcomeModal && lead && (
         <div className="ios-modal-backdrop animate-in fade-in duration-200" onClick={() => setShowCallOutcomeModal(false)}>
           <div
-            className="w-full max-w-sm rounded-2xl bg-white shadow-xl my-auto overflow-hidden"
+            className="flex w-full max-w-sm max-h-[calc(100dvh-32px)] flex-col overflow-hidden rounded-2xl bg-white shadow-xl my-auto"
             role="dialog"
             aria-modal="true"
+            aria-label="Call result"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 pt-5 pb-2">
+            <div className="shrink-0 px-5 pt-4 pb-3">
               <h3 className="text-[18px] font-semibold text-slate-900">How did the call go?</h3>
               <p className="mt-1 text-[13px] text-slate-500">{lead.customerName || lead.fullName} · {lead.phoneNumber}</p>
             </div>
-            <div className="px-5 pb-2 max-h-[65vh] overflow-y-auto">
-              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-                {([
-                  ['INTERESTED', 'Interested'],
-                  ['NOT_INTERESTED', 'Not interested'],
-                  ['NO_ANSWER', 'RNR (not answered)'],
-                  ['OTHERS', 'Others'],
-                  ['BUSY', 'Busy'],
-                  ['SWITCHED_OFF', 'Switched off / not reachable'],
-                  ['WRONG_NUMBER', 'Wrong number'],
-                  ['CONNECTED', 'Spoke to the customer'],
-                ] as [string, string][]).map(([val, label], i) =>
-                  val === 'OTHERS' ? (
-                    <button
-                      key={val}
-                      type="button"
-                      aria-expanded={showOtherOutcomes}
-                      onClick={() => {
-                        // Closing the list drops a choice made in it, so nothing hidden gets saved
-                        if (showOtherOutcomes && ['BUSY', 'SWITCHED_OFF', 'WRONG_NUMBER', 'CONNECTED'].includes(callOutcome)) setCallOutcome('');
-                        setShowOtherOutcomes(!showOtherOutcomes);
-                      }}
-                      className="flex w-full cursor-pointer items-center justify-between px-3 py-2.5 text-left text-[14px] text-slate-600"
-                    >
-                      {label}
-                      <ChevronDown size={16} className={`text-slate-400 transition-transform ${showOtherOutcomes ? 'rotate-180' : ''}`} />
-                    </button>
-                  ) : i > 3 && !showOtherOutcomes ? null : (
-                    <label key={val} className={`flex cursor-pointer items-center gap-3 py-2.5 pr-3 text-[14px] text-slate-900 ${i > 3 ? 'pl-6' : 'pl-3'}`}>
-                      <input
-                        type="radio"
-                        name="call-outcome"
-                        checked={callOutcome === val}
-                        onChange={() => setCallOutcome(val)}
-                      />
-                      {label}
-                    </label>
-                  )
-                )}
-              </div>
-              <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
+              <CallResultPicker login={(currentUser?.login || '').toLowerCase()} value={callOutcome} onChange={setCallOutcome} />
+              <div className="mt-4">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <div className="text-[15px] font-semibold text-slate-900">Call again later</div>
@@ -3529,11 +3433,12 @@ export default function CandidateDetail() {
                 title="Note (optional)"
                 value={callNotes}
                 onChange={(e) => setCallNotes(e.target.value)}
-                rows={2}
-                className="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-[13px]"
+                rows={3}
+                className="mt-3 block w-full rounded-lg border border-slate-300 px-3 py-2 text-[13px]"
               />
+              </div>
             </div>
-            <div className="mt-2 flex justify-end gap-2 border-t border-slate-100 px-5 py-3">
+            <div className="flex shrink-0 justify-end gap-2 border-t border-slate-100 px-5 py-3">
               <button type="button" onClick={() => setShowCallOutcomeModal(false)} className="rounded-lg px-4 py-2 text-[14px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer">Cancel</button>
               <button type="button" disabled={savingCallOutcome || !callOutcome} onClick={handleSaveCallOutcome} className="rounded-lg bg-[#007aff] px-4 py-2 text-[14px] font-semibold text-white hover:bg-[#0062cc] disabled:opacity-50 cursor-pointer">{savingCallOutcome ? 'Saving…' : 'Save'}</button>
             </div>
@@ -4017,6 +3922,158 @@ export default function CandidateDetail() {
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+/** Lead page: the leads list stays in place, only the right side changes with the chosen lead. */
+export default function CandidateDetail() {
+  const { id: rawParamId } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const { user: currentUser } = useAuth();
+  const isAdmin = checkIsAdmin(currentUser);
+  const resolvedLeadId = decryptLeadId(rawParamId);
+
+  // Silently and immediately replace open numeric database ID with encrypted token in the URL bar
+  useEffect(() => {
+    if (rawParamId && resolvedLeadId) {
+      const encrypted = encryptLeadId(resolvedLeadId);
+      if (rawParamId !== encrypted) {
+        navigate(`/leads/${encrypted}`, { replace: true });
+      }
+    }
+  }, [rawParamId, resolvedLeadId, navigate]);
+
+  const [desktopSlot, setDesktopSlot] = useState<HTMLElement | null>(null);
+  const openViewRef = useRef<RelatedView>(null);
+  const draftsRef = useRef<Record<string, string>>({});
+
+  // Left-side "other leads" list (like a chat list)
+  const [switcherLeads, setSwitcherLeads] = useState<Lead[]>([]);
+  const [listLoaded, setListLoaded] = useState<boolean>(false);
+  const [switcherQuery, setSwitcherQuery] = useState<string>('');
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      crmService
+        .getDetailedLeads()
+        .then((all) => {
+          if (!alive || !Array.isArray(all)) return;
+          const scoped = isAdmin ? all : filterLeadsByUserRole(all, currentUser);
+          const time = (l: any) => new Date(l.updatedAt || l.createdTime || l.createdAt || 0).getTime();
+          const sorted = [...scoped].sort((a, b) => time(b) - time(a));
+          setSwitcherLeads((prev) => {
+            // Rows keep their place while the page is open; only new leads are added on top
+            const place = new Map(prev.map((l, i) => [String(l.id), i]));
+            return sorted.sort((a, b) => (place.get(String(a.id)) ?? -1) - (place.get(String(b.id)) ?? -1));
+          });
+        })
+        .catch(() => {})
+        .finally(() => alive && setListLoaded(true));
+    load();
+    window.addEventListener('crm-data-updated', load);
+    return () => {
+      alive = false;
+      window.removeEventListener('crm-data-updated', load);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedLeadId]);
+
+  const [availableStaff, setAvailableStaff] = useState<Array<{ login: string; name?: string }>>([]);
+  useEffect(() => {
+    if (!isAdmin) return;
+    adminService
+      .getUsers(0, 100)
+      .then((users) => {
+        const list = Array.isArray(users) ? users : (users as any)?.content || [];
+        if (Array.isArray(list)) {
+          setAvailableStaff(
+            list.map((u) => ({
+              login: u.login,
+              name: `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.login,
+            }))
+          );
+        }
+      })
+      .catch(() => {
+        setAvailableStaff([]);
+      });
+  }, [isAdmin]);
+
+  return (
+    <>
+      <div className="hidden md:block crm-page" id="crmPage">
+        <div className="flex flex-1 min-h-0 items-stretch gap-3" style={{ height: '100%' }}>
+        {!listLoaded && <LeadListSkeleton />}
+        {switcherLeads.length > 1 && (
+          <aside
+            className="hidden xl:flex w-[260px] shrink-0 flex-col overflow-hidden rounded-md border border-[#e3e6ea] bg-white"
+            style={{ height: '100%' }}
+            aria-label="Other leads"
+          >
+            <div className="border-b border-[#e3e6ea] px-3 py-3">
+              <div className="mb-2 text-[14px] font-semibold text-[#172B4D]">Leads</div>
+              <input
+                type="search"
+                aria-label="Search leads"
+                title="Search name or phone"
+                value={switcherQuery}
+                onChange={(e) => setSwitcherQuery(e.target.value)}
+                className="w-full rounded-md border border-[#e3e6ea] bg-[#f4f5f7] px-2.5 py-1.5 text-[13px]"
+              />
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              {(() => {
+                const q = switcherQuery.trim().toLowerCase();
+                const list = switcherLeads
+                  .filter(
+                    (l) =>
+                      !q ||
+                      (l.customerName || '').toLowerCase().includes(q) ||
+                      (l.phoneNumber || '').replace(/\D/g, '').includes(q.replace(/\D/g, '') || '\u0000') ||
+                      (l.phoneNumber || '').toLowerCase().includes(q)
+                  )
+                  .slice(0, 150);
+                if (list.length === 0) {
+                  return <div className="px-3 py-6 text-center text-[13px] text-slate-400">No leads found</div>;
+                }
+                return list.map((l) => {
+                  const isCur = String(l.id) === String(resolvedLeadId);
+                  const name = l.customerName || l.fullName || 'Candidate';
+                  return (
+                    <button
+                      key={l.id}
+                      type="button"
+                      onClick={() => !isCur && navigate(`/leads/${encryptLeadId(l.id as any)}`)}
+                      className={`flex w-full items-center gap-2.5 border-b border-slate-100 px-3 py-2.5 text-left ${isCur ? 'bg-[#e7f0ff]' : 'hover:bg-slate-50'}`}
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0866ff] text-[14px] font-semibold text-white">
+                        {name.charAt(0).toUpperCase()}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13.5px] font-semibold text-[#172B4D]">{name}</span>
+                        <span className="block truncate text-[12px] text-slate-500">
+                          {(LEAD_STATUSES[l.status || '']?.label || 'New Lead')} · {l.phoneNumber || '—'}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                });
+              })()}
+            </div>
+          </aside>
+        )}
+          <div ref={setDesktopSlot} className="contents" />
+        </div>
+      </div>
+      <LeadPanel
+        key={String(resolvedLeadId)}
+        seed={switcherLeads.find((l) => String(l.id) === String(resolvedLeadId)) || null}
+        desktopSlot={desktopSlot}
+        availableStaff={availableStaff}
+        openViewRef={openViewRef}
+        draftsRef={draftsRef}
+      />
     </>
   );
 }

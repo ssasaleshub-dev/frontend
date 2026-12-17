@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import { saveUserSetting } from '../../services/userSettings';
+import { CustomizeGuide, useCustomizeGuide } from './CustomizeGuide';
 
 /**
  * What each person chose to see on the Candidates page. Kept on their account (so it follows them
@@ -93,16 +94,19 @@ const ChoiceList: React.FC<{ title: string; choices: ViewChoice[] }> = ({ title,
 
 /** "Customize" button with a small list where the user ticks what should be on the page. */
 export const CustomizeView: React.FC<{
+  login: string;
   filters: ViewChoice[];
   columns: ViewChoice[];
   onShowAll: () => void;
-}> = ({ filters, columns, onShowAll }) => {
+}> = ({ login, filters, columns, onShowAll }) => {
   const [open, setOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const { show: guideOn, finish: finishGuide, later: guideLater } = useCustomizeGuide(login);
   const hidden = [...filters, ...columns].filter((c) => !c.on).length;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || guideOn) return; // the guide opens and closes the list itself
     const onDown = (e: PointerEvent) => {
       if (!boxRef.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -115,7 +119,7 @@ export const CustomizeView: React.FC<{
       document.removeEventListener('pointerdown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open]);
+  }, [open, guideOn]);
 
   return (
     <div ref={boxRef} className="relative shrink-0">
@@ -134,6 +138,7 @@ export const CustomizeView: React.FC<{
 
       {open && (
         <div
+          ref={panelRef}
           role="dialog"
           aria-label="Choose what to show"
           className="absolute right-0 top-[42px] z-50 w-[250px] bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden"
@@ -151,6 +156,20 @@ export const CustomizeView: React.FC<{
             )}
           </div>
         </div>
+      )}
+
+      {guideOn && (
+        <CustomizeGuide
+          step={open ? 2 : 1}
+          targetRef={open ? panelRef : boxRef}
+          onNext={() => setOpen(true)}
+          onBack={() => setOpen(false)}
+          onLater={guideLater}
+          onDone={() => {
+            setOpen(false);
+            finishGuide();
+          }}
+        />
       )}
     </div>
   );

@@ -314,7 +314,27 @@ export const ReportsSkeleton: React.FC = () => {
 /**
  * Screen 5: Candidate Detail Dossier Skeleton
  */
-export const CandidateDetailSkeleton: React.FC = () => {
+/** Leads list on the left of the lead page */
+export const LeadListSkeleton: React.FC = () => (
+  <div className="hidden xl:block w-[260px] shrink-0 rounded-md border border-slate-200 bg-white">
+    <div className="border-b border-slate-200 p-3 space-y-2">
+      <SkeletonBlock className="w-12 h-4 rounded" />
+      <SkeletonBlock className="w-full h-8 rounded-md" />
+    </div>
+    {Array.from({ length: 9 }, (_, i) => (
+      <div key={i} className="flex items-center gap-2.5 border-b border-slate-100 px-3 py-3">
+        <SkeletonCircle size={36} />
+        <div className="flex-1 space-y-1.5">
+          <SkeletonBlock className="w-28 h-3.5 rounded" />
+          <SkeletonBlock className="w-36 h-3 rounded" />
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
+/** The chosen lead: the desktop right side, or the whole page on a phone */
+export const CandidateDetailSkeleton: React.FC<{ part: 'desktop' | 'mobile' }> = ({ part }) => {
   const rows = (n: number) =>
     Array.from({ length: n }, (_, i) => (
       <div key={i} className="flex items-center justify-between py-2.5 border-b border-dashed border-slate-100">
@@ -322,25 +342,9 @@ export const CandidateDetailSkeleton: React.FC = () => {
         <SkeletonBlock className="w-36 h-3.5 rounded" />
       </div>
     ));
-  return (
-    <>
-      {/* Desktop: same shape as the real page (lead list, header, stages, 3 columns) */}
-      <div className="hidden md:flex gap-3 p-4 animate-fadeIn">
-        <div className="hidden xl:block w-[260px] shrink-0 rounded-md border border-slate-200 bg-white">
-          <div className="border-b border-slate-200 p-3 space-y-2">
-            <SkeletonBlock className="w-12 h-4 rounded" />
-            <SkeletonBlock className="w-full h-8 rounded-md" />
-          </div>
-          {Array.from({ length: 9 }, (_, i) => (
-            <div key={i} className="flex items-center gap-2.5 border-b border-slate-100 px-3 py-3">
-              <SkeletonCircle size={36} />
-              <div className="flex-1 space-y-1.5">
-                <SkeletonBlock className="w-28 h-3.5 rounded" />
-                <SkeletonBlock className="w-36 h-3 rounded" />
-              </div>
-            </div>
-          ))}
-        </div>
+  if (part === 'desktop') {
+    // Same shape as the real page (header, stages, 3 columns)
+    return (
         <div className="flex-1 min-w-0 space-y-3">
           <SkeletonBlock className="w-28 h-4 rounded" />
           <div className="rounded-md border border-slate-200 bg-white p-5 space-y-4">
@@ -391,9 +395,9 @@ export const CandidateDetailSkeleton: React.FC = () => {
             </div>
           </div>
         </div>
-      </div>
-
-      {/* Mobile */}
+    );
+  }
+  return (
       <div className="md:hidden max-w-4xl mx-auto space-y-4 animate-fadeIn p-4 sm:p-6">
       {/* Back button & top bar */}
       <div className="flex items-center justify-between">
@@ -444,7 +448,6 @@ export const CandidateDetailSkeleton: React.FC = () => {
         </div>
       </div>
       </div>
-    </>
   );
 };
 

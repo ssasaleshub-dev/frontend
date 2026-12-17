@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
+  Table2,
   Users,
   UserCheck,
   UploadCloud,
@@ -253,6 +254,13 @@ export default function Layout() {
       exact: false,
     },
     {
+      id: 'sheet',
+      label: 'Leads Sheet',
+      icon: Table2,
+      to: '/sheet',
+      exact: false,
+    },
+    {
       id: 'campaigns',
       label: 'Campaigns',
       icon: BarChart3,
@@ -374,6 +382,7 @@ export default function Layout() {
     if (currentPath === '/') return { title: 'Executive Overview' };
     if (currentPath.startsWith('/leads')) return { title: 'Candidates & Leads Directory' };
     if (currentPath.startsWith('/board')) return { title: 'Lead Board' };
+    if (currentPath.startsWith('/sheet')) return { title: 'Leads Sheet' };
     if (currentPath.startsWith('/meta-tracking')) return { title: 'Meta Tracking', subtitle: 'Leads and events sent to Meta' };
     if (currentPath.startsWith('/admin-leads')) return { title: 'Leads', subtitle: 'Who is responsible for each lead' };
     if (currentPath.startsWith('/campaigns')) return { title: 'Campaigns & Ads' };
@@ -713,8 +722,10 @@ export default function Layout() {
             ? 'p-0 bg-[#f4f5f7] max-w-full pb-20 md:pb-0'
             : currentPath.startsWith('/chat')
               ? 'p-0 max-w-full pb-0 md:pb-0 bg-[#f4f5f7]'
+              : currentPath.startsWith('/sheet')
+                ? 'p-0 max-w-full'
               : currentPath === '/leads'
-                ? 'p-0 md:p-5 lg:p-6 max-w-[1440px] pb-20 md:pb-0 bg-[#f4f5f7]'
+                ? 'p-0 md:p-5 lg:p-6 max-w-[1440px] min-[1600px]:max-w-[1800px] min-[2200px]:max-w-[2300px] pb-20 md:pb-0 bg-[#f4f5f7]'
                 : currentPath.startsWith('/leads/')
                   ? 'p-0 bg-[#f4f5f7] max-w-full pb-20 md:pb-0'
                   : currentPath.startsWith('/profile')

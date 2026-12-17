@@ -1,14 +1,13 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
-import { LEAD_STATUS_LIST } from '../../config/constants';
-import { CALL_RESULTS, shownCallResult } from '../../utils/callResult';
+import { CALL_RESULTS, lastCallResult } from '../../utils/callResult';
 import type { Lead } from '../../types';
 
 const MENU_WIDTH = 170;
-const MENU_HEIGHT = 110;
+const MENU_HEIGHT = 120;
 
-/** Shows a lead's status in the table; pressing it opens a list to change it on the spot. */
+/** Shows a lead's call status in the table; pressing it opens a list to change it on the spot. */
 const StatusCell: React.FC<{
   lead: Lead;
   saving: boolean;
@@ -19,9 +18,7 @@ const StatusCell: React.FC<{
   const menuRef = useRef<HTMLDivElement | null>(null);
   const open = place !== null;
 
-  const result = shownCallResult(lead);
-  const stageValue = LEAD_STATUS_LIST.some((s) => s.value === lead.status) ? lead.status : 'CREATED';
-  const stage = LEAD_STATUS_LIST.find((s) => s.value === stageValue)?.label || 'New Lead';
+  const result = lastCallResult(lead);
 
   const toggle = () => {
     if (open) return setPlace(null);
@@ -73,17 +70,16 @@ const StatusCell: React.FC<{
         disabled={saving}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Change status of ${lead.customerName || 'candidate'}`}
+        aria-label={`Change call status of ${lead.customerName || 'candidate'}`}
         onClick={toggle}
         className={`flex w-full items-center justify-between gap-1 rounded-lg border px-2 py-1 text-left transition-colors cursor-pointer disabled:cursor-default disabled:opacity-60 ${
           open ? 'border-slate-400 bg-white' : 'border-slate-200 bg-white hover:border-slate-400'
         }`}
       >
         <span className="min-w-0">
-          <span className={`block truncate text-xs font-medium ${saving ? 'text-slate-500' : result?.color || 'text-[#1c1c1e]'}`}>
-            {saving ? 'Saving…' : result?.label || stage}
+          <span className={`block truncate text-xs font-medium ${saving ? 'text-slate-500' : result?.color || 'text-slate-500'}`}>
+            {saving ? 'Saving…' : result?.label || 'Not set'}
           </span>
-          {result && !saving && <span className="block truncate text-[11px] text-[#8e8e93]">{stage}</span>}
         </span>
         <ChevronDown size={13} className="shrink-0 text-slate-400" />
       </button>
@@ -93,7 +89,7 @@ const StatusCell: React.FC<{
           <div
             ref={menuRef}
             role="menu"
-            aria-label="Change status"
+            aria-label="Change call status"
             onClick={(e) => e.stopPropagation()}
             style={{ ...place, width: MENU_WIDTH }}
             className="fixed z-[60] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg"

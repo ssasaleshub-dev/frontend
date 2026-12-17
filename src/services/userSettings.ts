@@ -7,11 +7,17 @@ import axiosClient from './api/axiosClient';
 
 const timers: Record<string, ReturnType<typeof setTimeout>> = {};
 let signedIn = false;
+let loaded = false;
+
+/** True once the account's settings have really been read (not when the server could not be reached). */
+export const userSettingsLoaded = () => loaded;
 
 export async function loadUserSettings(): Promise<Record<string, any>> {
   signedIn = true;
+  loaded = false;
   try {
     const all = await axiosClient.get('/api/user-settings');
+    loaded = true;
     return all && typeof all === 'object' ? (all as Record<string, any>) : {};
   } catch {
     return {};
@@ -31,5 +37,6 @@ export function saveUserSetting(key: string, value: unknown): void {
 
 export function stopUserSettingsSync(): void {
   signedIn = false;
+  loaded = false;
   Object.values(timers).forEach(clearTimeout);
 }
