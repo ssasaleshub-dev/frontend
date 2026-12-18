@@ -17,6 +17,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(AppStartPlugin.class);
         registerPlugin(BiometricPlugin.class);
         registerPlugin(CallTrackingPlugin.class);
         registerPlugin(NotificationSettingsPlugin.class);

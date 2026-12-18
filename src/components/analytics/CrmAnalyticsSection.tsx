@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Lead } from '../../types';
+import { toISTDateKey } from '../../utils/dateTimeUtils';
 
 interface CrmAnalyticsSectionProps {
   total: number;
@@ -56,40 +57,33 @@ export default function CrmAnalyticsSection({
     const dailyCounts: number[] = [];
     const dateLabels: string[] = [];
 
+    const leadsPerDay = new Map<string, number>();
+    for (const l of allLeads) {
+      const day = toISTDateKey(l.createdTime || l.createdDate || l.createdAt);
+      leadsPerDay.set(day, (leadsPerDay.get(day) || 0) + 1);
+    }
+
     for (let i = 13; i >= 0; i--) {
       const d = new Date(now);
       d.setDate(now.getDate() - i);
-      const key = d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const key = toISTDateKey(d);
       const label = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
       dateLabels.push(label);
 
-      const count = allLeads.filter((l) => {
-        const raw = l.createdTime || l.createdDate || l.createdAt;
-        if (!raw) return false;
-        try {
-          const lDate = new Date(raw).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-          return lDate === key;
-        } catch {
-          return false;
-        }
-      }).length;
+      const count = leadsPerDay.get(key) || 0;
       dailyCounts.push(count);
     }
 
-    const sum = dailyCounts.reduce((a, b) => a + b, 0);
-    // If no daily dates found in database (e.g. fresh/test db), fall back gracefully to sample curve
-    const resolvedDaily = sum > 0 ? dailyCounts : [1, 0, 2, 1, 3, 2, 0, 1, 4, 3, 2, 5, 6, 9];
-
     return {
-      dailyCounts: resolvedDaily,
+      dailyCounts,
       dateLabels,
     };
   }, [allLeads]);
 
   // Lead sources data
   const sourcesData = useMemo(() => {
-    const ig = metrics.igCount || 27;
-    const fb = metrics.fbCount || 12;
+    const ig = metrics.igCount || 0;
+    const fb = metrics.fbCount || 0;
     const wa = metrics.waCount || 0;
     return [
       { name: 'Instagram Ads', count: ig, color: '#d6336c', platform: 'IG' },
@@ -101,7 +95,7 @@ export default function CrmAnalyticsSection({
   // Funnel stages
   const stagesData = useMemo(() => {
     return [
-      { name: 'New Lead', count: metrics.statusCounts.CREATED || metrics.total || 39, status: 'CREATED' },
+      { name: 'New Lead', count: metrics.statusCounts.CREATED || 0, status: 'CREATED' },
       { name: 'Contacted', count: metrics.statusCounts.CONTACTED || 0, status: 'CONTACTED' },
       { name: 'Qualified', count: metrics.statusCounts.QUALIFIED || 0, status: 'QUALIFIED' },
       { name: 'Counselling Completed', count: metrics.statusCounts.COUNSELLING_COMPLETED || 0, status: 'COUNSELLING_COMPLETED' },
@@ -115,8 +109,7 @@ export default function CrmAnalyticsSection({
 
   // Visa programs data
   const visaData = useMemo(() => {
-    const effectiveTotal = total || 39;
-    const work = leadsByVisaType.WORK_VISA || metrics.workVisaCount || effectiveTotal;
+    const work = leadsByVisaType.WORK_VISA || metrics.workVisaCount || 0;
     const study = leadsByVisaType.STUDY_VISA || metrics.studyVisaCount || 0;
     const other = leadsByVisaType.OTHER_VISA || metrics.otherVisaCount || 0;
 
@@ -125,36 +118,22 @@ export default function CrmAnalyticsSection({
       { name: 'Study Visa', count: study, color: '#1b8a3c', desk: 'STUDY_VISA' },
       { name: 'Other Visa', count: other, color: '#d9822b', desk: 'OTHER_VISA' },
     ];
-  }, [total, leadsByVisaType, metrics]);
+  }, [leadsByVisaType, metrics]);
 
   // Education qualifications data
   const educationData = useMemo(() => {
-    const effectiveTotal = total || 39;
-    const entries = Object.entries(metrics.educationCounts);
-    if (entries.length > 0) {
-      const palette = ['#0866ff', '#6554c0', '#1b8a3c', '#d9822b'];
-      return entries.map(([name, count], i) => ({
-        name,
-        count,
-        color: palette[i % palette.length],
-      }));
-    }
-    return [{ name: 'Any Degree / Other', count: effectiveTotal, color: '#0866ff' }];
-  }, [total, metrics.educationCounts]);
+    const palette = ['#0866ff', '#6554c0', '#1b8a3c', '#d9822b'];
+    return Object.entries(metrics.educationCounts).map(([name, count], i) => ({
+      name,
+      count,
+      color: palette[i % palette.length],
+    }));
+  }, [metrics.educationCounts]);
 
   // Age brackets data
   const ageData = useMemo(() => {
-    const effectiveTotal = total || 39;
-    const entries = Object.entries(metrics.ageCounts);
-    if (entries.length > 0) {
-      return entries.map(([name, count]) => ({ name, count }));
-    }
-    const primeAge = Math.round(effectiveTotal * 0.67);
-    return [
-      { name: '18–35 years', count: primeAge },
-      { name: 'General / Unspecified', count: Math.max(0, effectiveTotal - primeAge) },
-    ];
-  }, [total, metrics.ageCounts]);
+    return Object.entries(metrics.ageCounts).map(([name, count]) => ({ name, count }));
+  }, [metrics.ageCounts]);
 
   const maxAgeCount = useMemo(() => {
     return Math.max(...ageData.map((a) => a.count), 1);
@@ -256,13 +235,13 @@ export default function CrmAnalyticsSection({
 
   // --- CHART 2: Semi-Circle Donut Gauge Calculation ---
   const gaugeData = useMemo(() => {
-    const tot = sourcesData.reduce((a, x) => a + x.count, 0) || total || 1;
+    const tot = sourcesData.reduce((a, x) => a + x.count, 0);
     const R = 80;
     const L = Math.PI * R; // 251.327
     let off = 0;
 
     const segments = sourcesData.map((src) => {
-      const len = (src.count / tot) * L;
+      const len = tot ? (src.count / tot) * L : 0;
       const seg = {
         name: src.name,
         count: src.count,
@@ -281,12 +260,11 @@ export default function CrmAnalyticsSection({
       L,
       segments,
     };
-  }, [sourcesData, total]);
+  }, [sourcesData]);
 
   // Percentage helper
   const calcPct = (v: number) => {
-    const base = total || 39;
-    return base ? Math.round((v / base) * 100) : 0;
+    return total ? Math.round((v / total) * 100) : 0;
   };
 
   return (
@@ -507,10 +485,10 @@ export default function CrmAnalyticsSection({
 
             <div className="fu" id="fu">
               {stagesData.map((stg, i) => {
-                const first = stagesData[0].count || 1;
+                const biggest = Math.max(...stagesData.map((s) => s.count), 1);
                 const prev = stagesData[i - 1]?.count || 0;
                 const convPct = i > 0 ? (prev > 0 ? Math.round((stg.count / prev) * 100) : 0) : 100;
-                const widthPct = Math.max((stg.count / first) * 100, 0);
+                const widthPct = Math.max((stg.count / biggest) * 100, 0);
 
                 return (
                   <div

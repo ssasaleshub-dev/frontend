@@ -9,7 +9,12 @@
     <link rel="manifest" href="/manifest.json" />
     <title>SSA CRM</title>
     <meta name="description" content="SSA CRM Platform" />
+    <script>
+      // Android app: the phone shows the start logo itself (see src/appStart.ts)
+      if (window.androidBridge) document.documentElement.classList.add('phone-app');
+    </script>
     <style>
+      .phone-app #ssa-initial-splash { display: none; }
       *, ::before, ::after {
         font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
       }
@@ -175,14 +180,15 @@
         var splash = document.getElementById('ssa-initial-splash');
         if (!splash) return;
         var logo = splash.querySelector('.logo');
+        var phoneApp = document.documentElement.classList.contains('phone-app');
         var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         var start = Date.now();
-        var minDuration = reduced ? 300 : 1200;
+        var minDuration = phoneApp ? 0 : reduced ? 300 : 1200;
         var mounted = false;
         var dismissed = false;
 
         var loopInterval = null;
-        if (!reduced && logo) {
+        if (!reduced && !phoneApp && logo) {
           var play = function () {
             if (dismissed) return;
             logo.classList.remove('play', 'out');

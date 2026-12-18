@@ -6,6 +6,19 @@
  */
 
 export const IST_TIMEZONE = 'Asia/Kolkata';
+const IST_OFFSET_MS = 330 * 60 * 1000;
+
+/** Building a date formatter is slow, so each kind is built once and used again. */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+function formatIST(date: Date, options: Intl.DateTimeFormatOptions): string {
+  const key = JSON.stringify(options);
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-IN', { timeZone: IST_TIMEZONE, ...options });
+    formatters.set(key, formatter);
+  }
+  return formatter.format(date);
+}
 
 /**
  * YYYY-MM-DD in the device's local time. Do not use toISOString() for dates the user picks:
@@ -63,8 +76,7 @@ export function formatIndianTime(
         : dateOrIso;
     if (isNaN(d.getTime())) return options?.fallback ?? '—';
 
-    return d.toLocaleTimeString('en-IN', {
-      timeZone: IST_TIMEZONE,
+    return formatIST(d, {
       hour: 'numeric',
       minute: '2-digit',
       second: options?.includeSeconds ? '2-digit' : undefined,
@@ -91,8 +103,7 @@ export function formatIndianDateTime(
         : dateOrIso;
     if (isNaN(d.getTime())) return options?.fallback ?? '—';
 
-    return d.toLocaleString('en-IN', {
-      timeZone: IST_TIMEZONE,
+    return formatIST(d, {
       day: 'numeric',
       month: 'short',
       year: options?.includeYear !== false ? 'numeric' : undefined,
@@ -121,8 +132,7 @@ export function formatIndianDate(
         : dateOrIso;
     if (isNaN(d.getTime())) return options?.fallback ?? '—';
 
-    return d.toLocaleDateString('en-IN', {
-      timeZone: IST_TIMEZONE,
+    return formatIST(d, {
       weekday: options?.weekday ? 'short' : undefined,
       day: 'numeric',
       month: 'short',
@@ -145,12 +155,8 @@ export function toISTDateKey(dateOrIso?: Date | string | number | null): string 
         : dateOrIso;
     if (isNaN(d.getTime())) return '';
 
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: IST_TIMEZONE,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(d);
+    // India is always UTC+5:30. Plain arithmetic, because this runs for every lead on the slow phones
+    return new Date(d.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
   } catch {
     return '';
   }

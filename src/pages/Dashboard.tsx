@@ -10,7 +10,7 @@ import StaffDashboardView from '../components/dashboard/StaffDashboardView';
 import { DashboardSkeleton } from '../components/common/SkeletonLoader';
 import crmService from '../services/api/crmService';
 import { readSavedLeads, rememberAnalytics } from '../services/savedLeads';
-import { formatIndianDate, formatIndianTime } from '../utils/dateTimeUtils';
+import { formatIndianDate, formatIndianTime, toISTDateKey } from '../utils/dateTimeUtils';
 import {
   PLATFORMS,
   LEAD_STATUSES,
@@ -28,6 +28,8 @@ import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
 import { Lead, LeadAnalytics } from '../types';
 import { encryptLeadId, formatMaskedLeadRef } from '../utils/leadIdCrypto';
+
+const leadDay = (l: Lead) => toISTDateKey(l.createdTime || l.createdDate || l.createdAt);
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -242,17 +244,8 @@ export default function Dashboard() {
 
   // Current day new leads for counselors (IST timezone)
   const todayLeads = useMemo(() => {
-    const todayIST = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-    return displayLeads.filter((l) => {
-      const rawDate = l.createdTime || l.createdDate || l.createdAt;
-      if (!rawDate) return false;
-      try {
-        const leadDateIST = new Date(rawDate).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-        return leadDateIST === todayIST;
-      } catch {
-        return false;
-      }
-    });
+    const today = toISTDateKey(new Date());
+    return displayLeads.filter((l) => leadDay(l) === today);
   }, [displayLeads]);
 
   // ── Executive Weekly & Day-Wise Performance Report (For Admin) ──
@@ -274,6 +267,15 @@ export default function Dashboard() {
     const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     const fullDayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
+    // Each lead's day is worked out once, not again for every bar
+    const leadsByDay = new Map<string, Lead[]>();
+    for (const lead of allLeads) {
+      const day = leadDay(lead);
+      const sameDay = leadsByDay.get(day);
+      if (sameDay) sameDay.push(lead);
+      else leadsByDay.set(day, [lead]);
+    }
+
     const days = dayNames.map((shortName, i) => {
       // Date for this week
       const dThis = new Date(thisMon);
@@ -288,27 +290,8 @@ export default function Dashboard() {
       const dLastLabel = dLast.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 
       // Match all leads
-      const thisWeekLeadsForDay = allLeads.filter((l) => {
-        const raw = l.createdTime || l.createdDate || l.createdAt;
-        if (!raw) return false;
-        try {
-          const leadIST = new Date(raw).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-          return leadIST === dThisKey;
-        } catch {
-          return false;
-        }
-      });
-
-      const lastWeekLeadsForDay = allLeads.filter((l) => {
-        const raw = l.createdTime || l.createdDate || l.createdAt;
-        if (!raw) return false;
-        try {
-          const leadIST = new Date(raw).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-          return leadIST === dLastKey;
-        } catch {
-          return false;
-        }
-      });
+      const thisWeekLeadsForDay = leadsByDay.get(dThisKey) || [];
+      const lastWeekLeadsForDay = leadsByDay.get(dLastKey) || [];
 
       const thisCount = thisWeekLeadsForDay.length;
       const lastCount = lastWeekLeadsForDay.length;

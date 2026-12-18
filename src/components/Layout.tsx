@@ -734,7 +734,7 @@ export default function Layout() {
             } w-full mx-auto`}
         >
           <PullToRefresh>
-            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-400">Loading…</div>}>
+            <React.Suspense fallback={<div data-page-loading className="p-6 text-center text-sm text-slate-400">Loading…</div>}>
               <Outlet />
             </React.Suspense>
           </PullToRefresh>

@@ -156,7 +156,7 @@ export default function ReportsPage() {
       const isPaid = l.paymentStatus === 'PAID' || (l.amount && l.amount > 0);
       if (isPaid) {
         paidCount++;
-        totalEstimatedRev += Number(l.amount || 75000);
+        totalEstimatedRev += Number(l.amount) || 0;
       }
     });
 

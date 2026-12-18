@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import './theme/appTheme'
 import App from './App'
+import { openWhenFirstPageIsReady } from './appStart'
 
 interface ErrorBoundaryProps {
   children: ReactNode
@@ -65,5 +66,6 @@ if (container) {
     </RootErrorBoundary>
   )
   ;(window as any).__ssaAppMounted?.()
+  openWhenFirstPageIsReady()
 }
 
