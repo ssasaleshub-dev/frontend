@@ -5,6 +5,7 @@ import adminService from '../services/api/adminService';
 import { toISTDateKey } from '../utils/dateTimeUtils';
 import crmService from '../services/api/crmService';
 import { useAuth } from '../context/AuthContext';
+import { isAdmin } from '../utils/rbac';
 import { CANONICAL_LEAD_STATUSES } from '../config/constants';
 import { encryptLeadId } from '../utils/leadIdCrypto';
 import type { Lead } from '../types';
@@ -124,7 +125,13 @@ export default function Board() {
     }
   }, []);
 
+  // Only admins may read the user list (it is where "Assign to" comes from); staff would get a 403
+  const canAssign = isAdmin(user as any);
   useEffect(() => {
+    if (!canAssign) {
+      setStaff([]);
+      return;
+    }
     adminService
       .getUsers(0, 200)
       .then((u: any) => {
@@ -132,7 +139,7 @@ export default function Board() {
         setStaff(list.map((x) => ({ login: x.login, name: `${x.firstName || ''} ${x.lastName || ''}`.trim() || x.login })));
       })
       .catch(() => setStaff([]));
-  }, []);
+  }, [canAssign]);
 
   useEffect(() => {
     const t = setInterval(() => fetchLeads(), 60000);
@@ -297,7 +304,7 @@ export default function Board() {
     return (
       <div
         key={id}
-        draggable
+        draggable={!isMobile}
         onDragStart={(e) => {
           e.dataTransfer.setData('text/plain', id);
           e.dataTransfer.effectAllowed = 'move';
@@ -667,39 +674,6 @@ export default function Board() {
     );
   };
 
-  const currentStage = visibleStages.find((st) => st.status === mobileStage) || visibleStages[0];
-  const mobileItems = currentStage ? byStage[currentStage.status] || [] : [];
-
-  const mobileBoard = (
-    <div className="space-y-3">
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" style={{ scrollbarWidth: 'none' }}>
-        {visibleStages.map((st) => {
-          const active = currentStage?.status === st.status;
-          return (
-            <button
-              key={st.status}
-              type="button"
-              onClick={() => {
-                setMobileStage(st.status);
-                setMobileCount(10);
-              }}
-              className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold cursor-pointer ${
-                active ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 border border-slate-200'
-              }`}
-            >
-              {st.label}
-              <span className={`rounded-full px-1.5 text-[11px] ${active ? 'bg-white/20' : 'bg-slate-100 text-slate-500'}`}>{(byStage[st.status] || []).length}</span>
-            </button>
-          );
-        })}
-      </div>
-      {mobileItems.slice(0, mobileCount).map((l) => renderMobileCard(l, false))}
-      {mobileItems.length === 0 && <p className="py-12 text-center text-[14px] text-slate-400">No leads in this stage</p>}
-      {mobileItems.length > mobileCount && <LazyMore onVisible={() => setMobileCount((c) => c + 10)} />}
-      {visibleStages.length === 0 && <p className="py-10 text-sm text-slate-500">All columns are hidden. Open Customize to show them.</p>}
-    </div>
-  );
-
   const mobileTable = (
     <div className="space-y-3">
       {sorted.slice(0, mobileCount).map((l) => renderMobileCard(l, true))}
@@ -892,14 +866,14 @@ export default function Board() {
 
       {loading ? (
         <p className="py-10 text-center text-sm text-slate-500">Loading…</p>
-      ) : isMobile ? (
-        prefs.view === 'board' ? mobileBoard : mobileTable
+      ) : isMobile && prefs.view !== 'board' ? (
+        mobileTable
       ) : prefs.view === 'board' ? (
         board
       ) : (
         table
       )}
-      {isMobile && moveSheet}
+      {isMobile && prefs.view !== 'board' && moveSheet}
 
       {selected.size > 0 && (
         <div className="fixed inset-x-0 bottom-20 z-[60] mx-auto flex w-fit max-w-[95vw] flex-wrap items-center gap-2 rounded-2xl bg-slate-900 px-4 py-3 text-[13px] text-white shadow-2xl sm:bottom-4">

@@ -6,6 +6,7 @@ import {
   X,
   Sparkles,
 } from 'lucide-react';
+import StaffCountsView from '../components/dashboard/StaffCountsView';
 import AdminDashboardView from '../components/dashboard/AdminDashboardView';
 import StaffDashboardView from '../components/dashboard/StaffDashboardView';
 import { DashboardSkeleton } from '../components/common/SkeletonLoader';
@@ -71,6 +72,19 @@ export default function Dashboard() {
     // Staff can hold several categories, and the server sends only theirs, so no desk is asked for
     const effectiveDesk = !isAdmin ? 'ALL' : (filterParam !== undefined ? filterParam : deskFilter);
     const filterToUse = effectiveDesk !== 'ALL' ? effectiveDesk : undefined;
+    // Staff home shows only numbers: one small request, no lead rows are downloaded
+    if (!isAdmin) {
+      try {
+        const res = await crmService.getLeadAnalytics(undefined);
+        if (res) setAnalytics(res);
+        else setError('Could not load your numbers. Check your internet and tap Retry.');
+      } catch (err: any) {
+        setError(err?.message || 'Could not load your numbers. Check your internet and tap Retry.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
     try {
       const download = Promise.allSettled([
         crmService.getLeadAnalytics(filterToUse),
@@ -428,7 +442,14 @@ export default function Dashboard() {
 
 
       {/* ── Role-Specific High-Productivity Views or Skeleton Loader ── */}
-      {loading && allLeads.length === 0 ? (
+      {!isAdmin ? (
+        <StaffCountsView
+          currentUser={currentUser}
+          analytics={analytics}
+          loading={loading}
+          navigate={navigate}
+        />
+      ) : loading && allLeads.length === 0 ? (
         <DashboardSkeleton />
       ) : error && allLeads.length === 0 ? null : isAdmin ? (
         <AdminDashboardView

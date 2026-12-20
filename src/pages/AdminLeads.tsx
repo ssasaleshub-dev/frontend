@@ -577,12 +577,12 @@ export default function AdminLeads() {
     if (!d) return null;
     const full = d.length === 10 ? '91' + d : d;
     return (
-      <span className="mt-1 inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
-        <a href={`https://wa.me/${full}`} target="_blank" rel="noreferrer" aria-label="WhatsApp" title="WhatsApp" className="grid h-7 w-7 place-items-center rounded-lg bg-emerald-50 text-emerald-700">
-          <MessageCircle size={14} />
+      <span className="inline-flex items-center gap-2.5" onClick={(e) => e.stopPropagation()}>
+        <a href={`https://wa.me/${full}`} target="_blank" rel="noreferrer" aria-label="WhatsApp" title="WhatsApp" className="text-emerald-600 hover:text-emerald-700">
+          <MessageCircle size={15} />
         </a>
-        <a href={`tel:+${full}`} aria-label="Call" title="Call" className="grid h-7 w-7 place-items-center rounded-lg bg-blue-50 text-[#007aff]">
-          <Phone size={14} />
+        <a href={`tel:+${full}`} aria-label="Call" title="Call" className="text-[#007aff] hover:text-blue-700">
+          <Phone size={15} />
         </a>
       </span>
     );
@@ -609,14 +609,10 @@ export default function AdminLeads() {
   return (
     <div className="mx-auto max-w-[1500px] space-y-5 pb-24">
       {/* Title */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-[24px] font-bold tracking-tight text-slate-900">Leads</h1>
-          <p className="mt-1 text-[14px] text-slate-500">
-            Who is responsible for each lead
-            {updatedAt > 0 && <span className="text-slate-400"> · updated {ago(new Date(updatedAt).toISOString())}</span>}
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-[13px] text-slate-500">
+          {updatedAt > 0 ? `Updated ${ago(new Date(updatedAt).toISOString())}` : "Who is responsible for each lead"}
+        </p>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -830,10 +826,10 @@ export default function AdminLeads() {
       {!loading && (
         <>
           {/* Wide screens: a full list */}
-          <div className="hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[1100px] border-collapse text-left text-[13px]">
+          <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white px-4 md:block">
+            <table className="w-full min-w-[1000px] border-collapse text-left text-[13px]">
               <thead>
-                <tr className="border-b border-slate-200 text-[12px] font-semibold tracking-wide text-slate-500">
+                <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                   <th className="w-8 py-3 pr-2">
                     <input type="checkbox" aria-label="Select all shown" checked={allVisibleSelected} onChange={toggleAllVisible} />
                   </th>
@@ -841,11 +837,11 @@ export default function AdminLeads() {
                   {has('created') && <th className="py-3 pr-4">{sortHead('created', 'Created')}</th>}
                   {has('owner') && <th className="py-3 pr-4">{sortHead('owner', 'Responsible')}</th>}
                   {has('stage') && <th className="py-3 pr-4">{sortHead('stage', 'Stage')}</th>}
-                  {has('program') && <th className="py-3 pr-4 uppercase">Program</th>}
-                  {has('comment') && <th className="py-3 pr-4 uppercase">Comment</th>}
-                  {has('source') && <th className="py-3 pr-4 uppercase">Source information</th>}
+                  {has('program') && <th className="py-3 pr-4">Program</th>}
+                  {has('comment') && <th className="py-3 pr-4">Comment</th>}
+                  {has('source') && <th className="py-3 pr-4">Source information</th>}
                   {has('city') && <th className="py-3 pr-4">{sortHead('city', 'City')}</th>}
-                  {has('email') && <th className="py-3 pr-4 uppercase">Email</th>}
+                  {has('email') && <th className="py-3 pr-4">Email</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -858,13 +854,15 @@ export default function AdminLeads() {
                       <td className="py-3 pr-2" onClick={(e) => e.stopPropagation()}>
                         <input type="checkbox" aria-label={`Select ${l.customerName || 'lead'}`} checked={selected.has(id)} onChange={() => toggleOne(id)} />
                       </td>
-                      <td className="py-3 pr-4">
+                      <td className="py-2.5 pr-4">
                         <p className="font-semibold text-slate-900">{l.customerName || 'No name'}</p>
-                        <p className="text-slate-500">{l.phoneNumber}</p>
-                        {contactButtons(l)}
+                        <p className="mt-0.5 flex items-center gap-3 text-slate-500">
+                          <span>{l.phoneNumber}</span>
+                          {contactButtons(l)}
+                        </p>
                       </td>
                       {has('created') && (
-                        <td className="py-3 pr-4 text-slate-700" title={exact(whenOf(l))}>
+                        <td className="py-2.5 pr-4 text-slate-700" title={exact(whenOf(l))}>
                           {ago(whenOf(l))}
                           {wait >= 60 && (
                             <p className={`mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold ${wait >= 240 ? 'text-red-600' : 'text-amber-600'}`}>
@@ -873,37 +871,23 @@ export default function AdminLeads() {
                           )}
                         </td>
                       )}
-                      {has('owner') && <td className="py-3 pr-4">{ownerSelect(l)}</td>}
-                      {has('stage') && <td className="py-3 pr-4">{stageSelect(l)}</td>}
-                      {has('program') && <td className="py-3 pr-4 text-slate-700">{visaTypeLabel(l.visaType)}</td>}
+                      {has('owner') && <td className="py-2.5 pr-4">{ownerSelect(l)}</td>}
+                      {has('stage') && <td className="py-2.5 pr-4">{stageSelect(l)}</td>}
+                      {has('program') && <td className="py-2.5 pr-4 text-slate-700">{visaTypeLabel(l.visaType)}</td>}
                       {has('comment') && (
-                        <td className="max-w-[220px] py-3 pr-4 text-slate-600">
-                          <span className="line-clamp-3">{note || <span className="text-slate-300">—</span>}</span>
+                        <td className="max-w-[220px] py-2.5 pr-4 text-slate-600">
+                          <span className="line-clamp-2">{note || <span className="text-slate-300">—</span>}</span>
                         </td>
                       )}
                       {has('source') && (
-                        <td className="max-w-[320px] py-3 pr-4 text-slate-600">
-                          {l.campaignName && (
-                            <p>
-                              <span className="text-slate-400">Campaign: </span>
-                              {l.campaignName}
-                            </p>
-                          )}
-                          {l.adSetName && (
-                            <p>
-                              <span className="text-slate-400">Ad set: </span>
-                              {l.adSetName}
-                            </p>
-                          )}
-                          {l.adName && (
-                            <p>
-                              <span className="text-slate-400">Ad: </span>
-                              {l.adName}
-                            </p>
-                          )}
+                        <td
+                          className="max-w-[260px] py-2.5 pr-4 text-slate-600"
+                          title={[l.campaignName && `Campaign: ${l.campaignName}`, l.adSetName && `Ad set: ${l.adSetName}`, l.adName && `Ad: ${l.adName}`].filter(Boolean).join("\n")}
+                        >
+                          {l.campaignName ? <span className="line-clamp-2">{l.campaignName}</span> : <span className="text-slate-300">—</span>}
                         </td>
                       )}
-                      {has('city') && <td className="py-3 pr-4 text-slate-700">{l.city}</td>}
+                      {has('city') && <td className="py-2.5 pr-4 text-slate-700">{l.city}</td>}
                       {has('email') && <td className="max-w-[200px] truncate py-3 pr-4 text-slate-600">{l.email}</td>}
                     </tr>
                   );

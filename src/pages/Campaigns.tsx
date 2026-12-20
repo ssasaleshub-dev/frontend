@@ -1,3 +1,4 @@
+import { readSavedLeads } from '../services/savedLeads';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -337,13 +338,22 @@ export default function Campaigns() {
   const fetchLeads = useCallback(async () => {
     setLoading(true);
     setError(null);
+    let downloaded = false;
+    // Until the new list is here, show the last one instead of an empty page
+    readSavedLeads().then((saved) => {
+      if (!saved || downloaded) return;
+      setRawLeads((now) => (now.length ? now : (saved.leads as any[])));
+      setLoading(false);
+    });
     try {
       const data = await crmService.getDetailedLeads();
+      downloaded = true;
       const list = Array.isArray(data) ? data : (data as any)?.content || [];
       setRawLeads(list);
     } catch (err: any) {
+      downloaded = true;
       setError(err?.message || 'Failed to load campaign data');
-      setRawLeads([]);
+      setRawLeads((now) => now);
     } finally {
       setLoading(false);
     }

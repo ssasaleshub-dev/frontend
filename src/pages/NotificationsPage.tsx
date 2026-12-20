@@ -5,6 +5,8 @@ import reminderNotificationService, {
   NotificationItem,
 } from '../services/reminderNotificationService';
 import pushNotificationService from '../services/pushNotificationService';
+import { STORAGE_KEYS } from '../config/constants';
+import { loadUserSettings, saveUserSetting } from '../services/userSettings';
 import { resolveNotificationTarget } from '../utils/notificationNavigation';
 import {
   formatIndianTime,
@@ -13,10 +15,103 @@ import {
   cleanNotificationMessage,
 } from '../utils/dateTimeUtils';
 
+const SWIPE_ACTION_PX = 80;
+const SWIPE_MAX_PX = 130;
+
+/** A row that slides: right reveals "Pin", left reveals "Delete"; letting go past the line does it. */
+function SwipeRow({
+  pinned,
+  onPin,
+  onDelete,
+  children,
+}: {
+  pinned: boolean;
+  onPin: () => void;
+  onDelete: () => void;
+  children: React.ReactNode;
+}) {
+  const [dx, setDx] = useState(0);
+  const [snap, setSnap] = useState(false);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const horizontal = useRef<boolean | null>(null);
+  const moved = useRef(false);
+
+  const onTouchStart = (e: React.TouchEvent) => {
+    const t = e.touches[0];
+    start.current = { x: t.clientX, y: t.clientY };
+    horizontal.current = null;
+    moved.current = false;
+    setSnap(false);
+  };
+  const onTouchMove = (e: React.TouchEvent) => {
+    if (!start.current) return;
+    const t = e.touches[0];
+    const mx = t.clientX - start.current.x;
+    const my = t.clientY - start.current.y;
+    if (horizontal.current === null) {
+      if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+      horizontal.current = Math.abs(mx) > Math.abs(my) * 1.5;
+    }
+    if (!horizontal.current) return;
+    moved.current = true;
+    setDx(Math.max(-SWIPE_MAX_PX, Math.min(SWIPE_MAX_PX, mx)));
+  };
+  const onTouchEnd = () => {
+    const done = dx;
+    start.current = null;
+    setSnap(true);
+    setDx(0);
+    if (done >= SWIPE_ACTION_PX) onPin();
+    else if (done <= -SWIPE_ACTION_PX) onDelete();
+  };
+
+  return (
+    <div className="sw">
+      <div className="sw-bg sw-pin">{pinned ? "Unpin" : "Pin"}</div>
+      <div className="sw-bg sw-del">Delete</div>
+      <div
+        className={`sw-fg${snap ? " snap" : ""}`}
+        style={{ transform: dx ? `translateX(${dx}px)` : undefined }}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+        onTouchCancel={onTouchEnd}
+        onClickCapture={(e) => {
+          // A swipe must not also open the notification
+          if (moved.current) {
+            e.stopPropagation();
+            e.preventDefault();
+            moved.current = false;
+          }
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+const pinnedKey = () => {
+  try {
+    return `ssa_pinned_notifs:${String(JSON.parse(localStorage.getItem(STORAGE_KEYS.USER) || "null")?.login || "").toLowerCase()}`;
+  } catch {
+    return "ssa_pinned_notifs";
+  }
+};
+
 export default function NotificationsPage() {
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [tab, setTab] = useState<'all' | 'unread'>('all');
+  // Pinned notifications stay at the top; the list is kept in the person's account so it follows them
+  const [pinned, setPinned] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(pinnedKey()) || "[]");
+      return Array.isArray(saved) ? saved.map(String) : [];
+    } catch {
+      return [];
+    }
+  });
   const [showWebPushBanner, setShowWebPushBanner] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<any>(null);
@@ -28,6 +123,30 @@ export default function NotificationsPage() {
       setToastMsg(null);
     }, 1600);
   }, []);
+
+  useEffect(() => {
+    loadUserSettings().then((all) => {
+      if (Array.isArray(all?.pinned_notifications)) {
+        const fromServer = all.pinned_notifications.map(String);
+        setPinned(fromServer);
+        localStorage.setItem(pinnedKey(), JSON.stringify(fromServer));
+      }
+    });
+  }, []);
+
+  const togglePin = useCallback(
+    (id: string) => {
+      setPinned((prev) => {
+        const key = String(id);
+        const next = prev.includes(key) ? prev.filter((p) => p !== key) : [key, ...prev];
+        localStorage.setItem(pinnedKey(), JSON.stringify(next));
+        saveUserSetting("pinned_notifications", next);
+        showToast(prev.includes(key) ? "Unpinned" : "Pinned");
+        return next;
+      });
+    },
+    [showToast]
+  );
 
   useEffect(() => {
     if (typeof window !== 'undefined' && 'Notification' in window) {
@@ -104,8 +223,8 @@ export default function NotificationsPage() {
     }
   };
 
-  const handleDelete = async (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleDelete = async (id: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
     const target = notifications.find((n) => String(n.id) === String(id));
     setNotifications((prev) =>
       prev.filter((n) => {
@@ -192,8 +311,13 @@ export default function NotificationsPage() {
     const yesterdayStart = todayStart - 86400000;
 
     const list = tab === 'unread' ? notifications.filter((n) => !n.isRead) : notifications;
+    const pinnedItems: NotificationItem[] = [];
 
     list.forEach((item) => {
+      if (pinned.includes(String(item.id))) {
+        pinnedItems.push(item);
+        return;
+      }
       try {
         const t = new Date(item.createdAt).getTime();
         if (t >= todayStart) {
@@ -209,11 +333,12 @@ export default function NotificationsPage() {
     });
 
     return [
+      { label: 'Pinned', items: pinnedItems },
       { label: 'Today', items: today },
       { label: 'Yesterday', items: yesterday },
       { label: 'Earlier', items: earlier },
     ].filter((group) => group.items.length > 0);
-  }, [notifications, tab]);
+  }, [notifications, tab, pinned]);
 
   return (
     <>
@@ -322,8 +447,13 @@ export default function NotificationsPage() {
                       const timeStr = formatTimestamp(item.createdAt);
 
                       return (
-                        <div
+                        <SwipeRow
                           key={item.id}
+                          pinned={pinned.includes(String(item.id))}
+                          onPin={() => togglePin(String(item.id))}
+                          onDelete={() => handleDelete(String(item.id))}
+                        >
+                        <div
                           className={`it${!item.isRead ? ' un' : ''}`}
                           tabIndex={0}
                           onClick={() => handleNotificationClick(item)}
@@ -335,6 +465,7 @@ export default function NotificationsPage() {
                           <div className="bd">
                             <p className="tt">
                               <b>{cleanTitle}</b>
+                              {pinned.includes(String(item.id)) && <span className="pinmark">PINNED</span>}
                             </p>
                             {cleanSub && <p className="sb">{cleanSub}</p>}
                             {timeStr && <span className="tm">{timeStr}</span>}
@@ -369,6 +500,7 @@ export default function NotificationsPage() {
                             </button>
                           </div>
                         </div>
+                        </SwipeRow>
                       );
                     })}
                   </div>

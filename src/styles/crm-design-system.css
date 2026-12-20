@@ -375,12 +375,29 @@
   font-size: 15px;
   line-height: 1.35;
   -webkit-font-smoothing: antialiased;
-  max-width: 480px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
   min-height: 100vh;
   padding-bottom: calc(var(--nav-h) + 140px);
 }
 .crm-k * { box-sizing: border-box; }
+
+/* Wider phones and small tablets: use the width, with roomier side spacing */
+@media (min-width: 560px) {
+  .crm-k .hd { padding: 18px 20px 8px 32px; }
+  .crm-k .hd h1 { font-size: 30px; }
+  .crm-k .sr { padding: 6px 32px 10px; }
+  .crm-k .tabs { padding: 0 24px; }
+  .crm-k .tab { font-size: 15.5px; padding: 13px 10px; margin: 0 8px; }
+  .crm-k .sum { padding: 14px 32px 6px; font-size: 14px; }
+  .crm-k .row { padding: 14px 20px 14px 32px; gap: 16px; }
+  .crm-k .row+.row::before { left: 92px; }
+  .crm-k .av { width: 50px; height: 50px; font-size: 19px; }
+  .crm-k .nm { font-size: 17px; }
+  .crm-k .l2, .crm-k .l3 { font-size: 14px; }
+  .crm-k .ac a { width: 48px; height: 48px; }
+}
 .crm-k button { font: inherit; cursor: pointer; color: inherit; }
 .crm-k svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .crm-k .top { position: sticky; top: 0; z-index: 5; background: var(--bg); }
@@ -1869,3 +1886,15 @@ aside nav {
   .crm-l .f { border-bottom: 1px solid rgba(60, 60, 67, 0.07); padding: 13px 16px; }
   .crm-l .f:last-child { border-bottom: 0; }
 }
+
+/* Notifications: swipe right to pin, swipe left to delete */
+.crm-n .sw { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
+.crm-n .sw .it { border-bottom: 0; }
+.crm-n .sw-fg { position: relative; z-index: 1; background: var(--card); touch-action: pan-y; will-change: transform; }
+.crm-n .sw-fg.snap { transition: transform 0.18s ease-out; }
+.crm-n .sw-bg { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; color: #fff; font-size: 13px; font-weight: 600; padding: 0 22px; width: 50%; }
+.crm-n .sw-pin { left: 0; background: #ff9f0a; justify-content: flex-start; }
+.crm-n .sw-del { right: 0; background: #ff3b30; justify-content: flex-end; }
+.crm-n .pinmark { display: inline-block; margin-left: 6px; font-size: 11px; color: #ff9f0a; font-weight: 700; }
+@media (max-width: 767px) { .crm-n .sw-fg { background: #fff; } }
+html[data-mode="dark"] .crm-n .sw-fg { background: var(--bg); }
