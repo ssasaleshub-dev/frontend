@@ -79,7 +79,7 @@ export const notificationApiService = {
 
   // --- Internal Notifications Inbox ---
   getNotifications: async (userId?: string): Promise<NotificationDTO[]> => {
-    return axiosClient.get('/api/notifications', { params: userId ? { userId } : {} });
+    return axiosClient.get('/api/notifications', { params: { ...(userId ? { userId } : {}), limit: 200 } });
   },
 
   getUnreadCount: async (userId?: string): Promise<{ count: number }> => {

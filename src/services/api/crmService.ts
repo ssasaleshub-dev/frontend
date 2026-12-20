@@ -4,7 +4,13 @@ import type { Lead, Customer } from '../../types';
 import { leadsDownloadStarted } from '../savedLeads';
 
 const DETAILED_LEADS_TTL_MS = 30000;
-const detailedLeadsCache = new Map<string, { at: number; promise: Promise<Lead[]> }>();
+/** The first page is small so a screen can draw at once; the rest is fetched right after, in one more request. */
+const FIRST_LEADS_PAGE = 20;
+type LeadsListener = (leads: Lead[]) => void;
+const detailedLeadsCache = new Map<
+  string,
+  { at: number; promise: Promise<Lead[]>; partial?: Lead[]; listeners: Set<LeadsListener> }
+>();
 if (typeof window !== 'undefined') {
   const clearDetailedLeadsCache = () => detailedLeadsCache.clear();
   window.addEventListener('ssa-leads-stale', clearDetailedLeadsCache);
@@ -68,16 +74,56 @@ export const crmService = {
     return axiosClient.get(API_ENDPOINTS.LEADS_ANALYTICS, params ? { params } : undefined);
   },
 
-  getDetailedLeads: (visaType?: string): Promise<Lead[]> => {
-    const params = visaType && visaType !== 'ALL' ? { visaType } : undefined;
+  /** Only the newest few leads (one small request, nothing cached): for the home screen of the phone app. */
+  getFirstLeads: async (visaType?: string, size: number = FIRST_LEADS_PAGE): Promise<Lead[]> => {
+    const params: Record<string, any> = { offset: 0, limit: size };
+    if (visaType && visaType !== 'ALL') params.visaType = visaType;
+    const res: any = await axiosClient.get(API_ENDPOINTS.LEADS_DETAILED, { params });
+    return Array.isArray(res) ? res.slice(0, size) : res;
+  },
+
+  /**
+   * All leads for this person. The list arrives in two pages: `onPartial` is called with the first page
+   * as soon as it is here (so the screen can draw), the returned promise gives the full list.
+   */
+  getDetailedLeads: (visaType?: string, onPartial?: LeadsListener): Promise<Lead[]> => {
+    const baseParams: Record<string, any> = visaType && visaType !== "ALL" ? { visaType } : {};
     // Many screens ask for the full list; reuse one download for a short while (cleared after any change)
-    const key = visaType && visaType !== 'ALL' ? visaType : 'ALL';
+    const key = visaType && visaType !== "ALL" ? visaType : "ALL";
     const hit = detailedLeadsCache.get(key);
-    if (hit && Date.now() - hit.at < DETAILED_LEADS_TTL_MS) return hit.promise;
-    const remember = key === 'ALL' ? leadsDownloadStarted() : undefined;
-    const promise: Promise<Lead[]> = axiosClient.get(API_ENDPOINTS.LEADS_DETAILED, params ? { params } : undefined);
+    if (hit && Date.now() - hit.at < DETAILED_LEADS_TTL_MS) {
+      if (onPartial) {
+        hit.listeners.add(onPartial);
+        if (hit.partial) onPartial(hit.partial);
+      }
+      return hit.promise;
+    }
+    const remember = key === "ALL" ? leadsDownloadStarted() : undefined;
+    const listeners = new Set<LeadsListener>();
+    if (onPartial) listeners.add(onPartial);
+    const entry: { at: number; promise: Promise<Lead[]>; partial?: Lead[]; listeners: Set<LeadsListener> } = {
+      at: Date.now(),
+      promise: undefined as unknown as Promise<Lead[]>,
+      listeners,
+    };
+    const promise: Promise<Lead[]> = (async () => {
+      const first: any = await axiosClient.get(API_ENDPOINTS.LEADS_DETAILED, {
+        params: { ...baseParams, offset: 0, limit: FIRST_LEADS_PAGE },
+      });
+      // A server that does not page yet sends everything; a short page means there is nothing more
+      if (!Array.isArray(first) || first.length !== FIRST_LEADS_PAGE) return first;
+      entry.partial = first;
+      listeners.forEach((fn) => fn(first));
+      const rest: any = await axiosClient.get(API_ENDPOINTS.LEADS_DETAILED, {
+        params: { ...baseParams, offset: FIRST_LEADS_PAGE },
+      });
+      if (!Array.isArray(rest)) return first;
+      const seen = new Set(first.map((l: any) => String(l.id)));
+      return first.concat(rest.filter((l: any) => !seen.has(String(l.id))));
+    })();
+    entry.promise = promise;
     if (remember) promise.then(remember, () => {});
-    detailedLeadsCache.set(key, { at: Date.now(), promise });
+    detailedLeadsCache.set(key, entry);
     promise.catch(() => {
       if (detailedLeadsCache.get(key)?.promise === promise) detailedLeadsCache.delete(key);
     });

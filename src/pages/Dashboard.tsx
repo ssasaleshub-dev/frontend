@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -73,7 +74,14 @@ export default function Dashboard() {
     try {
       const download = Promise.allSettled([
         crmService.getLeadAnalytics(filterToUse),
-        crmService.getDetailedLeads(filterToUse),
+        // Phone app: only the newest 20 leads for the home page (other pages load their own data).
+        // Website: the first page shows at once and the rest is added when it arrives.
+        Capacitor.isNativePlatform()
+          ? crmService.getFirstLeads(filterToUse)
+          : crmService.getDetailedLeads(filterToUse, (firstPage) => {
+              setAllLeads((now) => (now.length > firstPage.length ? now : firstPage));
+              setLoading(false);
+            }),
       ]);
       // Until the new list is here, show the last one instead of an empty page
       let downloaded = false;

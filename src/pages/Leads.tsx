@@ -916,7 +916,12 @@ export default function Leads() {
     try {
       const activeParam = typeof typeParam === 'string' ? typeParam : visaTypeFilter;
       const data = await crmService.getDetailedLeads(
-        activeParam && activeParam !== 'ALL' ? activeParam : undefined
+        activeParam && activeParam !== 'ALL' ? activeParam : undefined,
+        // The first page shows at once; the rest is added when it arrives
+        (firstPage) => {
+          setRawLeads((now) => (now.length > firstPage.length ? now : firstPage.map(toLeadRow)));
+          setLoading(false);
+        }
       );
       const list = Array.isArray(data) ? data : (data as any)?.content || [];
       downloaded = true;

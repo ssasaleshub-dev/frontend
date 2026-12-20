@@ -108,7 +108,10 @@ export default function Board() {
 
   const fetchLeads = useCallback(async () => {
     try {
-      const data = await crmService.getDetailedLeads();
+      const data = await crmService.getDetailedLeads(undefined, (firstPage) => {
+        setLeads((now) => (now.length > firstPage.length ? now : firstPage.map(normalize)));
+        setLoading(false);
+      });
       const list = Array.isArray(data) ? data : (data as any)?.content || [];
       setLeads(list.map(normalize));
       setUpdatedAt(Date.now());

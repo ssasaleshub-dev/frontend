@@ -20,11 +20,14 @@ interface CapiEvent {
   sentAt?: string;
   next_retry_at?: string;
   nextRetryAt?: string;
+  dataset_id?: string;
+  datasetId?: string;
 }
 
 interface Summary {
   enabled: boolean;
   datasetId: string;
+  accounts?: { name: string; datasetId: string }[];
   sent: number;
   failed: number;
   pending: number;
@@ -137,6 +140,12 @@ export default function MetaTracking() {
     return [...m.values()].sort((a, b) => b.total - a.total);
   }, [leads]);
 
+  const accounts = summary?.accounts || [];
+  const accountOf = (e: CapiEvent) => {
+    const id = e.dataset_id || e.datasetId || summary?.datasetId;
+    return accounts.find((a) => a.datasetId === id)?.name || id || '—';
+  };
+
   const shownEvents = events.filter((e) => filter === 'ALL' || e.status === filter);
 
   const retryOne = async (id: number) => {
@@ -193,6 +202,11 @@ export default function MetaTracking() {
       {summary && !summary.enabled && (
         <p className="rounded-xl bg-amber-50 px-4 py-3 text-[13px] text-amber-800">
           Sending to Meta is switched off, because the access token is not set on the server. Nothing is sent until it is added.
+        </p>
+      )}
+      {accounts.length > 0 && (
+        <p className="text-[13px] text-slate-500">
+          Connected Meta accounts: {accounts.map((a) => `${a.name} (${a.datasetId})`).join(', ')}
         </p>
       )}
       {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-[13px] text-red-700">{error}</p>}
@@ -307,6 +321,7 @@ export default function MetaTracking() {
                   <tr className="border-b border-slate-200 text-[12px] font-semibold uppercase text-slate-500">
                     <th className="py-2 pr-3">Lead</th>
                     <th className="py-2 pr-3">Stage sent</th>
+                    <th className="py-2 pr-3">Account</th>
                     <th className="py-2 pr-3">Status</th>
                     <th className="py-2 pr-3">Tries</th>
                     <th className="py-2 pr-3">When</th>
@@ -321,6 +336,7 @@ export default function MetaTracking() {
                       <tr key={e.id} className="align-top">
                         <td className="py-2.5 pr-3 font-medium text-slate-900">{nameOfLead(e.lead_id ?? e.leadId)}</td>
                         <td className="py-2.5 pr-3">{e.event_name || e.eventName}</td>
+                        <td className="py-2.5 pr-3 text-slate-600">{accountOf(e)}</td>
                         <td className="py-2.5 pr-3">
                           <span className={`font-semibold ${e.status === 'SENT' ? 'text-emerald-600' : e.status === 'FAILED' ? 'text-red-600' : 'text-amber-600'}`}>
                             {e.status === 'SENT' ? 'Sent' : e.status === 'FAILED' ? 'Failed' : 'Waiting'}
@@ -342,7 +358,7 @@ export default function MetaTracking() {
                   })}
                   {shownEvents.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-slate-400">
+                      <td colSpan={8} className="py-8 text-center text-slate-400">
                         No events yet. They appear here when a lead's stage changes.
                       </td>
                     </tr>
