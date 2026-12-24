@@ -32,7 +32,7 @@ const STATUS = {
 const dayLabel = (day: string) =>
   new Date(`${day}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
-/** Admin only: every night all leads are emailed as an Excel file to these addresses. */
+/** Super admin only: every night all leads are emailed as an Excel file to these addresses. */
 export default function LeadBackupCard() {
   const { showAlert } = useAlert();
   const [open, setOpen] = useState(false);

@@ -612,7 +612,8 @@ export default function StaffProfile() {
                 ['calls', 'Call Tracking & Recordings'],
                 ['notifications', 'Notifications'],
                 ['appearance', 'Appearance'],
-                ...(isAdmin ? [['visibility', 'Lead visibility'], ['backup', 'Daily lead backup']] : []),
+                ...(isAdmin ? [['visibility', 'Lead visibility']] : []),
+                ...(isSuperAdmin(user) ? [['backup', 'Daily lead backup']] : []),
                 ['tone', 'Reminder tone'],
                 ['security', 'Security'],
               ] as [string, string][]).map(([id, label]) => (
@@ -989,7 +990,7 @@ export default function StaffProfile() {
 
           {isAdmin && show('visibility') && <StaffLeadVisibilityCard />}
 
-          {isAdmin && show('backup') && <LeadBackupCard />}
+          {isSuperAdmin(user) && show('backup') && <LeadBackupCard />}
 
           {show('tone') && (
           <>
