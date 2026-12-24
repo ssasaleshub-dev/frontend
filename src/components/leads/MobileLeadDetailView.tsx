@@ -1,3 +1,4 @@
+import { firstLetter } from '../../utils/plainName';
 import React, { useState, useRef } from 'react';
 import LeadOwnerField from './LeadOwnerField';
 import LeadNotes from './LeadNotes';
@@ -141,7 +142,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
 
   const cleanPhone = (lead.phoneNumber || '').replace(/[^0-9]/g, '');
   const candidateName = lead.customerName || 'Candidate';
-  const initial = candidateName.charAt(0).toUpperCase();
+  const initial = firstLetter(candidateName);
 
   const visaLabel = visaTypeLabel(lead.visaType);
 
@@ -234,7 +235,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
           </div>
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <h1 id="nm">{candidateName}</h1>
+              <h1 id="nm">{leadNo(lead) && `#${leadNo(lead)} · `}{candidateName}</h1>
               <span className="tag" id="vs">
                 {visaLabel}
               </span>
@@ -243,7 +244,6 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
         </div>
 
         <p style={{ margin: '8px 0 0', fontSize: '12.5px', color: 'var(--muted)' }} id="mt">
-          {leadNo(lead) && <strong>Lead No {leadNo(lead)} · </strong>}
           {lead.city || lead.location || 'Location'} · Inquired {inquiriesDate}
         </p>
 

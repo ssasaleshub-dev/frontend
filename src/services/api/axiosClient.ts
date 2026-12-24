@@ -1,3 +1,4 @@
+import { withPlainNames } from '../../utils/plainName';
 import { clearUserCaches } from '../../utils/userCache';
 import { savedLeadsOutdated } from '../savedLeads';
 import axios, { type AxiosRequestConfig } from 'axios';
@@ -40,7 +41,7 @@ instance.interceptors.response.use(
       window.dispatchEvent(new Event('ssa-leads-stale'));
       if (/lead|customer|campaign/i.test(response.config?.url || '')) savedLeadsOutdated();
     }
-    return response.data;
+    return /\/(leads|customers)\b/.test(response.config?.url || '') ? withPlainNames(response.data) : response.data;
   },
   (error) => {
     if (error.response?.status === 401) {

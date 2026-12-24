@@ -1,3 +1,4 @@
+import { firstLetter } from '../utils/plainName';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Search,
@@ -498,7 +499,7 @@ export default function Customers() {
                   >
                     <div className="flex items-center gap-3">
                       <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#0866ff] text-[17px] font-semibold text-white">
-                        {name.charAt(0).toUpperCase()}
+                        {firstLetter(name)}
                       </div>
                       <div className="min-w-0">
                         <div className="truncate text-[15px] font-semibold text-slate-900" title={name}>{name}</div>

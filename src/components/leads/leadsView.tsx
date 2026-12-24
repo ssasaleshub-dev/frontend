@@ -11,18 +11,25 @@ export interface LeadsView {
   hiddenFilters: string[];
   hiddenColumns: string[];
   columnFilterRow: boolean;
+  /** Which defaults the person started from (see clean) */
+  version?: number;
 }
 
-const EVERYTHING: LeadsView = { hiddenFilters: [], hiddenColumns: [], columnFilterRow: true };
+const VERSION = 2;
+const DEFAULT_VIEW: LeadsView = { hiddenFilters: [], hiddenColumns: ['campaignName'], columnFilterRow: true, version: VERSION };
 const SETTING_KEY = 'leads_view';
 const storageKey = (login: string) => `ssa_leads_view_v1:${login}`;
 
 function clean(raw: any): LeadsView {
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  const hiddenColumns = list(raw?.hiddenColumns);
+  // Campaign Name is hidden since version 2; a choice made after that is kept
+  if (!(raw?.version >= 2) && !hiddenColumns.includes('campaignName')) hiddenColumns.push('campaignName');
   return {
     hiddenFilters: list(raw?.hiddenFilters),
-    hiddenColumns: list(raw?.hiddenColumns),
+    hiddenColumns,
     columnFilterRow: raw?.columnFilterRow !== false,
+    version: VERSION,
   };
 }
 
@@ -30,7 +37,7 @@ function read(login: string): LeadsView {
   try {
     return clean(JSON.parse(localStorage.getItem(storageKey(login)) || 'null'));
   } catch {
-    return EVERYTHING;
+    return DEFAULT_VIEW;
   }
 }
 
@@ -39,7 +46,7 @@ export function importLeadsView(login: string, saved: unknown): void {
   try {
     localStorage.setItem(storageKey(login), JSON.stringify(clean(saved)));
   } catch {
-    // Storage blocked: the page shows everything
+    // Storage blocked: the page shows the default view
   }
 }
 
@@ -54,7 +61,8 @@ export function useLeadsView(login: string): [LeadsView, (next: LeadsView) => vo
   }, [login]);
 
   const update = useCallback(
-    (next: LeadsView) => {
+    (choice: LeadsView) => {
+      const next = { ...choice, version: VERSION };
       setView(next);
       importLeadsView(login, next);
       saveUserSetting(SETTING_KEY, next);

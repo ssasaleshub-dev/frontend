@@ -1,3 +1,4 @@
+import { firstLetter } from '../../utils/plainName';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -84,7 +85,7 @@ export const IosPlatformSquircle: React.FC<{
   size?: number;
 }> = ({ platform, visaType, customerName, size = 38 }) => {
   const p = (platform || '').toUpperCase();
-  const initial = (customerName?.[0] || 'C').toUpperCase();
+  const initial = firstLetter(customerName);
 
   // Instagram: Official icon image
   if (p === 'IG' || p.includes('INSTAGRAM')) {

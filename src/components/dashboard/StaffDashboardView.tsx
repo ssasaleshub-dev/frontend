@@ -1,3 +1,4 @@
+import { firstLetter } from '../../utils/plainName';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { NavigateFunction } from 'react-router-dom';
 import {
@@ -53,8 +54,8 @@ const STAGE_DOT: Record<string, string> = {
 const getInitials = (name: string): string => {
   const parts = name.split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
-  const first = parts[0].charAt(0);
-  const last = parts.length > 1 ? parts[parts.length - 1].charAt(0) : '';
+  const first = firstLetter(parts[0], '?');
+  const last = parts.length > 1 ? firstLetter(parts[parts.length - 1], '') : '';
   return (first + last).toUpperCase();
 };
 

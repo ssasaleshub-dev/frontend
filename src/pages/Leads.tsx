@@ -1,3 +1,4 @@
+import { firstLetter } from '../utils/plainName';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import DotsLoader from '../components/common/DotsLoader';
@@ -116,6 +117,7 @@ export interface ParsedLeadPreview {
 }
 
 interface ColumnFiltersState {
+  leadId: string;
   campaignName: string;
   candidateName: string;
   mobileNumber: string;
@@ -129,6 +131,7 @@ interface ColumnFiltersState {
 }
 
 const DEFAULT_COLUMN_FILTERS: ColumnFiltersState = {
+  leadId: '',
   campaignName: 'ALL',
   candidateName: '',
   mobileNumber: '',
@@ -142,6 +145,7 @@ const DEFAULT_COLUMN_FILTERS: ColumnFiltersState = {
 };
 
 type TableColumnKey =
+  | 'leadId'
   | 'leadSource'
   | 'campaignName'
   | 'candidateName'
@@ -158,6 +162,8 @@ type TableColumnKey =
   | 'actions';
 
 const TABLE_COLUMNS: Array<{ key: TableColumnKey; label: string; alignRight?: boolean }> = [
+  // The number people use (lead number), never the database id
+  { key: 'leadId', label: 'Lead ID' },
   { key: 'callResult', label: 'Call Status' },
   { key: 'leadSource', label: 'Lead Source' },
   { key: 'campaignName', label: 'Campaign Name' },
@@ -175,6 +181,7 @@ const TABLE_COLUMNS: Array<{ key: TableColumnKey; label: string; alignRight?: bo
 ];
 
 const DEFAULT_TABLE_COLUMN_WIDTHS: Record<TableColumnKey, number> = {
+  leadId: 85,
   leadSource: 110,
   campaignName: 145,
   candidateName: 185,
@@ -1193,6 +1200,7 @@ export default function Leads() {
     if (platformFilter !== 'ALL') count += 1;
     if (statusFilter !== 'ALL') count += 1;
     if (callResultFilter !== 'ALL') count += 1;
+    if (columnFilters.leadId.trim()) count += 1;
     if (columnFilters.campaignName !== 'ALL') count += 1;
     if (columnFilters.candidateName.trim()) count += 1;
     if (columnFilters.mobileNumber.trim()) count += 1;
@@ -1259,6 +1267,9 @@ export default function Leads() {
 
       // Result of the last call
       if (callResultFilter !== 'ALL' && (lastCallResult(lead)?.value || 'NONE') !== callResultFilter) return false;
+
+      // Column: Lead ID
+      if (columnFilters.leadId.trim() && !leadNoMatches(lead, columnFilters.leadId)) return false;
 
       // Column: Campaign Name
       if (columnFilters.campaignName !== 'ALL') {
@@ -2443,8 +2454,7 @@ export default function Leads() {
       const normalized = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').trim();
       const match = normalized.match(/[a-zA-Z0-9]/);
       if (match) return match[0].toUpperCase();
-      const chars = Array.from(name.trim());
-      return (chars[0] || 'C').toUpperCase();
+      return firstLetter(name);
     } catch {
       return 'C';
     }
@@ -3191,6 +3201,7 @@ export default function Leads() {
                   <tr className="bg-[#fbfbfd] border-b border-black/[0.06] text-[12px] font-medium text-[#8e8e93] select-none">
                     {visibleColumns.map((col) => {
                       const isColFiltered =
+                        (col.key === 'leadId' && columnFilters.leadId.trim().length > 0) ||
                         (col.key === 'leadSource' && platformFilter !== 'ALL') ||
                         (col.key === 'campaignName' && columnFilters.campaignName !== 'ALL') ||
                         (col.key === 'candidateName' && columnFilters.candidateName.trim().length > 0) ||
@@ -3240,6 +3251,14 @@ export default function Leads() {
                   </tr>
                   {showColumnFilters && (
                     <tr className="bg-[#fbfbfd] border-b border-black/[0.06]">
+                      {isColumnShown('leadId') && (
+                      <TableTextFilterCell
+                        value={columnFilters.leadId}
+                        onChange={(val) => updateColumnFilter('leadId', val)}
+                        placeholder="Search"
+                        ariaLabel="Filter by Lead ID"
+                      />
+                      )}
                       {isColumnShown('callResult') && (
                       <TableSelectFilterCell
                         value={callResultFilter}
@@ -3419,6 +3438,13 @@ export default function Leads() {
                           onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`, { state: listState })}
                           className="cursor-pointer group"
                         >
+                          {/* Lead ID */}
+                          {isColumnShown('leadId') && (
+                          <td data-col="leadId" className="py-3 px-3.5 whitespace-nowrap overflow-hidden">
+                            <span className="font-semibold text-xs text-[#1c1c1e] block truncate">{leadNo(lead) ? `#${leadNo(lead)}` : '—'}</span>
+                          </td>
+                          )}
+
                           {/* Status (result of the last call) */}
                           {isColumnShown('callResult') && (
                           <td data-col="callResult" className="py-2 px-1.5 whitespace-nowrap overflow-hidden">
@@ -3472,8 +3498,9 @@ export default function Leads() {
                               {lead.customerName || 'Candidate'}
                             </div>
                             <div className="flex items-center gap-1.5 text-[11px] text-[#8e8e93] mt-0.5 min-w-0">
-                              {leadNo(lead) && <span className="shrink-0 font-semibold text-[#3c3c43]">{leadNo(lead)}</span>}
-                              {leadNo(lead) && lead.email && <span className="shrink-0">·</span>}
+                              {/* Only here when its own column is hidden */}
+                              {!isColumnShown('leadId') && leadNo(lead) && <span className="shrink-0 font-semibold text-[#3c3c43]">#{leadNo(lead)}</span>}
+                              {!isColumnShown('leadId') && leadNo(lead) && lead.email && <span className="shrink-0">·</span>}
                               {lead.email && <span className="truncate">{lead.email}</span>}
                             </div>
                           </td>
@@ -3912,7 +3939,7 @@ export default function Leads() {
               <div className="p-5 border-b border-slate-100 flex items-start justify-between bg-slate-50/50">
                 <div className="flex items-start gap-3">
                   <div className="w-11 h-11 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold text-sm shadow-xs shrink-0">
-                    {(dossierLead.customerName?.[0] || 'C').toUpperCase()}
+                    {firstLetter(dossierLead.customerName)}
                   </div>
                   <div>
                     <h3 className="text-base font-bold text-slate-900 leading-tight">

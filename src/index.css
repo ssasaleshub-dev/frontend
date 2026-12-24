@@ -939,7 +939,7 @@ html[data-mode="dark"] .bg-slate-900, html[data-mode="dark"] .bg-slate-950 { bac
 html[data-mode="dark"] .bg-slate-800, html[data-mode="dark"] .hover\:bg-slate-800:hover { background-color: #343a46; }
 /* Soft coloured chips: a dim tint with a light label */
 html[data-mode="dark"] .bg-blue-50, html[data-mode="dark"] .bg-blue-100 { background-color: color-mix(in srgb, var(--ios-blue) 18%, transparent); }
-html[data-mode="dark"] .text-blue-600, html[data-mode="dark"] .text-blue-700, html[data-mode="dark"] .text-blue-800 { color: color-mix(in srgb, var(--ios-blue) 55%, white); }
+html[data-mode="dark"] .text-blue-600, html[data-mode="dark"] .text-blue-700, html[data-mode="dark"] .text-blue-800, html[data-mode="dark"] .text-blue-900, html[data-mode="dark"] .text-blue-950 { color: color-mix(in srgb, var(--ios-blue) 55%, white); }
 html[data-mode="dark"] .border-blue-100, html[data-mode="dark"] .border-blue-200 { border-color: color-mix(in srgb, var(--ios-blue) 35%, transparent); }
 html[data-mode="dark"] .bg-indigo-50, html[data-mode="dark"] .bg-indigo-100 { background-color: color-mix(in srgb, var(--ios-blue) 18%, transparent); }
 html[data-mode="dark"] .text-indigo-600, html[data-mode="dark"] .text-indigo-700, html[data-mode="dark"] .text-indigo-800 { color: color-mix(in srgb, var(--ios-blue) 55%, white); }
@@ -960,10 +960,10 @@ html[data-mode="dark"] .bg-green-50, html[data-mode="dark"] .bg-green-100 { back
 html[data-mode="dark"] .text-green-600, html[data-mode="dark"] .text-green-700, html[data-mode="dark"] .text-green-800, html[data-mode="dark"] .text-green-900 { color: var(--color-green-300); }
 html[data-mode="dark"] .border-green-100, html[data-mode="dark"] .border-green-200 { border-color: color-mix(in srgb, var(--color-green-500) 35%, transparent); }
 html[data-mode="dark"] .bg-emerald-50, html[data-mode="dark"] .bg-emerald-100 { background-color: color-mix(in srgb, var(--color-emerald-500) 18%, transparent); }
-html[data-mode="dark"] .text-emerald-600, html[data-mode="dark"] .text-emerald-700, html[data-mode="dark"] .text-emerald-800, html[data-mode="dark"] .text-emerald-900 { color: var(--color-emerald-300); }
+html[data-mode="dark"] .text-emerald-600, html[data-mode="dark"] .text-emerald-700, html[data-mode="dark"] .text-emerald-800, html[data-mode="dark"] .text-emerald-900, html[data-mode="dark"] .text-emerald-950 { color: var(--color-emerald-300); }
 html[data-mode="dark"] .border-emerald-100, html[data-mode="dark"] .border-emerald-200 { border-color: color-mix(in srgb, var(--color-emerald-500) 35%, transparent); }
 html[data-mode="dark"] .bg-amber-50, html[data-mode="dark"] .bg-amber-100 { background-color: color-mix(in srgb, var(--color-amber-500) 18%, transparent); }
-html[data-mode="dark"] .text-amber-600, html[data-mode="dark"] .text-amber-700, html[data-mode="dark"] .text-amber-800, html[data-mode="dark"] .text-amber-900 { color: var(--color-amber-300); }
+html[data-mode="dark"] .text-amber-600, html[data-mode="dark"] .text-amber-700, html[data-mode="dark"] .text-amber-800, html[data-mode="dark"] .text-amber-900, html[data-mode="dark"] .text-amber-950 { color: var(--color-amber-300); }
 html[data-mode="dark"] .border-amber-100, html[data-mode="dark"] .border-amber-200 { border-color: color-mix(in srgb, var(--color-amber-500) 35%, transparent); }
 html[data-mode="dark"] .bg-yellow-50, html[data-mode="dark"] .bg-yellow-100 { background-color: color-mix(in srgb, var(--color-yellow-500) 18%, transparent); }
 html[data-mode="dark"] .text-yellow-600, html[data-mode="dark"] .text-yellow-700, html[data-mode="dark"] .text-yellow-800, html[data-mode="dark"] .text-yellow-900 { color: var(--color-yellow-300); }
@@ -997,6 +997,9 @@ html[data-theme]:not([data-mode="dark"]) .bg-\[\#f2f2f7\], html[data-theme]:not(
 
 /* ---- Dark mode fixes ---------------------------------------------------------- */
 html[data-mode="dark"] .bg-white, html[data-mode="dark"] .hover\:bg-white:hover { background-color: var(--app-card); }
+/* The same light tints with see-through colour (bg-blue-50/70) */
+html[data-mode="dark"] .bg-blue-50\/40, html[data-mode="dark"] .bg-blue-50\/50, html[data-mode="dark"] .bg-blue-50\/70, html[data-mode="dark"] .bg-blue-50\/75, html[data-mode="dark"] .bg-blue-50\/90, html[data-mode="dark"] .hover\:bg-blue-50\/20:hover, html[data-mode="dark"] .hover\:bg-blue-100\/60:hover { background-color: color-mix(in srgb, var(--ios-blue) 16%, transparent); }
+html[data-mode="dark"] .bg-amber-50\/70 { background-color: color-mix(in srgb, var(--color-amber-500) 16%, transparent); }
 html[data-mode="dark"] :not(.app-sidebar *)[class*="bg-white/"] { background-color: color-mix(in srgb, var(--app-card) 88%, transparent); }
 html[data-mode="dark"] .border-white { border-color: var(--app-card); }
 /* The app forces black text on a few greys; in dark mode they need to be light */
@@ -1130,7 +1133,13 @@ html[data-mode="dark"] .crm-t input, html[data-mode="dark"] .crm-t textarea { ba
 /* Leads list */
 html[data-mode="dark"] .crm-k .sb:focus-within, html[data-mode="dark"] .crm-k .more, html[data-mode="dark"] .crm-k .sheet,
 html[data-mode="dark"] .crm-k .chip, html[data-mode="dark"] .crm-k .ft button { background: var(--card); color: var(--text); }
-html[data-mode="dark"] .crm-k img[src*="/icons/"] { filter: invert(1) brightness(1.15); }
+html[data-mode="dark"] .crm-k img[src*="/icons/"]:not([src*="plus-fab"]) { filter: invert(1) brightness(1.15); }
+/* These images are plain black, on every page */
+html[data-mode="dark"] img[src$="/icons/whatsapp.png"],
+html[data-mode="dark"] img[src$="/icons/phone.png"],
+html[data-mode="dark"] img[src$="/icons/home.png"],
+html[data-mode="dark"] img[src$="/icons/profile.png"] { filter: invert(1); }
+html[data-mode="dark"] a[title="WhatsApp Direct Chat"]:hover, html[data-mode="dark"] a[title="Call Candidate"]:hover { background-color: rgba(255, 255, 255, 0.12); }
 /* Lead details */
 html[data-mode="dark"] .crm-l select { background: var(--hover); color: var(--text); border-color: var(--line); }
 html[data-mode="dark"] .crm-l .tag { background: var(--track); color: var(--text); border-color: var(--line); }

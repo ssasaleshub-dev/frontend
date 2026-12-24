@@ -1,3 +1,4 @@
+import { firstLetter } from '../utils/plainName';
 import { readSavedLeads } from '../services/savedLeads';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -721,7 +722,7 @@ export default function Campaigns() {
                     >
                       <div className="av">
                         <i style={{ background: '#0866ff', color: '#fff', fontWeight: 600, fontSize: 16 }}>
-                          {(cleanName[0] || '?').toUpperCase()}
+                          {firstLetter(cleanName, '?')}
                         </i>
                       </div>
                       <div className="tx">

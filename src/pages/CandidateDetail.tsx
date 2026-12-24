@@ -1,3 +1,4 @@
+import { firstLetter } from '../utils/plainName';
 import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
@@ -2024,17 +2025,16 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
             <section className="card">
               <div className="head">
                 <div className="av">
-                  {(lead.customerName || 'C').charAt(0).toUpperCase()}
+                  {firstLetter(lead.customerName)}
                 </div>
                 <div className="hi">
                   <h1>
-                    <span>{lead.customerName || 'Candidate'}</span>
+                    <span>{leadNo(lead) && `#${leadNo(lead)} · `}{lead.customerName || 'Candidate'}</span>
                     <span className="tag">
                       {visaTypeLabel(lead.visaType)}
                     </span>
                   </h1>
                   <div className="sub">
-                    {leadNo(lead) && <strong>Lead No {leadNo(lead)} · </strong>}
                     {lead.city || lead.location || 'Location'} · Inquired on {formatIndianDateTime(lead.createdTime || (lead as any).createdAt, { fallback: 'Recent' })}
                   </div>
                 </div>
@@ -4099,7 +4099,7 @@ export default function CandidateDetail() {
                       className={`flex w-full items-center gap-2.5 border-b border-slate-100 px-3 py-2.5 text-left ${isCur ? 'bg-[#e7f0ff]' : 'hover:bg-slate-50'}`}
                     >
                       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0866ff] text-[14px] font-semibold text-white">
-                        {name.charAt(0).toUpperCase()}
+                        {firstLetter(name)}
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="flex items-baseline gap-2">
