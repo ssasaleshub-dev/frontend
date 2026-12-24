@@ -15,6 +15,7 @@ import ReminderTonePicker from '../components/tones/ReminderTonePicker';
 import NotificationAccessCard from '../components/NotificationAccessCard';
 import AppearanceCard from '../components/AppearanceCard';
 import StaffLeadVisibilityCard from '../components/StaffLeadVisibilityCard';
+import LeadBackupCard from '../components/LeadBackupCard';
 import { Capacitor } from '@capacitor/core';
 import attendanceVerificationService, {
   AttendanceVerification,
@@ -611,7 +612,7 @@ export default function StaffProfile() {
                 ['calls', 'Call Tracking & Recordings'],
                 ['notifications', 'Notifications'],
                 ['appearance', 'Appearance'],
-                ...(isAdmin ? [['visibility', 'Lead visibility']] : []),
+                ...(isAdmin ? [['visibility', 'Lead visibility'], ['backup', 'Daily lead backup']] : []),
                 ['tone', 'Reminder tone'],
                 ['security', 'Security'],
               ] as [string, string][]).map(([id, label]) => (
@@ -987,6 +988,8 @@ export default function StaffProfile() {
           {show('appearance') && <AppearanceCard />}
 
           {isAdmin && show('visibility') && <StaffLeadVisibilityCard />}
+
+          {isAdmin && show('backup') && <LeadBackupCard />}
 
           {show('tone') && (
           <>
