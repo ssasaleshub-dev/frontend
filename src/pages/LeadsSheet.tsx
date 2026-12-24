@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { useNavigate } from 'react-router-dom';
 import { ArrowDown, ArrowUp, ChevronDown, Download, MessageCircle, Phone, RotateCcw, Search, SquareArrowOutUpRight, X } from 'lucide-react';
 import DotsLoader from '../components/common/DotsLoader';
+import UserAvatar from '../components/UserAvatar';
 import NoteBox from '../components/leads/NoteBox';
+import { staffChoices } from '../components/leads/PersonPicker';
 import SheetPopup, { PickList, type PickOption } from '../components/leads/SheetPopup';
 import { readSheetWidths, saveSheetWidths, SHEET_COLUMNS, type SheetColumn, type Widths } from '../components/leads/sheetColumns';
 import { CANONICAL_LEAD_STATUSES, categoryOf, LEAD_CATEGORIES, LEAD_STATUSES } from '../config/constants';
@@ -16,6 +18,7 @@ import type { Lead } from '../types';
 import { CALL_RESULTS, lastCallResult, ownStatusValue } from '../utils/callResult';
 import { encryptLeadId } from '../utils/leadIdCrypto';
 import { leadListState } from '../utils/leadListState';
+import { findStaff, toStaffList, toStaffPerson, type StaffPerson } from '../utils/staffList';
 import { filterLeadsByUserRole, isAdmin as checkIsAdmin } from '../utils/rbac';
 import { addCallResult, buildRemarkEntry } from '../utils/remarks';
 
@@ -62,7 +65,7 @@ export default function LeadsSheet() {
   const [allLeads, setAllLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [staff, setStaff] = useState<Array<{ login: string; name: string }>>([]);
+  const [staff, setStaff] = useState<StaffPerson[]>([]);
 
   const [status, setStatus] = useState('ALL');
   const [category, setCategory] = useState('ALL');
@@ -110,10 +113,7 @@ export default function LeadsSheet() {
   useEffect(() => {
     adminService
       .getUsers(0, 200)
-      .then((u: any) => {
-        const list: any[] = Array.isArray(u) ? u : u?.content || [];
-        setStaff(list.map((x) => ({ login: x.login, name: `${x.firstName || ''} ${x.lastName || ''}`.trim() || x.login })));
-      })
+      .then((u) => setStaff(toStaffList(u)))
       .catch(() => setStaff([]));
   }, []);
 
@@ -473,7 +473,8 @@ export default function LeadsSheet() {
     toTop();
   };
 
-  const ownerChoices: PickOption[] = [{ value: '', label: 'Not assigned' }, ...staff.map((s) => ({ value: s.login, label: s.name }))];
+  const ownerChoices = staffChoices(staff, 'Not assigned');
+  const personOf = (who: string) => findStaff(staff, who) || (user && who.toLowerCase() === login ? toStaffPerson(user) : undefined);
   const popupLead = popup && myLeads.find((l) => String(l.id) === popup.id);
   const popupCol = popup && SHEET_COLUMNS.find((c) => c.key === popup.col);
   const choicesOf = (key: string): PickOption[] =>
@@ -521,7 +522,8 @@ export default function LeadsSheet() {
     if (c.edit !== 'pick') return text;
     return (
       <span className="flex items-center justify-between gap-1">
-        <span className={`truncate ${c.key === 'call' ? `font-medium ${lastCallResult(lead)?.color || ''}` : ''} ${text ? '' : 'text-slate-500'}`}>
+        {c.key === 'owner' && lead.assignedTo && <UserAvatar person={personOf(lead.assignedTo)} name={text} />}
+        <span className={`min-w-0 flex-1 truncate ${c.key === 'call' ? `font-medium ${lastCallResult(lead)?.color || ''}` : ''} ${text ? '' : 'text-slate-500'}`}>
           {text || (c.key === 'owner' ? 'Not assigned' : 'Not set')}
         </span>
         {canEdit(c) && <ChevronDown size={14} className="shrink-0 text-slate-400" />}

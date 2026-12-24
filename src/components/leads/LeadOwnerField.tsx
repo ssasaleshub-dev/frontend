@@ -1,5 +1,8 @@
 import React from 'react';
-import { ChevronDown } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { findStaff, toStaffPerson, type StaffPerson } from '../../utils/staffList';
+import UserAvatar from '../UserAvatar';
+import PersonPicker from './PersonPicker';
 
 /** Admin picks the owner from a list; staff only read it, so they get plain text. */
 const LeadOwnerField: React.FC<{
@@ -7,31 +10,26 @@ const LeadOwnerField: React.FC<{
   myLogin?: string;
   canChange: boolean;
   saving: boolean;
-  staff: Array<{ login: string; name?: string }>;
+  staff: StaffPerson[];
   onChange: (login: string) => void;
 }> = ({ owner, myLogin, canChange, saving, staff, onChange }) => {
+  const { user } = useAuth();
   const current = owner || '';
 
   if (!canChange) {
     if (!current) return <span className="text-slate-500">Not assigned</span>;
     const mine = current.toLowerCase() === (myLogin || '').toLowerCase();
-    return <span>{mine ? 'You' : staff.find((s) => s.login === current)?.name || current}</span>;
+    const person = mine && user ? toStaffPerson(user) : findStaff(staff, current);
+    const name = person?.name || current;
+    return (
+      <span className="inline-flex items-center gap-2">
+        <UserAvatar person={person} name={name} size={24} />
+        {mine ? 'You' : name}
+      </span>
+    );
   }
 
-  return (
-    <div className="relative w-full">
-      <select aria-label="Responsible person" className="w-full !pr-8" value={current} disabled={saving} onChange={(e) => onChange(e.target.value)}>
-        <option value="">Not assigned</option>
-        {current && !staff.some((s) => s.login === current) && <option value={current}>{current}</option>}
-        {staff.map((s) => (
-          <option key={s.login} value={s.login}>
-            {s.name || s.login}
-          </option>
-        ))}
-      </select>
-      <ChevronDown size={15} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
-    </div>
-  );
+  return <PersonPicker label="Responsible person" staff={staff} value={current} disabled={saving} onPick={onChange} className="owner-pick" />;
 };
 
 export default LeadOwnerField;

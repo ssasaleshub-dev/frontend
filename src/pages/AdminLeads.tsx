@@ -26,6 +26,9 @@ import { leadListState } from '../utils/leadListState';
 import { toISTDateKey } from '../utils/dateTimeUtils';
 import type { Lead } from '../types';
 import DateField from '../components/DateField';
+import UserAvatar from '../components/UserAvatar';
+import PersonPicker from '../components/leads/PersonPicker';
+import { findStaff, toStaffList, type StaffPerson } from '../utils/staffList';
 
 const PAGE = 40;
 const COLS_KEY = 'ssa_admin_leads_cols_v1';
@@ -96,16 +99,11 @@ const cleanNote = (note?: string) =>
 
 const csvCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 
-interface Staff {
-  login: string;
-  name: string;
-}
-
 export default function AdminLeads() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [leads, setLeads] = useState<Lead[]>([]);
-  const [staff, setStaff] = useState<Staff[]>([]);
+  const [staff, setStaff] = useState<StaffPerson[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [updatedAt, setUpdatedAt] = useState<number>(0);
@@ -174,15 +172,7 @@ export default function AdminLeads() {
   useEffect(() => {
     adminService
       .getUsers(0, 200)
-      .then((users) => {
-        const list: any[] = Array.isArray(users) ? users : (users as any)?.content || [];
-        setStaff(
-          list.map((u) => ({
-            login: u.login,
-            name: `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.login,
-          }))
-        );
-      })
+      .then((users) => setStaff(toStaffList(users)))
       .catch(() => setStaff([]));
   }, []);
 
@@ -544,23 +534,14 @@ export default function AdminLeads() {
     'h-10 rounded-xl border border-slate-200 bg-white px-3 !py-0 !text-[13px] text-slate-800 focus:outline-none focus:border-blue-500';
 
   const ownerSelect = (lead: Lead) => (
-    <select
-      aria-label="Responsible person"
+    <PersonPicker
+      label="Responsible person"
+      staff={staff}
       value={lead.assignedTo || ''}
-      onClick={(e) => e.stopPropagation()}
-      onChange={(e) => assignOne(lead, e.target.value)}
-      className="h-8 w-full max-w-[180px] rounded-lg border border-slate-200 bg-white px-2 !py-0 !text-[13px] text-slate-800 focus:outline-none focus:border-blue-500"
-    >
-      <option value="">Unassigned</option>
-      {lead.assignedTo && !staff.some((s) => s.login.toLowerCase() === lead.assignedTo!.toLowerCase()) && (
-        <option value={lead.assignedTo}>{lead.assignedTo}</option>
-      )}
-      {staff.map((s) => (
-        <option key={s.login} value={s.login}>
-          {s.name}
-        </option>
-      ))}
-    </select>
+      noneLabel="Unassigned"
+      onPick={(login) => assignOne(lead, login)}
+      className="inline-flex h-8 w-full max-w-[180px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 text-[13px] text-slate-800 focus:outline-none focus:border-blue-500 cursor-pointer"
+    />
   );
 
   const stageSelect = (lead: Lead) => (
@@ -743,7 +724,10 @@ export default function AdminLeads() {
                   onClick={() => setOwner(active ? 'ALL' : w.login)}
                   className={`w-44 shrink-0 rounded-xl border px-3 py-2 text-left cursor-pointer ${active ? 'border-slate-900 bg-slate-50' : 'border-slate-200'}`}
                 >
-                  <p className="truncate text-[13px] font-semibold text-slate-900">{nameOf(w.login)}</p>
+                  <p className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900">
+                    <UserAvatar person={findStaff(staff, w.login)} name={nameOf(w.login)} />
+                    <span className="truncate">{nameOf(w.login)}</span>
+                  </p>
                   <p className="text-[12px] text-slate-500">
                     {w.total} leads · <span className={w.fresh ? 'text-amber-600' : ''}>{w.fresh} not worked</span>
                   </p>
@@ -943,21 +927,15 @@ export default function AdminLeads() {
       {selected.size > 0 && (
         <div className="fixed inset-x-0 bottom-4 z-[60] mx-auto flex w-fit max-w-[95vw] flex-wrap items-center gap-2 rounded-2xl bg-slate-900 px-4 py-3 text-[13px] text-white shadow-2xl">
           <span className="font-semibold">{selected.size} selected</span>
-          <select
-            aria-label="Assign selected to"
-            value=""
+          <PersonPicker
+            label="Assign selected to"
+            staff={staff}
+            placeholder="Assign to…"
+            noneLabel="Remove responsible person"
             disabled={busy}
-            onChange={(e) => e.target.value !== '' && bulkAssign(e.target.value === '__none' ? '' : e.target.value)}
-            className="h-9 rounded-lg border-0 bg-white/10 px-2 !py-0 !text-[13px] text-white focus:outline-none"
-          >
-            <option value="" className="text-slate-900">Assign to…</option>
-            <option value="__none" className="text-slate-900">Remove responsible person</option>
-            {staff.map((s) => (
-              <option key={s.login} value={s.login} className="text-slate-900">
-                {s.name}
-              </option>
-            ))}
-          </select>
+            onPick={bulkAssign}
+            className="inline-flex h-9 items-center gap-1 rounded-lg border-0 bg-white/10 px-2.5 text-[13px] text-white focus:outline-none cursor-pointer"
+          />
           <select
             aria-label="Move selected to stage"
             value=""
@@ -1011,6 +989,7 @@ export default function AdminLeads() {
                     checked={shareWith.includes(s.login)}
                     onChange={() => setShareWith((w) => (w.includes(s.login) ? w.filter((x) => x !== s.login) : [...w, s.login]))}
                   />
+                  <UserAvatar person={s} name={s.name} size={26} />
                   {s.name}
                 </label>
               ))}

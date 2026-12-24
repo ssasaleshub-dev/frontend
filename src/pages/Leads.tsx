@@ -1629,6 +1629,8 @@ export default function Leads() {
         await crmService.createLeadPreference({
           lead: { id: newLead.id },
           visaType: newLeadForm.visaType,
+          // A lead that a staff member adds stays with that person
+          assignedTo: !isAdmin && currentUser?.login ? currentUser.login : undefined,
           educationalQualification: EDUCATION_QUALIFICATIONS[2],
           age: AGE_BRACKETS[0],
         });

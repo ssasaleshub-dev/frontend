@@ -55,6 +55,7 @@ import {
 import crmService, { readLeadPreferenceField } from '../services/api/crmService';
 import { CandidateDetailSkeleton, LeadListSkeleton } from '../components/common/SkeletonLoader';
 import LeadOwnerField from '../components/leads/LeadOwnerField';
+import { toStaffList, type StaffPerson } from '../utils/staffList';
 import LeadNotes from '../components/leads/LeadNotes';
 import CallResultPicker from '../components/leads/CallResultPicker';
 import { parseRemarks, addCallResult, isFormNote, buildRemarkEntry, joinRemarks, sanitizeRemarkText, type RemarkEntry } from '../utils/remarks';
@@ -105,7 +106,7 @@ interface LeadPanelProps {
   seed: Lead | null;
   /** Right side of the desktop page (the leads list on the left stays in place) */
   desktopSlot: HTMLElement | null;
-  availableStaff: Array<{ login: string; name?: string }>;
+  availableStaff: StaffPerson[];
   /** Kept while moving between leads: the open view and unsaved notes */
   openViewRef: React.MutableRefObject<RelatedView>;
   draftsRef: React.MutableRefObject<Record<string, string>>;
@@ -4143,21 +4144,13 @@ export default function CandidateDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedLeadId]);
 
-  const [availableStaff, setAvailableStaff] = useState<Array<{ login: string; name?: string }>>([]);
+  const [availableStaff, setAvailableStaff] = useState<StaffPerson[]>([]);
   useEffect(() => {
     if (!isAdmin) return;
     adminService
       .getUsers(0, 100)
       .then((users) => {
-        const list = Array.isArray(users) ? users : (users as any)?.content || [];
-        if (Array.isArray(list)) {
-          setAvailableStaff(
-            list.map((u) => ({
-              login: u.login,
-              name: `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.login,
-            }))
-          );
-        }
+        setAvailableStaff(toStaffList(users));
       })
       .catch(() => {
         setAvailableStaff([]);

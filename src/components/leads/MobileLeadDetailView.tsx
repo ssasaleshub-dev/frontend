@@ -1,6 +1,7 @@
 import { firstLetter } from '../../utils/plainName';
 import React, { useState, useRef } from 'react';
 import LeadOwnerField from './LeadOwnerField';
+import type { StaffPerson } from '../../utils/staffList';
 import LeadNotes from './LeadNotes';
 import LeadQualityPicker from './LeadQualityPicker';
 import LeadFollowUps from './LeadFollowUps';
@@ -25,7 +26,7 @@ export interface MobileLeadDetailViewProps {
   myLogin?: string;
   notesHistory: RemarkEntry[];
   activities: LeadActivity[];
-  availableStaff: Array<{ login: string; name?: string }>;
+  availableStaff: StaffPerson[];
   isAdmin: boolean;
   STAGES: Array<{ key: string; label: string }>;
   curStageIndex: number;

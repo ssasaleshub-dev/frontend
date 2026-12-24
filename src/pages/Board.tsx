@@ -10,6 +10,9 @@ import { CANONICAL_LEAD_STATUSES } from '../config/constants';
 import { encryptLeadId } from '../utils/leadIdCrypto';
 import { leadNo } from '../utils/leadNumber';
 import type { Lead } from '../types';
+import UserAvatar from '../components/UserAvatar';
+import PersonPicker from '../components/leads/PersonPicker';
+import { findStaff, toStaffList, toStaffPerson, type StaffPerson } from '../utils/staffList';
 import FilterDrawer, { DEFAULT_FILTER_FIELDS } from '../components/board/FilterDrawer';
 import CustomizePanel from '../components/board/CustomizePanel';
 import {
@@ -33,7 +36,6 @@ const waitMin = (l: Lead) => {
   return Number.isNaN(t) ? 0 : Math.max(0, Math.round((Date.now() - t) / 60000));
 };
 const waitLabel = (m: number) => (m < 60 ? m + 'm' : m < 1440 ? Math.floor(m / 60) + 'h' : Math.floor(m / 1440) + 'd');
-const initials = (s: string) => s.split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((x) => x[0]?.toUpperCase()).join('') || '?';
 const TABLE_PAGE = 50;
 
 const originalStageLabel = (status: string) => CANONICAL_LEAD_STATUSES.find((s) => s.value === status)?.label || status;
@@ -71,7 +73,7 @@ export default function Board() {
   const [quick, setQuick] = useState<Quick>('ALL');
   const [cardSort, setCardSort] = useState<CardSort>('newest');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [staff, setStaff] = useState<{ login: string; name: string }[]>([]);
+  const [staff, setStaff] = useState<StaffPerson[]>([]);
   const [updatedAt, setUpdatedAt] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -135,10 +137,7 @@ export default function Board() {
     }
     adminService
       .getUsers(0, 200)
-      .then((u: any) => {
-        const list: any[] = Array.isArray(u) ? u : u?.content || [];
-        setStaff(list.map((x) => ({ login: x.login, name: `${x.firstName || ''} ${x.lastName || ''}`.trim() || x.login })));
-      })
+      .then((u) => setStaff(toStaffList(u)))
       .catch(() => setStaff([]));
   }, [canAssign]);
 
@@ -279,7 +278,8 @@ export default function Board() {
     setToast('Exported ' + rows.length + ' leads');
   };
 
-  const nameOf = (lg?: string) => (lg ? staff.find((x) => x.login.toLowerCase() === lg.toLowerCase())?.name || lg : '');
+  const nameOf = (lg?: string) => findStaff(staff, lg)?.name || lg || '';
+  const personOf = (lg: string) => findStaff(staff, lg) || (user && user.login?.toLowerCase() === lg.toLowerCase() ? toStaffPerson(user) : undefined);
   const toggleSel = (id: string) =>
     setSelected((s) => {
       const n = new Set(s);
@@ -352,7 +352,7 @@ export default function Board() {
           </span>
           {lead.assignedTo ? (
             <span className="flex min-w-0 items-center gap-1 font-medium text-slate-700" title={nameOf(lead.assignedTo)}>
-              <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-slate-900 text-[9px] font-bold text-white">{initials(nameOf(lead.assignedTo))}</span>
+              <UserAvatar person={personOf(lead.assignedTo)} name={nameOf(lead.assignedTo)} />
               <span className="truncate">{nameOf(lead.assignedTo)}</span>
             </span>
           ) : (
@@ -409,8 +409,9 @@ export default function Board() {
                         setMenuFor(null);
                         assignTo(id, x.login).then((ok) => ok && setToast('Assigned to ' + x.name));
                       }}
-                      className="block w-full px-3 py-1.5 text-left text-[13px] text-slate-800 hover:bg-slate-50 cursor-pointer"
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] text-slate-800 hover:bg-slate-50 cursor-pointer"
                     >
+                      <UserAvatar person={x} name={x.name} />
                       {x.name}
                     </button>
                   ))}
@@ -887,12 +888,15 @@ export default function Board() {
             ))}
           </select>
           {staff.length > 0 && (
-            <select aria-label="Assign selected to" value="" disabled={busy} onChange={(e) => e.target.value && bulk((id) => assignTo(id, e.target.value), 'assigned')} className="h-9 rounded-lg border-0 bg-white/10 px-2 !py-0 !text-[13px] text-white">
-              <option value="" className="text-slate-900">Assign to…</option>
-              {staff.map((x) => (
-                <option key={x.login} value={x.login} className="text-slate-900">{x.name}</option>
-              ))}
-            </select>
+            <PersonPicker
+              label="Assign selected to"
+              staff={staff}
+              placeholder="Assign to…"
+              noneLabel={null}
+              disabled={busy}
+              onPick={(login) => bulk((id) => assignTo(id, login), 'assigned')}
+              className="inline-flex h-9 items-center gap-1 rounded-lg border-0 bg-white/10 px-2.5 text-[13px] text-white cursor-pointer"
+            />
           )}
           <button type="button" onClick={exportCsv} className="inline-flex h-9 items-center gap-1 rounded-lg bg-white/10 px-3 font-semibold cursor-pointer"><Download size={14} /> Export</button>
           <button type="button" aria-label="Clear selection" onClick={() => setSelected(new Set())} className="grid h-9 w-9 place-items-center rounded-lg bg-white/10 cursor-pointer"><X size={16} /></button>

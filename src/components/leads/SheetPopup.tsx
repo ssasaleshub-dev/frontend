@@ -7,10 +7,12 @@ const SheetPopup: React.FC<{
   anchor: HTMLElement;
   label: string;
   width: number;
+  /** A plain list: phones do not lock the page behind it (that lock scrolls the page, which would close it) */
+  menu?: boolean;
   /** backToCell is false when the user pressed somewhere else */
   onClose: (backToCell: boolean) => void;
   children: React.ReactNode;
-}> = ({ anchor, label, width, onClose, children }) => {
+}> = ({ anchor, label, width, menu = false, onClose, children }) => {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -44,7 +46,7 @@ const SheetPopup: React.FC<{
   return createPortal(
     <div
       ref={boxRef}
-      role="dialog"
+      role={menu ? undefined : 'dialog'}
       aria-label={label}
       style={{ ...place, width, maxWidth: 'calc(100vw - 16px)' }}
       onKeyDown={(e) => {
@@ -55,7 +57,7 @@ const SheetPopup: React.FC<{
           onClose(true);
         }
       }}
-      className="fixed z-[60] max-h-[320px] overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg"
+      className="fixed z-[60] max-h-[320px] overflow-y-auto overscroll-contain rounded-lg border border-slate-200 bg-white shadow-lg"
     >
       {children}
     </div>,
@@ -67,6 +69,8 @@ export interface PickOption {
   value: string;
   label: string;
   color?: string;
+  /** A person's photo in front of the name */
+  icon?: React.ReactNode;
 }
 
 /** List of choices for a cell; arrow keys and Enter work like in Excel. */
@@ -76,6 +80,7 @@ export const PickList: React.FC<{ options: PickOption[]; current: string; onPick
   onPick,
 }) => {
   const listRef = useRef<HTMLDivElement | null>(null);
+  const roomy = options.some((o) => o.icon);
 
   useEffect(() => {
     const list = listRef.current!;
@@ -104,9 +109,10 @@ export const PickList: React.FC<{ options: PickOption[]; current: string; onPick
           role="option"
           aria-selected={o.value === current}
           onClick={() => onPick(o.value)}
-          className={`flex h-8 w-full cursor-pointer items-center justify-between gap-2 px-3 text-left text-[13px] hover:bg-slate-100 focus:bg-slate-100 focus:outline-none ${o.color || 'text-slate-900'}`}
+          className={`flex ${roomy ? 'h-10' : 'h-8'} w-full cursor-pointer items-center justify-between gap-2 px-3 text-left text-[13px] hover:bg-slate-100 focus:bg-slate-100 focus:outline-none ${o.color || 'text-slate-900'}`}
         >
-          <span className="truncate">{o.label}</span>
+          {o.icon}
+          <span className="min-w-0 flex-1 truncate">{o.label}</span>
           {o.value === current && <Check size={14} className="shrink-0" />}
         </button>
       ))}
