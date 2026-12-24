@@ -22,6 +22,7 @@ export interface LeadDetailedDTO {
   isOrganic?: boolean;
   platform?: 'IG' | 'FB' | 'WHATSAPP' | string;
   status?: 'CREATED' | 'CONTACTED' | 'QUALIFIED' | 'CONVERTED' | 'PROPOSAL_SENT' | 'NEGOTIATION' | 'WON' | 'LOST' | string;
+  leadQuality?: 'Hot' | 'Warm' | 'Cold' | null; // Chosen by staff, never worked out by the app
   notes?: string;
 
   // Candidate Details

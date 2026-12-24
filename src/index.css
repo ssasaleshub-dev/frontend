@@ -1305,3 +1305,23 @@ html[data-mode="dark"] .leads-sheet tr.lost td { background: #2d1917; }
 html[data-mode="dark"] .leads-sheet tr:not(.won):not(.lost):hover td { background: #2c2c2e; }
 select.sheet-filter { padding-top: 0 !important; padding-bottom: 0 !important; line-height: 30px; }
 html[data-mode="dark"] select.sheet-filter { background-color: #1c1c1e; color: #f1f5f9; border-color: #38383a; }
+
+/* Hot / Warm / Cold buttons */
+.lead-quality { display: flex; align-items: center; gap: 6px; }
+.lead-quality span { margin-right: 4px; font-size: 12px; color: #65676b; }
+.lead-quality button { min-width: 58px; height: 32px; min-height: 32px; padding: 0 12px; border: 1px solid #d5d9e0; border-radius: 8px; background: #fff; color: #3c4351; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background-color 0.15s, color 0.15s; }
+.lead-quality button:hover:not([aria-pressed="true"]) { background: #f2f3f5; }
+.lead-quality button:disabled { opacity: 0.6; cursor: default; }
+.lead-quality button[aria-pressed="true"] { color: #fff; border-color: transparent; }
+.lead-quality button[data-quality="Hot"][aria-pressed="true"] { background: #d93025; }
+.lead-quality button[data-quality="Warm"][aria-pressed="true"] { background: #b45f06; }
+.lead-quality button[data-quality="Cold"][aria-pressed="true"] { background: #5f6673; }
+html[data-mode="dark"] .lead-quality span { color: var(--muted, #98989f); }
+html[data-mode="dark"] .lead-quality button:not([aria-pressed="true"]) { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.14); color: #e5e5ea; }
+/* The same choice inside the Candidates table */
+.leads-desk select.quality-pick { width: 100%; height: 28px !important; padding: 0 22px 0 8px; border-color: #e2e8f0; box-shadow: none; font-weight: 600; color: #64748b; background-position: right 6px center; background-size: 12px 12px; }
+.leads-desk select.quality-pick[data-quality="Hot"] { color: #ff3b30; }
+.leads-desk select.quality-pick[data-quality="Warm"] { color: #ff9500; }
+.leads-desk select.quality-pick[data-quality="Cold"] { color: #8e8e93; }
+.leads-desk select.quality-pick:disabled { opacity: 0.5; }
+html[data-mode="dark"] .leads-desk select.quality-pick { border-color: #3a404b; }

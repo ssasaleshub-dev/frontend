@@ -74,6 +74,7 @@ import { useAlert } from '../context/AlertContext';
 import { Lead } from '../types';
 import { encryptLeadId } from '../utils/leadIdCrypto';
 import { leadNo, leadNoMatches } from '../utils/leadNumber';
+import { LEAD_QUALITIES, qualityOf, QUALITY_TEXT, type LeadQuality } from '../utils/leadQuality';
 import { leadListState } from '../utils/leadListState';
 import { formatIndianDateTime, formatIndianDate, formatIndianTime, toISTDateKey } from '../utils/dateTimeUtils';
 import { formatCurrencyDisplay, getLeadSourceLabel } from '../utils/formatUtils';
@@ -252,21 +253,8 @@ function getLeadBudgetDetails(leadItem: Lead): LeadBudgetDetails {
   return { formattedBudget: '', paymentStatus, fallbackLabel };
 }
 
-/**
- * Computes the displayed quality tier ('Hot' | 'Warm' | 'Cold' | '—') for a lead.
- */
-function getLeadQualityText(leadItem: Lead): string {
-  if (leadItem.leadQuality) return leadItem.leadQuality;
-  const n = leadItem.notes || '';
-  // Prefer an explicit "Quality: Hot" tag; otherwise match whole words only, so words like
-  // "photo", "screenshot" or "scold" don't get misread as a quality rating.
-  const tagged = n.match(/\bquality\s*[:=-]\s*(hot|warm|cold)\b/i);
-  const word = tagged ? tagged[1] : n.match(/\b(hot|warm|cold)\b/i)?.[1];
-  if (word) return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
-  if (leadItem.status === 'QUALIFIED' || leadItem.status === 'CONVERTED' || leadItem.status === 'WON') return 'Hot';
-  if (leadItem.status === 'CONTACTED' || leadItem.status === 'PROPOSAL_SENT') return 'Warm';
-  return '—';
-}
+/** Hot, Warm or Cold as chosen by staff; '—' when nobody chose yet. */
+const getLeadQualityText = (leadItem: Lead): string => qualityOf(leadItem) || '—';
 
 /**
  * Computes the displayed follow-up status text for a lead.
@@ -1492,6 +1480,33 @@ export default function Leads() {
     }
   };
 
+  const [savingQualityId, setSavingQualityId] = useState<Lead['id'] | null>(null);
+
+  /** Hot / Warm / Cold picked in the table. */
+  const handlePickQuality = async (leadItem: Lead, next: LeadQuality | null) => {
+    const old = qualityOf(leadItem);
+    if (old === next || savingQualityId !== null) return;
+    setSavingQualityId(leadItem.id);
+    try {
+      await crmService.updateLeadQuality(leadItem.id, next);
+      leadActivityService.logActivity(leadItem.id, {
+        userName: currentUser?.login || currentUser?.firstName || 'Counselor',
+        userRole: currentUser?.authorities?.[0],
+        actionType: 'DATA_MODIFY',
+        title: 'Lead quality changed',
+        description: `${old || 'Not set'} to ${next || 'Not set'}`,
+        fieldChanged: 'leadQuality',
+        oldValue: old || 'Not set',
+        newValue: next || 'Not set',
+      });
+      setRawLeads((prev) => prev.map((l) => (l.id === leadItem.id ? { ...l, leadQuality: next } : l)));
+    } catch (err: any) {
+      showAlert({ title: 'Lead quality not changed', message: err?.message || 'Could not save. Please try again.', icon: 'error', buttonText: 'OK' });
+    } finally {
+      setSavingQualityId(null);
+    }
+  };
+
   const handleToggleContacted = async (leadItem: Lead, e: React.MouseEvent) => {
     e.stopPropagation();
     const isCurrentlyActive = leadItem.status !== 'CREATED' && leadItem.status !== 'LOST';
@@ -2617,6 +2632,7 @@ export default function Leads() {
                   sortBy !== 'NEWEST' ||
                   statusFilter !== 'ALL' ||
                   callResultFilter !== 'ALL' ||
+                  columnFilters.quality !== 'ALL' ||
                   searchTerm.trim().length > 0
                     ? 'visible'
                     : 'hidden',
@@ -2628,6 +2644,7 @@ export default function Leads() {
                 setSortBy('NEWEST');
                 setSearchTerm('');
                 setCallResultFilter('ALL');
+                updateColumnFilter('quality', 'ALL');
               }}
             >
               Reset filters
@@ -2688,6 +2705,7 @@ export default function Leads() {
                       </div>
                       <div className="l3">
                         <span className="st">{statusLabel}</span>
+                        {qualityOf(lead) && <span className={`text-[12px] font-semibold ${QUALITY_TEXT[qualityOf(lead)!]}`}>{qualityOf(lead)}</span>}
                         <span className="ph">{displayPhone}</span>
                       </div>
                     </div>
@@ -2772,6 +2790,19 @@ export default function Leads() {
               </div>
                 </>
               )}
+              <h4>Lead quality</h4>
+              <div className="chips">
+                {[['ALL', 'All'], ...LEAD_QUALITIES.map((q) => [q, q]), ['NONE', 'Not set']].map(([v, label]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    className={`chip ${columnFilters.quality === v ? 'on' : ''}`}
+                    onClick={() => updateColumnFilter('quality', v)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <h4>Sort by</h4>
               <div className="chips">
                 {[
@@ -2805,6 +2836,7 @@ export default function Leads() {
                   onClick={() => {
                     setVisaTypeFilter('ALL');
                     setSortBy('NEWEST');
+                    updateColumnFilter('quality', 'ALL');
                   }}
                 >
                   Reset
@@ -3540,31 +3572,20 @@ export default function Leads() {
                           {/* Lead Quality */}
                           {isColumnShown('quality') && (
                           <td data-col="quality" className="py-3 px-3.5 whitespace-nowrap overflow-hidden text-xs text-[#1c1c1e]">
-                            {(() => {
-                              const q = getLeadQuality(lead);
-                              if (q === 'Hot') {
-                                return (
-                                  <span className="text-xs font-semibold text-[#ff3b30] block truncate">
-                                    Hot
-                                  </span>
-                                );
-                              }
-                              if (q === 'Warm') {
-                                return (
-                                  <span className="text-xs font-semibold text-[#ff9500] block truncate">
-                                    Warm
-                                  </span>
-                                );
-                              }
-                              if (q === 'Cold') {
-                                return (
-                                  <span className="text-xs font-medium text-[#8e8e93] block truncate">
-                                    Cold
-                                  </span>
-                                );
-                              }
-                              return <span className="text-xs text-[#8e8e93] block truncate">—</span>;
-                            })()}
+                            <select
+                              aria-label={`Lead quality of ${lead.customerName || 'candidate'}`}
+                              value={qualityOf(lead) || ''}
+                              disabled={savingQualityId === lead.id}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => handlePickQuality(lead, (e.target.value || null) as LeadQuality | null)}
+                              data-quality={qualityOf(lead) || undefined}
+                              className="quality-pick"
+                            >
+                              <option value="">—</option>
+                              {LEAD_QUALITIES.map((q) => (
+                                <option key={q} value={q}>{q}</option>
+                              ))}
+                            </select>
                           </td>
                           )}
 

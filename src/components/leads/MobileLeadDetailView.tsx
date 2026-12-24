@@ -2,6 +2,8 @@ import { firstLetter } from '../../utils/plainName';
 import React, { useState, useRef } from 'react';
 import LeadOwnerField from './LeadOwnerField';
 import LeadNotes from './LeadNotes';
+import LeadQualityPicker from './LeadQualityPicker';
+import { qualityOf, type LeadQuality } from '../../utils/leadQuality';
 import { isFormNote, type RemarkEntry } from '../../utils/remarks';
 import { leadNo } from '../../utils/leadNumber';
 import { parseFormResponses, humanizeAnswer, getAttributionRows, getOriginLabel, getInstagramDmRecipientId } from '../../utils/metaLead';
@@ -32,6 +34,8 @@ export interface MobileLeadDetailViewProps {
   };
   effectivePaymentStatus: string;
   handleStatusChange: (newStatus: string) => Promise<void>;
+  onQualityChange: (next: LeadQuality | null) => Promise<void>;
+  savingQuality: boolean;
   handleUpdatePaymentStatus: (status: 'UNPAID' | 'PARTIAL' | 'PAID') => Promise<void>;
   handleCreateNote: () => Promise<void>;
   handleDeleteRemark: (index: number) => Promise<void>;
@@ -81,6 +85,8 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
   closingInfo,
   effectivePaymentStatus,
   handleStatusChange,
+  onQualityChange,
+  savingQuality,
   handleUpdatePaymentStatus,
   handleCreateNote,
   handleDeleteRemark,
@@ -255,6 +261,10 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
           <span>
             Closing <b id="dc">{closingDate}</b>
           </span>
+        </div>
+
+        <div style={{ marginTop: '12px' }}>
+          <LeadQualityPicker value={qualityOf(lead)} onChange={onQualityChange} disabled={savingQuality} />
         </div>
 
         {/* Chevron Stages Pipeline */}

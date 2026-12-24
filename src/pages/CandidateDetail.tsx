@@ -90,6 +90,8 @@ import { formatCurrencyDisplay, getLeadSourceLabel, isAcademicScore, formatAcade
 import { parseFormResponses, humanizeAnswer, getAttributionRows, getOriginLabel, getInstagramDmRecipientId } from '../utils/metaLead';
 import { Lead, LeadActivity } from '../types';
 import { leadNo, leadNoMatches } from '../utils/leadNumber';
+import LeadQualityPicker from '../components/leads/LeadQualityPicker';
+import { qualityOf, type LeadQuality } from '../utils/leadQuality';
 import { encryptLeadId, decryptLeadId } from '../utils/leadIdCrypto';
 import { pickListedLeads, type LeadListState } from '../utils/leadListState';
 
@@ -248,6 +250,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
   // True when the popup was opened by pressing the "Contacted" lead status
   const [markContacted, setMarkContacted] = useState<boolean>(false);
   const [callNotes, setCallNotes] = useState<string>('');
+  const [savingQuality, setSavingQuality] = useState<boolean>(false);
   const [callCallbackDate, setCallCallbackDate] = useState<string>('');
   const [callCallbackTime, setCallCallbackTime] = useState<string>('10:00');
   const [savingCallOutcome, setSavingCallOutcome] = useState<boolean>(false);
@@ -275,6 +278,38 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
       setCallOutcome('');
       setCallNotes('');
       setShowCallOutcomeModal(true);
+    }
+  };
+
+  /** Hot, Warm, Cold or no mark. Only this one field is saved, so nothing else on the lead can change. */
+  const saveQuality = async (next: LeadQuality | null) => {
+    if (!lead) return;
+    const old = qualityOf(lead);
+    if (old === next) return;
+    await crmService.updateLeadQuality(lead.id, next);
+    setLead((prev) => (prev && prev.id === lead.id ? { ...prev, leadQuality: next } : prev));
+    leadActivityService.logActivity(lead.id, {
+      userName: currentUser?.login || currentUser?.firstName || 'Counselor',
+      userRole: currentUser?.authorities?.[0],
+      actionType: 'DATA_MODIFY',
+      title: 'Lead quality changed',
+      description: `${old || 'Not set'} to ${next || 'Not set'}`,
+      fieldChanged: 'leadQuality',
+      oldValue: old || 'Not set',
+      newValue: next || 'Not set',
+    });
+  };
+
+  const handleQualityChange = async (next: LeadQuality | null) => {
+    if (savingQuality) return;
+    setSavingQuality(true);
+    try {
+      await saveQuality(next);
+      window.dispatchEvent(new CustomEvent('crm-data-updated'));
+    } catch (err: any) {
+      showAlert({ title: 'Lead quality not changed', message: err?.message || 'Could not save. Please try again.', icon: 'error', buttonText: 'OK' });
+    } finally {
+      setSavingQuality(false);
     }
   };
 
@@ -1527,6 +1562,12 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
       if (!keep.closingDate && dup.closingDate) money.closingDate = dup.closingDate;
       if (Object.keys(money).length > 0) await crmService.upsertLeadPreference(keep, money);
 
+      const quality = qualityOf(keep) || qualityOf(dup);
+      if (!qualityOf(keep) && quality) {
+        step = 'copy the lead quality';
+        await crmService.updateLeadQuality(keep.id, quality);
+      }
+
       step = 'delete the duplicate';
       await crmService.deleteLead(dup.id);
 
@@ -1540,7 +1581,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
 
       setLead((prev) =>
         prev
-          ? { ...prev, notes, ...money, ...(contact.email && { email: contact.email }), ...(contact.location && { city: contact.location, location: contact.location }) }
+          ? { ...prev, notes, leadQuality: quality, ...money, ...(contact.email && { email: contact.email }), ...(contact.location && { city: contact.location, location: contact.location }) }
           : prev
       );
       setDuplicateLeads((prev) => prev.filter((d) => String(d.id) !== String(dup.id)));
@@ -1947,6 +1988,8 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
           closingInfo={closingInfo}
           effectivePaymentStatus={effectivePaymentStatus}
           handleStatusChange={handleStatusChange}
+          onQualityChange={handleQualityChange}
+          savingQuality={savingQuality}
           handleUpdatePaymentStatus={handleUpdatePaymentStatus}
           handleCreateNote={handleAddNote}
           handleDeleteRemark={handleDeleteRemark}
@@ -2128,6 +2171,10 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
                 <span>
                   Closing: <b>{closingInfo.closingDateDisplay || '24 Jan 2027'}</b>
                 </span>
+              </div>
+
+              <div style={{ padding: '0 20px 12px' }}>
+                <LeadQualityPicker value={qualityOf(lead)} onChange={handleQualityChange} disabled={savingQuality} />
               </div>
 
               {/* Chevron Stages Pipeline */}

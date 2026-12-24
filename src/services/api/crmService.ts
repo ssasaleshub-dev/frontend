@@ -143,6 +143,10 @@ export const crmService = {
   assignLead: (id: string | number, assignedTo: string): Promise<any> =>
     axiosClient.patch(`/api/leads/${id}/assign`, { assignedTo }),
 
+  /** Marks the lead Hot, Warm or Cold; null takes the mark off. */
+  updateLeadQuality: (id: string | number, quality: string | null): Promise<any> =>
+    axiosClient.patch(`/api/leads/${id}/quality`, { quality }),
+
   updateLeadStatus: (id: string | number, status: string, notes?: string): Promise<any> =>
     axiosClient.patch(`/api/leads/${id}/status`, { status, notes }),
 
