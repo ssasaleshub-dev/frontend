@@ -354,6 +354,7 @@ const TOP_FILTERS: Array<[string, string]> = [
   ['category', 'Category'],
   ['source', 'Source'],
   ['sort', 'Sort order'],
+  ['dateRange', 'Date range'],
 ];
 
 // The name and the action buttons always stay, so a row can still be recognised and opened
@@ -425,6 +426,14 @@ export default function Leads() {
     return queryParam && (isAdmin || programTabs.some(([v]) => v === queryParam)) ? queryParam : 'ALL';
   });
   const [sortBy, setSortBy] = useState<'NEWEST' | 'OLDEST' | 'NAME'>('NEWEST');
+  // Leads that came in between two days, both included (admins only). One side may stay empty.
+  const [dateFrom, setDateFrom] = useState<string>('');
+  const [dateTo, setDateTo] = useState<string>('');
+  const dateRangeOn = isAdmin && Boolean(dateFrom || dateTo);
+  const clearDateRange = () => {
+    setDateFrom('');
+    setDateTo('');
+  };
 
   // Pure Meta-style Mobile CRM states
   const [mobileVisibleCount, setMobileVisibleCount] = useState<number>(10);
@@ -443,7 +452,7 @@ export default function Leads() {
 
   useEffect(() => {
     setMobileVisibleCount(10);
-  }, [searchTerm, statusFilter, platformFilter, visaTypeFilter]);
+  }, [searchTerm, statusFilter, platformFilter, visaTypeFilter, dateFrom, dateTo]);
 
   const formatMobileStatus = (status?: string) => {
     const s = (status || 'CREATED').toUpperCase();
@@ -545,11 +554,13 @@ export default function Leads() {
   // so the list is never cut down without the user seeing why.
   const isFilterShown = (key: string): boolean => {
     if (key === 'category' && !categoryUseful) return false;
+    if (key === 'dateRange' && !isAdmin) return false;
     if (!leadsView.hiddenFilters.includes(key)) return true;
     if (key === 'stage') return statusFilter !== 'ALL' && !columnFilterShown('currentStage');
     if (key === 'callResult') return callResultFilter !== 'ALL' && !columnFilterShown('callResult');
     if (key === 'source') return platformFilter !== 'ALL' && !columnFilterShown('leadSource');
     if (key === 'category') return visaTypeFilter !== 'ALL';
+    if (key === 'dateRange') return dateRangeOn;
     return false;
   };
 
@@ -568,6 +579,7 @@ export default function Leads() {
       if (key === 'category') setVisaTypeFilter('ALL');
       if (key === 'source') setPlatformFilter('ALL');
       if (key === 'sort') setSortBy('NEWEST');
+      if (key === 'dateRange') clearDateRange();
     }
     setLeadsView({
       ...leadsView,
@@ -597,7 +609,9 @@ export default function Leads() {
     setLeadsView({ ...leadsView, columnFilterRow: !showColumnFilters });
   };
 
-  const topFilterChoices: ViewChoice[] = TOP_FILTERS.filter(([key]) => key !== 'category' || categoryUseful).map(([key, label]) => ({
+  const topFilterChoices: ViewChoice[] = TOP_FILTERS.filter(
+    ([key]) => (key !== 'category' || categoryUseful) && (key !== 'dateRange' || isAdmin)
+  ).map(([key, label]) => ({
     key,
     label,
     on: !leadsView.hiddenFilters.includes(key),
@@ -986,9 +1000,19 @@ export default function Leads() {
     }
   }, [location.key, location.state, roleScopedLeads, navigate]);
 
+  // Date range first, so every count on the page is for the chosen days
+  const dateScopedLeads = useMemo(() => {
+    if (!dateRangeOn) return roleScopedLeads;
+    const [from, to] = dateFrom && dateTo && dateFrom > dateTo ? [dateTo, dateFrom] : [dateFrom, dateTo];
+    return roleScopedLeads.filter((lead) => {
+      const day = toISTDateKey(lead.createdTime || lead.createdAt);
+      return day !== '' && (!from || day >= from) && (!to || day <= to);
+    });
+  }, [roleScopedLeads, dateRangeOn, dateFrom, dateTo]);
+
   // 2. Desk & Platform Scoping: Used for Status Tabs counts and preserving counselor-assigned candidates
   const deskAndPlatformScopedLeads = useMemo(() => {
-    return roleScopedLeads.filter((lead) => {
+    return dateScopedLeads.filter((lead) => {
       if (visaTypeFilter === 'OTHER_VISA') {
         if (!isOtherVisaType(lead.visaType)) return false;
       } else if (visaTypeFilter !== 'ALL' && categoryOf(lead.visaType)?.type !== visaTypeFilter) {
@@ -1002,7 +1026,7 @@ export default function Leads() {
 
       return true;
     });
-  }, [roleScopedLeads, visaTypeFilter, platformFilter]);
+  }, [dateScopedLeads, visaTypeFilter, platformFilter]);
 
   const mobileStages = useMemo(() => {
     return [
@@ -1021,11 +1045,11 @@ export default function Leads() {
   // Cache resolved budget/payment metadata once per scoped lead list so typing in column filters stays instant
   const budgetMetaByLeadId = useMemo(() => {
     const map = new Map<string | number, LeadBudgetDetails>();
-    roleScopedLeads.forEach((lead) => {
+    dateScopedLeads.forEach((lead) => {
       map.set(lead.id, getLeadBudgetDetails(lead));
     });
     return map;
-  }, [roleScopedLeads]);
+  }, [dateScopedLeads]);
 
   // Dynamic dropdown option lists derived from active desk/platform scope
   const { campaignFilterOptions, budgetFilterOptions, followUpStatusFilterOptions } = useMemo(() => {
@@ -1112,7 +1136,7 @@ export default function Leads() {
   // The other dropdowns also offer only what the leads in this category really have
   const { sourceOptions, stageOptions, statusChips, qualityOptions, whatsappOptions, cityOptions } = useMemo(() => {
     const sources = new Set<string>();
-    roleScopedLeads.forEach((lead) => {
+    dateScopedLeads.forEach((lead) => {
       const inCategory =
         visaTypeFilter === 'ALL' ||
         (visaTypeFilter === 'OTHER_VISA' ? isOtherVisaType(lead.visaType) : categoryOf(lead.visaType)?.type === visaTypeFilter);
@@ -1181,7 +1205,7 @@ export default function Leads() {
       ),
       cityOptions: Array.from(cities.values()).sort((a, b) => a.localeCompare(b)),
     };
-  }, [roleScopedLeads, deskAndPlatformScopedLeads, visaTypeFilter, platformFilter, statusFilter, callResultFilter, ownStatuses, columnFilters.quality, columnFilters.whatsapp]);
+  }, [dateScopedLeads, deskAndPlatformScopedLeads, visaTypeFilter, platformFilter, statusFilter, callResultFilter, ownStatuses, columnFilters.quality, columnFilters.whatsapp]);
 
   const activeColumnFilterCount = useMemo(() => {
     let count = 0;
@@ -1382,15 +1406,15 @@ export default function Leads() {
     () =>
       leadListState(
         filteredLeads,
-        visaTypeFilter !== 'ALL' || activeColumnFilterCount > 0 || searchTerm.trim() !== '' || sortBy !== 'NEWEST'
+        visaTypeFilter !== 'ALL' || activeColumnFilterCount > 0 || searchTerm.trim() !== '' || sortBy !== 'NEWEST' || dateRangeOn
       ),
-    [filteredLeads, visaTypeFilter, activeColumnFilterCount, searchTerm, sortBy]
+    [filteredLeads, visaTypeFilter, activeColumnFilterCount, searchTerm, sortBy, dateRangeOn]
   );
 
   // Reset to page 1 on filter changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, statusFilter, platformFilter, callResultFilter, visaTypeFilter, pageSize, columnFilters]);
+  }, [searchTerm, statusFilter, platformFilter, callResultFilter, visaTypeFilter, pageSize, columnFilters, dateFrom, dateTo]);
 
   // 3. Pagination Slicing for 1000s of records
   const totalPages = Math.ceil(filteredLeads.length / pageSize) || 1;
@@ -2575,7 +2599,7 @@ export default function Leads() {
                   onClick={() => setVisaTypeFilter(value)}
                 >
                   {label}
-                  <i>{value === 'ALL' ? roleScopedLeads.length : roleScopedLeads.filter((l) => categoryOf(l.visaType)?.type === value).length}</i>
+                  <i>{value === 'ALL' ? dateScopedLeads.length : dateScopedLeads.filter((l) => categoryOf(l.visaType)?.type === value).length}</i>
                 </button>
               ))}
               {noCategories && <span style={{ alignSelf: 'center', fontSize: 13, color: '#8e8e93', whiteSpace: 'nowrap' }}>No category given to you yet. Ask your admin.</span>}
@@ -2633,6 +2657,7 @@ export default function Leads() {
                   statusFilter !== 'ALL' ||
                   callResultFilter !== 'ALL' ||
                   columnFilters.quality !== 'ALL' ||
+                  dateRangeOn ||
                   searchTerm.trim().length > 0
                     ? 'visible'
                     : 'hidden',
@@ -2645,6 +2670,7 @@ export default function Leads() {
                 setSearchTerm('');
                 setCallResultFilter('ALL');
                 updateColumnFilter('quality', 'ALL');
+                clearDateRange();
               }}
             >
               Reset filters
@@ -2790,6 +2816,21 @@ export default function Leads() {
               </div>
                 </>
               )}
+              {isAdmin && (
+                <>
+                  <h4>Lead date</h4>
+                  <div className="date-range">
+                    <label>
+                      From
+                      <input type="date" value={dateFrom} max={dateTo || undefined} onChange={(e) => setDateFrom(e.target.value)} />
+                    </label>
+                    <label>
+                      To
+                      <input type="date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} />
+                    </label>
+                  </div>
+                </>
+              )}
               <h4>Lead quality</h4>
               <div className="chips">
                 {[['ALL', 'All'], ...LEAD_QUALITIES.map((q) => [q, q]), ['NONE', 'Not set']].map(([v, label]) => (
@@ -2837,6 +2878,7 @@ export default function Leads() {
                     setVisaTypeFilter('ALL');
                     setSortBy('NEWEST');
                     updateColumnFilter('quality', 'ALL');
+                    clearDateRange();
                   }}
                 >
                   Reset
@@ -3079,7 +3121,7 @@ export default function Leads() {
         )}
 
         {/* Collapsible Secondary Filters: Visa Desk + Platform + Sort */}
-        {(noCategories || ['category', 'source', 'sort'].some(isFilterShown)) && (
+        {(noCategories || ['category', 'source', 'sort', 'dateRange'].some(isFilterShown)) && (
         <div className={`${showMobileFilters ? 'flex' : 'hidden'} md:flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-slate-100`}>
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
             {/* Visa Desk Filter Buttons */}
@@ -3126,6 +3168,25 @@ export default function Leads() {
               <option value="OLDEST">Oldest Inquiries</option>
               <option value="NAME">Name (A–Z)</option>
             </select>
+            )}
+
+            {/* Date range (admins): the day the lead came in */}
+            {isFilterShown('dateRange') && (
+              <div className="date-range" role="group" aria-label="Lead date">
+                <label>
+                  From
+                  <input type="date" value={dateFrom} max={dateTo || undefined} onChange={(e) => setDateFrom(e.target.value)} />
+                </label>
+                <label>
+                  To
+                  <input type="date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} />
+                </label>
+                {dateRangeOn && (
+                  <button type="button" onClick={clearDateRange} className="text-xs font-medium text-blue-600 hover:underline cursor-pointer">
+                    Clear dates
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -3447,10 +3508,13 @@ export default function Leads() {
                             <div>
                               <p className="text-[#1c1c1e] font-semibold text-sm">No candidate records match your criteria</p>
                             </div>
-                            {(activeColumnFilterCount > 0 || searchTerm.trim().length > 0) && (
+                            {(activeColumnFilterCount > 0 || searchTerm.trim().length > 0 || dateRangeOn) && (
                               <button
                                 type="button"
-                                onClick={() => clearColumnFilters(true)}
+                                onClick={() => {
+                                  clearColumnFilters(true);
+                                  clearDateRange();
+                                }}
                                 className="text-[13px] font-medium text-[#007aff] hover:opacity-70 transition-opacity cursor-pointer"
                               >
                                 Clear Filters

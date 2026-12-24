@@ -3,6 +3,8 @@ import React, { useState, useRef } from 'react';
 import LeadOwnerField from './LeadOwnerField';
 import LeadNotes from './LeadNotes';
 import LeadQualityPicker from './LeadQualityPicker';
+import LeadFollowUps from './LeadFollowUps';
+import type { FollowUp } from '../../utils/followUps';
 import { qualityOf, type LeadQuality } from '../../utils/leadQuality';
 import { isFormNote, type RemarkEntry } from '../../utils/remarks';
 import { leadNo } from '../../utils/leadNumber';
@@ -36,6 +38,10 @@ export interface MobileLeadDetailViewProps {
   handleStatusChange: (newStatus: string) => Promise<void>;
   onQualityChange: (next: LeadQuality | null) => Promise<void>;
   savingQuality: boolean;
+  followUps: FollowUp[] | null;
+  followUpsFailed: boolean;
+  onRetryFollowUps: () => void;
+  onSaveFollowUps: (changed: FollowUp[]) => Promise<void>;
   handleUpdatePaymentStatus: (status: 'UNPAID' | 'PARTIAL' | 'PAID') => Promise<void>;
   handleCreateNote: () => Promise<void>;
   handleDeleteRemark: (index: number) => Promise<void>;
@@ -87,6 +93,10 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
   handleStatusChange,
   onQualityChange,
   savingQuality,
+  followUps,
+  followUpsFailed,
+  onRetryFollowUps,
+  onSaveFollowUps,
   handleUpdatePaymentStatus,
   handleCreateNote,
   handleDeleteRemark,
@@ -489,6 +499,8 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
             </div>
           )}
         </section>
+
+        <LeadFollowUps items={followUps} failed={followUpsFailed} onRetry={onRetryFollowUps} onSave={onSaveFollowUps} />
       </div>
 
       {/* Pane: Payments */}

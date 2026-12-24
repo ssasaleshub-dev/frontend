@@ -1,3 +1,4 @@
+import type { FollowUp } from '../../utils/followUps';
 import axiosClient from './axiosClient';
 import { API_ENDPOINTS } from '../../config/constants';
 import type { Lead, Customer } from '../../types';
@@ -146,6 +147,13 @@ export const crmService = {
   /** Marks the lead Hot, Warm or Cold; null takes the mark off. */
   updateLeadQuality: (id: string | number, quality: string | null): Promise<any> =>
     axiosClient.patch(`/api/leads/${id}/quality`, { quality }),
+
+  /** Follow-ups 1 to 6; only the filled-in ones come back. */
+  getFollowUps: (id: string | number): Promise<FollowUp[]> => axiosClient.get(`/api/leads/${id}/follow-ups`),
+
+  /** Saves the given follow-ups and returns all of them; the ones not given stay as they are. */
+  saveFollowUps: (id: string | number, changed: FollowUp[]): Promise<FollowUp[]> =>
+    axiosClient.put(`/api/leads/${id}/follow-ups`, changed),
 
   updateLeadStatus: (id: string | number, status: string, notes?: string): Promise<any> =>
     axiosClient.patch(`/api/leads/${id}/status`, { status, notes }),

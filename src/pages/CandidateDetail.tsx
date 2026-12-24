@@ -90,6 +90,8 @@ import { formatCurrencyDisplay, getLeadSourceLabel, isAcademicScore, formatAcade
 import { parseFormResponses, humanizeAnswer, getAttributionRows, getOriginLabel, getInstagramDmRecipientId } from '../utils/metaLead';
 import { Lead, LeadActivity } from '../types';
 import { leadNo, leadNoMatches } from '../utils/leadNumber';
+import LeadFollowUps from '../components/leads/LeadFollowUps';
+import { followUpsToMerge, type FollowUp } from '../utils/followUps';
 import LeadQualityPicker from '../components/leads/LeadQualityPicker';
 import { qualityOf, type LeadQuality } from '../utils/leadQuality';
 import { encryptLeadId, decryptLeadId } from '../utils/leadIdCrypto';
@@ -147,7 +149,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
     draftsRef.current[String(resolvedLeadId)] = newNote;
   }, [newNote, resolvedLeadId, draftsRef]);
   const [notesHistory, setNotesHistory] = useState<RemarkEntry[]>([]);
-  const [activeSection, setActiveSection] = useState<'info' | 'payments' | 'eligibility' | 'form' | 'attribution' | 'notes' | 'activity' | 'emails' | 'calls' | 'documents' | 'lead-info'>(openViewRef.current || 'info');
+  const [activeSection, setActiveSection] = useState<'info' | 'followups' | 'payments' | 'eligibility' | 'form' | 'attribution' | 'notes' | 'activity' | 'emails' | 'calls' | 'documents' | 'lead-info'>(openViewRef.current || 'info');
   const [callLogsCount, setCallLogsCount] = useState<number>(0);
   const [copiedMetaId, setCopiedMetaId] = useState<string | null>(null);
 
@@ -311,6 +313,39 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
     } finally {
       setSavingQuality(false);
     }
+  };
+
+  // Follow-ups 1 to 6; null until they are loaded
+  const [followUps, setFollowUps] = useState<FollowUp[] | null>(null);
+  const [followUpsFailed, setFollowUpsFailed] = useState<boolean>(false);
+  const loadFollowUps = useCallback(() => {
+    if (!resolvedLeadId) return;
+    setFollowUpsFailed(false);
+    crmService
+      .getFollowUps(resolvedLeadId)
+      .then((list) => (Array.isArray(list) ? setFollowUps(list) : setFollowUpsFailed(true)))
+      .catch(() => setFollowUpsFailed(true));
+  }, [resolvedLeadId]);
+  useEffect(loadFollowUps, [loadFollowUps]);
+
+  const handleSaveFollowUps = async (changed: FollowUp[]) => {
+    if (!lead) return;
+    const text = (f?: FollowUp) => [f?.date && formatIndianDate(f.date), f?.feedback].filter(Boolean).join(' · ') || 'Empty';
+    const saved = await crmService.saveFollowUps(lead.id, changed);
+    for (const f of changed) {
+      const old = text(followUps?.find((x) => x.step === f.step));
+      leadActivityService.logActivity(lead.id, {
+        userName: currentUser?.login || currentUser?.firstName || 'Counselor',
+        userRole: currentUser?.authorities?.[0],
+        actionType: 'DATA_MODIFY',
+        title: `Follow-up ${f.step} changed`,
+        description: `${old} to ${text(f)}`,
+        fieldChanged: `followUp${f.step}`,
+        oldValue: old,
+        newValue: text(f),
+      });
+    }
+    setFollowUps(saved);
   };
 
   const handleSaveCallOutcome = async () => {
@@ -1568,6 +1603,11 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
         await crmService.updateLeadQuality(keep.id, quality);
       }
 
+      step = 'copy the follow-ups';
+      const [keepFollowUps, dupFollowUps] = await Promise.all([crmService.getFollowUps(keep.id), crmService.getFollowUps(dup.id)]);
+      const moved = followUpsToMerge(keepFollowUps, dupFollowUps);
+      const mergedFollowUps = moved.length > 0 ? await crmService.saveFollowUps(keep.id, moved) : keepFollowUps;
+
       step = 'delete the duplicate';
       await crmService.deleteLead(dup.id);
 
@@ -1584,6 +1624,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
           ? { ...prev, notes, leadQuality: quality, ...money, ...(contact.email && { email: contact.email }), ...(contact.location && { city: contact.location, location: contact.location }) }
           : prev
       );
+      setFollowUps(mergedFollowUps);
       setDuplicateLeads((prev) => prev.filter((d) => String(d.id) !== String(dup.id)));
       setShowMergeModal(false);
       window.dispatchEvent(new CustomEvent('crm-data-updated'));
@@ -1990,6 +2031,10 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
           handleStatusChange={handleStatusChange}
           onQualityChange={handleQualityChange}
           savingQuality={savingQuality}
+          followUps={followUps}
+          followUpsFailed={followUpsFailed}
+          onRetryFollowUps={loadFollowUps}
+          onSaveFollowUps={handleSaveFollowUps}
           handleUpdatePaymentStatus={handleUpdatePaymentStatus}
           handleCreateNote={handleAddNote}
           handleDeleteRemark={handleDeleteRemark}
@@ -2210,6 +2255,13 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
                 onClick={() => scrollToSection('lead-info', 'info')}
               >
                 Lead Information
+              </a>
+              <a
+                className={activeSection === 'followups' ? 'on' : ''}
+                onClick={() => scrollToSection('follow-ups', 'followups')}
+              >
+                <span>Follow-up</span>
+                {followUps && <small>{followUps.length} of 6</small>}
               </a>
               <a
                 className={activeSection === 'payments' ? 'on' : ''}
@@ -2686,6 +2738,14 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
                       </div>
                     </div>
                   </section>
+
+                  <LeadFollowUps
+                    id="follow-ups"
+                    items={followUps}
+                    failed={followUpsFailed}
+                    onRetry={loadFollowUps}
+                    onSave={handleSaveFollowUps}
+                  />
 
                   {/* Section 2: Payment Settlement */}
                   <section className="card sec" id="payment-settlement">
