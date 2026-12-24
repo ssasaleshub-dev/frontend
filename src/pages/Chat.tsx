@@ -782,7 +782,7 @@ export default function Chat() {
               position: 'relative',
               maxWidth: '90vw',
               maxHeight: '90vh',
-              background: '#fff',
+              background: 'var(--field-bg, #fff)',
               borderRadius: '8px',
               overflow: 'hidden',
               boxShadow: '0 8px 30px rgba(0, 0, 0, 0.3)',
@@ -794,7 +794,7 @@ export default function Chat() {
                 justifyContent: 'space-between',
                 alignItems: 'center',
                 padding: '10px 16px',
-                borderBottom: '1px solid #e3e6ea',
+                borderBottom: '1px solid var(--field-line, #e3e6ea)',
               }}
             >
               <span style={{ fontWeight: 600, fontSize: '13px' }}>

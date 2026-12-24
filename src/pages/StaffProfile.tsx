@@ -1206,14 +1206,14 @@ export default function StaffProfile() {
           </div>
         ) : (
           /* STEP 2: Minimalist 6-Box OTP Verification (Matching User Reference) */
-          <div className="md" role="dialog" aria-modal="true" style={{ maxWidth: '380px', borderRadius: '18px', overflow: 'hidden', padding: '28px 24px 20px 24px', background: '#ffffff', boxShadow: '0 20px 40px rgba(0,0,0,0.12)' }}>
+          <div className="md" role="dialog" aria-modal="true" style={{ maxWidth: '380px', borderRadius: '18px', overflow: 'hidden', padding: '28px 24px 20px 24px', background: 'var(--field-bg, #ffffff)', boxShadow: '0 20px 40px rgba(0,0,0,0.12)' }}>
             <div style={{ textAlign: 'center', marginBottom: '20px' }}>
-              <h3 style={{ margin: '0 0 6px 0', fontSize: '18px', fontWeight: 700, color: '#0f172a', border: 'none', padding: 0 }}>
+              <h3 style={{ margin: '0 0 6px 0', fontSize: '18px', fontWeight: 700, color: 'var(--color-slate-900, #0f172a)', border: 'none', padding: 0 }}>
                 Verification Code
               </h3>
-              <p style={{ margin: 0, fontSize: '13px', color: '#64748b', lineHeight: 1.4 }}>
+              <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-slate-500, #64748b)', lineHeight: 1.4 }}>
                 Enter the 6-digit code sent to<br />
-                <strong style={{ color: '#0f172a' }}>{user?.email || 'your email'}</strong>
+                <strong style={{ color: 'var(--color-slate-900, #0f172a)' }}>{user?.email || 'your email'}</strong>
               </p>
             </div>
 
@@ -1251,9 +1251,9 @@ export default function StaffProfile() {
                     textAlign: 'center',
                     fontSize: '22px',
                     fontWeight: 700,
-                    color: '#0f172a',
-                    background: '#ffffff',
-                    border: digit ? '2px solid #007aff' : '1.5px solid #cbd5e1',
+                    color: 'var(--color-slate-900, #0f172a)',
+                    background: 'var(--field-bg, #ffffff)',
+                    border: digit ? '2px solid #007aff' : '1.5px solid var(--color-slate-300, #cbd5e1)',
                     borderRadius: '10px',
                     outline: 'none',
                     transition: 'all 0.15s ease',
@@ -1302,7 +1302,7 @@ export default function StaffProfile() {
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: '#64748b',
+                  color: 'var(--color-slate-500, #64748b)',
                   fontSize: '13px',
                   fontWeight: 500,
                   cursor: 'pointer',

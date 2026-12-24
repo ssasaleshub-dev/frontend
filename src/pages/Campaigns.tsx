@@ -85,6 +85,8 @@ const CAMPAIGN_STYLES = (
       <style>{`
         .crm-h {
           --bg:#fff;
+          --card:#fff;
+          --hover:#fbfcfd;
           --soft:#f4f5f7;
           --line:#e6e8eb;
           --text:#1c1e21;
@@ -149,7 +151,7 @@ const CAMPAIGN_STYLES = (
         .crm-h .em { text-align:center; color:var(--muted); padding:48px 20px; }
         .crm-h .ov { position:fixed; inset:0; background:rgba(0,0,0,.4); display:none; z-index:100; }
         .crm-h .ov.show { display:block; }
-        .crm-h .sheet { position:absolute; left:0; right:0; bottom:0; max-width:480px; margin:0 auto; background:#fff; border-radius:18px 18px 0 0; padding:8px 0 calc(16px + env(safe-area-inset-bottom,0px)); max-height:88vh; overflow:auto; }
+        .crm-h .sheet { position:absolute; left:0; right:0; bottom:0; max-width:480px; margin:0 auto; background:var(--card); border-radius:18px 18px 0 0; padding:8px 0 calc(16px + env(safe-area-inset-bottom,0px)); max-height:88vh; overflow:auto; }
         .crm-h .gr { width:40px; height:4px; border-radius:2px; background:#d3d6da; margin:4px auto 12px; }
         .crm-h .sh1 { padding:0 20px; }
         .crm-h .sh1 h2 { margin:0; font-size:20px; font-weight:700; line-height:1.25; letter-spacing:-.2px; overflow-wrap:anywhere; }
@@ -192,7 +194,7 @@ const CAMPAIGN_STYLES = (
             padding: 0 4px 14px;
           }
           .crm-h .st {
-            background: #fff;
+            background: var(--card);
             border: 1px solid var(--line);
             border-radius: 16px;
             padding: 22px 32px;
@@ -203,7 +205,7 @@ const CAMPAIGN_STYLES = (
             font-size: 28px;
           }
           .crm-h .mix {
-            background: #fff;
+            background: var(--card);
             border: 1px solid var(--line);
             border-radius: 16px;
             padding: 18px 32px;
@@ -228,7 +230,7 @@ const CAMPAIGN_STYLES = (
             padding: 0 6px 12px;
           }
           .crm-h .row {
-            background: #fff;
+            background: var(--card);
             border: 1px solid var(--line);
             border-radius: 14px;
             margin-bottom: 10px;
@@ -238,8 +240,8 @@ const CAMPAIGN_STYLES = (
             cursor: pointer;
           }
           .crm-h .row:hover {
-            background: #fbfcfd;
-            border-color: #cbd5e1;
+            background: var(--hover);
+            border-color: var(--color-slate-300, #cbd5e1);
             box-shadow: 0 4px 14px rgba(0,0,0,0.05);
             transform: translateY(-1px);
           }

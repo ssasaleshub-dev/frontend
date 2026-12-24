@@ -375,7 +375,7 @@ export default function NotificationsPage() {
                   margin: '10px 16px',
                   padding: '9px 12px',
                   background: 'var(--blue-soft)',
-                  border: '1px solid #d0e2ff',
+                  border: '1px solid var(--field-line, #d0e2ff)',
                   borderRadius: '6px',
                   display: 'flex',
                   alignItems: 'center',

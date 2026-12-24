@@ -597,7 +597,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
 
       {/* Pane: Notes */}
       <div className={`pane ${activeTab === 'nt' ? 'on' : ''}`} id="p-nt">
-        <section className="card sec" id="mobile-inline-notes-section" style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 6, overflow: 'hidden' }}>
+        <section className="card sec" id="mobile-inline-notes-section" style={{ background: 'var(--field-bg, #fff)', border: '1px solid var(--line)', borderRadius: 6, overflow: 'hidden' }}>
           <div style={{ padding: '16px 18px', borderBottom: '1px solid var(--line)', display: 'flex', flexDirection: 'column', gap: 10 }}>
             <textarea
               id="nt"
@@ -605,7 +605,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
               value={newNote}
               onChange={(e) => setNewNote(e.target.value)}
               placeholder="Add a note…"
-              style={{ width: '100%', padding: '10px 12px', fontSize: 13, color: 'var(--text)', border: '1px solid var(--line)', borderRadius: 4, background: '#fff', outline: 'none', resize: 'vertical' }}
+              style={{ width: '100%', padding: '10px 12px', fontSize: 13, color: 'var(--text)', border: '1px solid var(--line)', borderRadius: 4, background: 'var(--field-bg, #fff)', outline: 'none', resize: 'vertical' }}
             />
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button
@@ -637,7 +637,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
 
       {/* Pane: Activity */}
       <div className={`pane ${activeTab === 'ac' ? 'on' : ''}`} id="p-ac">
-        <section className="card sec" id="mobile-inline-activity-section" style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 6, overflow: 'hidden' }}>
+        <section className="card sec" id="mobile-inline-activity-section" style={{ background: 'var(--field-bg, #fff)', border: '1px solid var(--line)', borderRadius: 6, overflow: 'hidden' }}>
           {/* Search & Filter Controls */}
           <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--line)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <div style={{ position: 'relative' }}>
@@ -647,7 +647,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
                 value={activitySearch}
                 onChange={(e) => setActivitySearch(e.target.value)}
                 placeholder="Search activity logs..."
-                style={{ width: '100%', height: 36, paddingLeft: 34, paddingRight: 32, fontSize: 13, border: '1px solid var(--line)', borderRadius: 4, outline: 'none', background: '#fff' }}
+                style={{ width: '100%', height: 36, paddingLeft: 34, paddingRight: 32, fontSize: 13, border: '1px solid var(--line)', borderRadius: 4, outline: 'none', background: 'var(--field-bg, #fff)' }}
               />
               {activitySearch && (
                 <button
@@ -681,7 +681,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
                       fontWeight: 600,
                       border: '1px solid',
                       borderColor: active ? '#0066ff' : 'var(--line)',
-                      background: active ? '#0066ff' : '#fff',
+                      background: active ? '#0066ff' : 'var(--field-bg, #fff)',
                       color: active ? '#fff' : 'var(--text)',
                       cursor: 'pointer',
                       transition: 'all 0.15s ease',
@@ -741,7 +741,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
       {/* Pane: Emails */}
       <div className={`pane ${activeTab === 'em' ? 'on' : ''}`} id="p-em">
         {/* Email Composer */}
-        <section className="card sec" id="mobile-inline-emails-section" style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 6, overflow: 'hidden', marginBottom: 12 }}>
+        <section className="card sec" id="mobile-inline-emails-section" style={{ background: 'var(--field-bg, #fff)', border: '1px solid var(--line)', borderRadius: 6, overflow: 'hidden', marginBottom: 12 }}>
           <form
             onSubmit={async (e) => {
               if (handleSendCandidateEmail) {
@@ -750,14 +750,14 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
               }
             }}
           >
-            <div style={{ padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 12, borderBottom: '1px solid #f1f5f9' }}>
+            <div style={{ padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 12, borderBottom: '1px solid var(--color-slate-100, #f1f5f9)' }}>
               <span style={{ width: 56, fontSize: 13, color: 'var(--muted)', fontWeight: 500, flexShrink: 0 }}>From</span>
               <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {connectedGoogleEmail || 'Connected Gmail'}
               </span>
             </div>
 
-            <div style={{ padding: '8px 16px', display: 'flex', alignItems: 'center', gap: 12, borderBottom: '1px solid #f1f5f9' }}>
+            <div style={{ padding: '8px 16px', display: 'flex', alignItems: 'center', gap: 12, borderBottom: '1px solid var(--color-slate-100, #f1f5f9)' }}>
               <label htmlFor="cand-email-to-mob" style={{ width: 56, fontSize: 13, color: 'var(--muted)', fontWeight: 500, flexShrink: 0 }}>
                 To
               </label>
@@ -772,7 +772,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
               />
             </div>
 
-            <div style={{ padding: '8px 16px', display: 'flex', alignItems: 'center', gap: 12, borderBottom: '1px solid #f1f5f9' }}>
+            <div style={{ padding: '8px 16px', display: 'flex', alignItems: 'center', gap: 12, borderBottom: '1px solid var(--color-slate-100, #f1f5f9)' }}>
               <label htmlFor="cand-email-subj-mob" style={{ width: 56, fontSize: 13, color: 'var(--muted)', fontWeight: 500, flexShrink: 0 }}>
                 Subject
               </label>
@@ -797,7 +797,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
               />
             </div>
 
-            <div style={{ padding: '10px 16px', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'flex-start', borderTop: '1px solid #f1f5f9' }}>
+            <div style={{ padding: '10px 16px', background: 'var(--color-slate-50, #f8fafc)', display: 'flex', alignItems: 'center', justifyContent: 'flex-start', borderTop: '1px solid var(--color-slate-100, #f1f5f9)' }}>
               <button
                 type="submit"
                 disabled={sendingEmail || !emailTo.trim()}
@@ -819,7 +819,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
 
         {/* Sent Emails History */}
         {sentEmails.length > 0 && (
-          <section className="card sec" style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 6, overflow: 'hidden' }}>
+          <section className="card sec" style={{ background: 'var(--field-bg, #fff)', border: '1px solid var(--line)', borderRadius: 6, overflow: 'hidden' }}>
             {sentEmails.map((em, idx) => (
               <div
                 key={em.id}
@@ -827,7 +827,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
                   padding: '12px 16px',
                   paddingLeft: 18,
                   borderLeft: '2px solid #0066ff',
-                  borderTop: idx > 0 ? '1px solid #f1f5f9' : 'none',
+                  borderTop: idx > 0 ? '1px solid var(--color-slate-100, #f1f5f9)' : 'none',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 3,
@@ -849,7 +849,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
 
       {/* Pane: Documents */}
       <div className={`pane ${activeTab === 'doc' ? 'on' : ''}`} id="p-doc">
-        <section className="card sec" id="mobile-inline-documents-section" style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 6, overflow: 'hidden' }}>
+        <section className="card sec" id="mobile-inline-documents-section" style={{ background: 'var(--field-bg, #fff)', border: '1px solid var(--line)', borderRadius: 6, overflow: 'hidden' }}>
           <input
             ref={docFileInputRef}
             type="file"
@@ -872,7 +872,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
                 id="mob-cand-doc-type"
                 value={docTypeInput}
                 onChange={(val) => setDocTypeInput && setDocTypeInput(val)}
-                style={{ height: 36, width: '100%', padding: '0 10px', fontSize: 13, color: 'var(--text)', border: '1px solid var(--line)', borderRadius: 4, background: '#fff', outline: 'none' }}
+                style={{ height: 36, width: '100%', padding: '0 10px', fontSize: 13, color: 'var(--text)', border: '1px solid var(--line)', borderRadius: 4, background: 'var(--field-bg, #fff)', outline: 'none' }}
               />
             </div>
             <button
@@ -927,7 +927,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
                   key={doc.id}
                   style={{
                     padding: '12px 18px',
-                    borderTop: idx > 0 ? '1px solid #f1f5f9' : 'none',
+                    borderTop: idx > 0 ? '1px solid var(--color-slate-100, #f1f5f9)' : 'none',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
@@ -940,8 +940,8 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
                         width: 32,
                         height: 32,
                         borderRadius: 4,
-                        background: '#f1f5f9',
-                        color: '#475569',
+                        background: 'var(--color-slate-100, #f1f5f9)',
+                        color: 'var(--color-slate-600, #475569)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
