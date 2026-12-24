@@ -1338,13 +1338,27 @@ html[data-mode="dark"] .date-range label { color: #98989f; }
 
 /* Follow-up card on the lead page */
 .follow-ups .fu-row { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 8px 24px; padding: 10px 20px; border-bottom: 1px dashed var(--line); }
+.follow-ups .fu-row:has(.fu-when) { grid-template-columns: minmax(0, 1fr); }
 .follow-ups .fu-row:last-child { border-bottom: 0; }
 .follow-ups small, .follow-ups label { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
-.follow-ups .fu-row span { display: block; margin-top: 2px; font-size: 13px; font-weight: 600; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
-.follow-ups .fu-row span.none { font-weight: 400; color: var(--muted); }
+.follow-ups .fu-row > div > span { display: block; margin-top: 2px; font-size: 13px; font-weight: 600; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.follow-ups .fu-row > div > span.none { font-weight: 400; color: var(--muted); }
 .follow-ups input, .follow-ups textarea { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--field-bg, #fff); color: var(--text); font-size: 13px; }
-.follow-ups input { height: 38px; }
+html[data-mode="dark"] .picker-dialog .clock-face { fill: #2c2c2e; }
+.picker-dialog .clock-hand { stroke: var(--ios-blue-hover, #0071e3); }
+.picker-dialog .clock-dot { fill: var(--ios-blue-hover, #0071e3); }
+/* Same look as the text and date boxes above it */
+.picker-dialog .reminder-time { background: transparent; border-color: color-mix(in srgb, currentColor 22%, transparent); }
+/* A click anywhere on a date box opens our calendar, never the browser's */
+.date-field { cursor: pointer; }
+.date-field::-webkit-calendar-picker-indicator { pointer-events: none; }
+.follow-ups input, .follow-ups .fu-time > button { height: 38px; }
+.follow-ups .fu-time > button { margin-top: 4px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--field-bg, #fff); color: var(--text); }
+.follow-ups .fu-time > button > span { display: none; }
+.follow-ups .fu-when { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 8px; align-content: start; }
+.follow-ups input:disabled { opacity: 0.5; }
 .follow-ups textarea { min-height: 38px; resize: vertical; }
+.follow-ups .fu-set { margin-top: 2px; font-weight: 600; color: var(--done, #1e8e3e); }
 .follow-ups .fu-info, .follow-ups .fu-error { margin: 0; padding: 14px 20px; font-size: 13px; color: var(--muted); }
 .follow-ups .fu-info button { border: 0; background: none; padding: 0; font-weight: 600; color: var(--primary, var(--blue)); cursor: pointer; }
 .follow-ups .fu-error { padding-bottom: 0; color: var(--danger, #d93025); }
@@ -1352,5 +1366,5 @@ html[data-mode="dark"] .date-range label { color: #98989f; }
 @media (max-width: 767px) {
   .follow-ups .fu-row { grid-template-columns: minmax(0, 1fr); padding: 12px 16px; }
   .follow-ups input, .follow-ups textarea { font-size: 16px; }
-  .follow-ups input { height: 44px; }
+  .follow-ups input, .follow-ups .fu-time > button { height: 44px; }
 }

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { formatIndianDate } from '../../utils/dateTimeUtils';
-import { allFollowUps, type FollowUp } from '../../utils/followUps';
+import { allFollowUps, followUpTime, followUpWhen, type FollowUp } from '../../utils/followUps';
+import DateField from '../DateField';
+import TimePicker12Hour from '../TimePicker12Hour';
 
-/** Follow-ups 1 to 6, each with a date and its own feedback box. */
+/** Follow-ups 1 to 6, each with a date, time and its own feedback box. */
 const LeadFollowUps: React.FC<{
   id?: string;
   /** null while loading */
@@ -31,8 +32,8 @@ const LeadFollowUps: React.FC<{
     if (!draft) return;
     // Only the changed ones are sent, so another person's work on the others is not overwritten
     const changed = draft
-      .map((f) => ({ ...f, date: f.date || null, feedback: (f.feedback || '').trim() || null }))
-      .filter((f, i) => f.date !== before[i].date || f.feedback !== before[i].feedback);
+      .map((f) => ({ ...f, date: f.date || null, time: f.date ? followUpTime(f) : null, feedback: (f.feedback || '').trim() || null }))
+      .filter((f, i) => followUpWhen(f) !== followUpWhen(before[i]) || f.feedback !== before[i].feedback);
     if (changed.length === 0) {
       setDraft(null);
       return;
@@ -75,12 +76,20 @@ const LeadFollowUps: React.FC<{
         </p>
       ) : draft ? (
         <>
+          <p className="fu-info">A follow-up with a date and feedback sets a reminder by itself.</p>
           {draft.map((f) => (
             <div className="fu-row" key={f.step}>
-              <label>
-                Follow-up {f.step}
-                <input type="date" value={f.date || ''} disabled={saving} onChange={(e) => change(f.step, { date: e.target.value })} />
-              </label>
+              <div className="fu-when">
+                <label>
+                  Follow-up {f.step}
+                  <DateField value={f.date || ''} disabled={saving} onChange={(date) => change(f.step, { date })} />
+                </label>
+                {/* Not a label: it would send clicks inside the clock back to the button */}
+                <div className="fu-time">
+                  <small>Time</small>
+                  <TimePicker12Hour value={followUpTime(f)} disabled={saving || !f.date} onChange={(time) => change(f.step, { time })} />
+                </div>
+              </div>
               <label>
                 Follow-up {f.step} feedback
                 <textarea
@@ -112,7 +121,8 @@ const LeadFollowUps: React.FC<{
           <div className="fu-row" key={f.step}>
             <div>
               <small>Follow-up {f.step}</small>
-              <span className={f.date ? '' : 'none'}>{f.date ? formatIndianDate(f.date) : '—'}</span>
+              <span className={f.date ? '' : 'none'}>{followUpWhen(f) || '—'}</span>
+              {f.reminder && <small className="fu-set">Reminder set</small>}
             </div>
             <div>
               <small>Follow-up {f.step} feedback</small>

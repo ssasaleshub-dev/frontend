@@ -9,6 +9,7 @@ import {
   SavedView,
   newId,
 } from './boardEngine';
+import DateField from '../DateField';
 
 /** The fields a new filter form starts with. The person can add or remove any of the others. */
 export const DEFAULT_FILTER_FIELDS = ['name', 'phone', 'status', 'platform', 'campaign', 'visa', 'owner', 'created', 'city', 'notes'];
@@ -160,23 +161,21 @@ export default function FilterDrawer({
             ))}
           </select>
           {choice === 'on' && (
-            <input type="date" aria-label="Date" value={c?.values[0] || ''} onChange={(e) => setCond(key, 'on', [e.target.value], true)} className={inputCls} />
+            <DateField aria-label="Date" value={c?.values[0] || ''} onChange={(value) => setCond(key, 'on', [value], true)} className={inputCls} />
           )}
           {choice === 'between' && (
             <div className="flex items-center gap-2">
-              <input
-                type="date"
+              <DateField
                 aria-label="From date"
                 value={c?.values[0] || ''}
-                onChange={(e) => setCond(key, 'between', [e.target.value, c?.values[1] || ''], true)}
+                onChange={(value) => setCond(key, 'between', [value, c?.values[1] || ''], true)}
                 className={inputCls}
               />
               <span className="text-xs text-slate-500">to</span>
-              <input
-                type="date"
+              <DateField
                 aria-label="To date"
                 value={c?.values[1] || ''}
-                onChange={(e) => setCond(key, 'between', [c?.values[0] || '', e.target.value], true)}
+                onChange={(value) => setCond(key, 'between', [c?.values[0] || '', value], true)}
                 className={inputCls}
               />
             </div>

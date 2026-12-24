@@ -432,7 +432,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
           </div>
 
           <div className="f">
-            <span className="l">Owner</span>
+            <span className="l">Responsible person</span>
             <span className="v">
               <LeadOwnerField
                 owner={lead.assignedTo}

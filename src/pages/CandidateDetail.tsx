@@ -91,11 +91,12 @@ import { parseFormResponses, humanizeAnswer, getAttributionRows, getOriginLabel,
 import { Lead, LeadActivity } from '../types';
 import { leadNo, leadNoMatches } from '../utils/leadNumber';
 import LeadFollowUps from '../components/leads/LeadFollowUps';
-import { followUpsToMerge, type FollowUp } from '../utils/followUps';
+import { followUpsToMerge, followUpWhen, type FollowUp } from '../utils/followUps';
 import LeadQualityPicker from '../components/leads/LeadQualityPicker';
 import { qualityOf, type LeadQuality } from '../utils/leadQuality';
 import { encryptLeadId, decryptLeadId } from '../utils/leadIdCrypto';
 import { pickListedLeads, type LeadListState } from '../utils/leadListState';
+import DateField from '../components/DateField';
 
 type RelatedView = 'notes' | 'activity' | 'emails' | 'calls' | 'documents' | null;
 
@@ -330,7 +331,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
 
   const handleSaveFollowUps = async (changed: FollowUp[]) => {
     if (!lead) return;
-    const text = (f?: FollowUp) => [f?.date && formatIndianDate(f.date), f?.feedback].filter(Boolean).join(' · ') || 'Empty';
+    const text = (f?: FollowUp) => [followUpWhen(f), f?.feedback].filter(Boolean).join(' · ') || 'Empty';
     const saved = await crmService.saveFollowUps(lead.id, changed);
     for (const f of changed) {
       const old = text(followUps?.find((x) => x.step === f.step));
@@ -346,6 +347,8 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
       });
     }
     setFollowUps(saved);
+    // The server made, moved or removed the reminders; bring the calendar and home screen up to date
+    void reminderNotificationService.fetchEvents(undefined, true);
   };
 
   const handleSaveCallOutcome = async () => {
@@ -2176,10 +2179,11 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
                   )}
                   <button
                     type="button"
-                    className="btn"
+                    className="btn inline-flex items-center gap-1.5"
                     onClick={() => setShowReminderModal(true)}
                   >
-                    Reminder
+                    <img src="/icons/google-calendar.png" alt="" className="w-3.5 h-3.5 object-contain shrink-0" />
+                    <span>Reminder</span>
                   </button>
                   <button
                     type="button"
@@ -2663,7 +2667,15 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
                           {lead.phoneNumber || '—'}{' '}
                           {lead.phoneNumber && (
                             <>
-                              · <button type="button" onClick={handleCopyPhone}>{copiedPhone ? 'Copied!' : 'Copy'}</button>
+                              <button
+                                type="button"
+                                onClick={handleCopyPhone}
+                                title={copiedPhone ? 'Copied' : 'Copy phone number'}
+                                aria-label={copiedPhone ? 'Copied' : 'Copy phone number'}
+                                style={{ marginLeft: 4, padding: 3, verticalAlign: 'middle', lineHeight: 0 }}
+                              >
+                                {copiedPhone ? <Check size={15} /> : <Copy size={15} />}
+                              </button>
                             </>
                           )}
                         </span>
@@ -2683,7 +2695,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
                         <span>{lead.city || lead.location || '—'}</span>
                       </div>
                       <div className="f">
-                        <label>Lead Owner</label>
+                        <label>Responsible Person</label>
                         <LeadOwnerField
                           owner={lead.assignedTo}
                           myLogin={currentUser?.login}
@@ -3189,10 +3201,9 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
                   </label>
                   <span className="text-[11px] text-slate-400">Visa Conversion Deadline</span>
                 </div>
-                <input
-                  type="date"
+                <DateField
                   value={editFormData.closingDate || ''}
-                  onChange={(e) => setEditFormData({ ...editFormData, closingDate: e.target.value })}
+                  onChange={(value) => setEditFormData({ ...editFormData, closingDate: value })}
                   className="w-full px-3 py-2 bg-white hover:border-slate-400 focus:bg-white border border-slate-300 rounded-md text-xs text-slate-800 shadow-2xs focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-all font-medium cursor-pointer"
                 />
               </div>
@@ -3555,11 +3566,10 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
               </div>
               {remindChoice === 'PICK' && (
                 <div className="mt-3 grid grid-cols-2 gap-2">
-                  <input
-                    type="date"
+                  <DateField
                     aria-label="Callback date"
                     value={callCallbackDate}
-                    onChange={(e) => setCallCallbackDate(e.target.value)}
+                    onChange={setCallCallbackDate}
                     className="rounded-lg border border-slate-300 px-3 py-2 text-[13px]"
                   />
                   <TimePicker12Hour
@@ -3848,10 +3858,9 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
                       </button>
                     </div>
                   </div>
-                  <input
-                    type="date"
+                  <DateField
                     value={meetDate}
-                    onChange={(e) => setMeetDate(e.target.value)}
+                    onChange={setMeetDate}
                     required
                     className="w-full px-3 py-1.5 bg-white border border-slate-300 focus:border-blue-500 focus:outline-none rounded-md text-xs text-slate-900"
                   />

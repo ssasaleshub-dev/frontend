@@ -83,6 +83,7 @@ import { addCallResult } from '../utils/remarks';
 import { useOwnCallStatuses } from '../services/ownCallStatuses';
 import { CALL_RESULTS, lastCallResult, ownStatusValue, shownCallResult } from '../utils/callResult';
 import { formResponsesFromSheetRow } from '../utils/metaLead';
+import DateField from '../components/DateField';
 
 export interface ParsedLeadPreview {
   id: number;
@@ -2822,11 +2823,11 @@ export default function Leads() {
                   <div className="date-range">
                     <label>
                       From
-                      <input type="date" value={dateFrom} max={dateTo || undefined} onChange={(e) => setDateFrom(e.target.value)} />
+                      <DateField value={dateFrom} max={dateTo || undefined} onChange={setDateFrom} />
                     </label>
                     <label>
                       To
-                      <input type="date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} />
+                      <DateField value={dateTo} min={dateFrom || undefined} onChange={setDateTo} />
                     </label>
                   </div>
                 </>
@@ -3175,11 +3176,11 @@ export default function Leads() {
               <div className="date-range" role="group" aria-label="Lead date">
                 <label>
                   From
-                  <input type="date" value={dateFrom} max={dateTo || undefined} onChange={(e) => setDateFrom(e.target.value)} />
+                  <DateField value={dateFrom} max={dateTo || undefined} onChange={setDateFrom} />
                 </label>
                 <label>
                   To
-                  <input type="date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} />
+                  <DateField value={dateTo} min={dateFrom || undefined} onChange={setDateTo} />
                 </label>
                 {dateRangeOn && (
                   <button type="button" onClick={clearDateRange} className="text-xs font-medium text-blue-600 hover:underline cursor-pointer">
@@ -3426,10 +3427,9 @@ export default function Leads() {
                       {isColumnShown('followUpDate') && (
                       <th className="py-2 px-1.5 align-middle font-normal overflow-hidden border-r border-black/[0.04] last:border-r-0">
                         <div className="flex items-center gap-1 w-full min-w-0">
-                          <input
-                            type="date"
+                          <DateField
                             value={columnFilters.followUpDate}
-                            onChange={(e) => updateColumnFilter('followUpDate', e.target.value)}
+                            onChange={(value) => updateColumnFilter('followUpDate', value)}
                             aria-label="Filter by Follow-up Date"
                             className={`h-[30px] flex-1 min-w-0 px-2 rounded-md text-[12px] border transition-colors bg-white ${columnFilters.followUpDate
                                 ? 'border-blue-600 text-slate-900 font-semibold shadow-2xs'

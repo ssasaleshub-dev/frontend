@@ -356,7 +356,7 @@ export default function Board() {
               <span className="truncate">{nameOf(lead.assignedTo)}</span>
             </span>
           ) : (
-            <span className="font-semibold text-rose-500">No owner</span>
+            <span className="font-semibold text-rose-500">Not assigned</span>
           )}
         </div>
         <div className="mt-2 flex items-center justify-between text-[12px]" onClick={(e) => e.stopPropagation()}>

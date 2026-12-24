@@ -252,7 +252,7 @@ export default function LeadsSheet() {
       const newValue = nameOf(value) || 'Not assigned';
       save(lead, col, async () => {
         await crmService.assignLead(lead.id, value);
-        log(lead, 'ASSIGNMENT', 'Lead owner changed', `${oldValue} to ${newValue}`, { fieldChanged: 'assignedTo', oldValue, newValue });
+        log(lead, 'ASSIGNMENT', 'Responsible person changed', `${oldValue} to ${newValue}`, { fieldChanged: 'assignedTo', oldValue, newValue });
         return { assignedTo: value };
       });
     } else {
@@ -587,8 +587,8 @@ export default function LeadsSheet() {
           ))}
         </select>
         {admin && (
-          <select aria-label="Lead owner" className={barSelect} value={owner} onChange={onFilter(setOwner)}>
-            <option value="ALL">All owners</option>
+          <select aria-label="Responsible person" className={barSelect} value={owner} onChange={onFilter(setOwner)}>
+            <option value="ALL">All responsible persons</option>
             {ownerChoices.map((o) => (
               <option key={o.value} value={o.value.toLowerCase()}>
                 {o.label}

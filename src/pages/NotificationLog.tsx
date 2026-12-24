@@ -8,6 +8,7 @@ import {
   type NotificationLogQuery,
 } from '../services/api/notificationLogService';
 import ScheduledReminders from '../components/notificationLog/ScheduledReminders';
+import DateField from '../components/DateField';
 
 const PAGE_SIZE = 50;
 const EXPORT_LIMIT = 20000;
@@ -231,8 +232,8 @@ function SentMessages() {
         </div>
         {range === 'custom' && (
           <>
-            <input type="date" value={from} onChange={(e) => filter(() => setFrom(e.target.value))} className={control} aria-label="From date" />
-            <input type="date" value={to} onChange={(e) => filter(() => setTo(e.target.value))} className={control} aria-label="To date" />
+            <DateField value={from} onChange={(value) => filter(() => setFrom(value))} className={control} aria-label="From date" />
+            <DateField value={to} onChange={(value) => filter(() => setTo(value))} className={control} aria-label="To date" />
           </>
         )}
         <select value={channel} onChange={(e) => filter(() => setChannel(e.target.value))} className={control} aria-label="Channel">

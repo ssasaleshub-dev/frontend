@@ -20,7 +20,7 @@ const LeadOwnerField: React.FC<{
 
   return (
     <div className="relative w-full">
-      <select aria-label="Lead owner" className="w-full !pr-8" value={current} disabled={saving} onChange={(e) => onChange(e.target.value)}>
+      <select aria-label="Responsible person" className="w-full !pr-8" value={current} disabled={saving} onChange={(e) => onChange(e.target.value)}>
         <option value="">Not assigned</option>
         {current && !staff.some((s) => s.login === current) && <option value={current}>{current}</option>}
         {staff.map((s) => (

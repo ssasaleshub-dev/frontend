@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useCallback } from 'react';
-import { Clock, X } from 'lucide-react';
+import { Clock } from 'lucide-react';
 import { format12HourTime } from '../utils/dateTimeUtils';
+import PickerDialog from './PickerDialog';
 
 export interface TimePicker12HourProps {
   /**
@@ -165,29 +166,7 @@ export const TimePicker12Hour: React.FC<TimePicker12HourProps> = ({
 
       {/* ── Interactive Visual Clock Modal Dialog ── */}
       {isOpen && (
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/40 animate-in fade-in duration-150"
-          onClick={() => setIsOpen(false)}
-        >
-          <div
-            className="bg-white rounded-[24px] shadow-2xl border border-black/[0.08] p-4 sm:p-5 w-full max-w-[290px] flex flex-col items-center animate-in zoom-in-95 duration-150"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div className="flex items-center justify-between w-full mb-2.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#8e8e93]">
-                Time Picker (IST)
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsOpen(false)}
-                className="w-6 h-6 rounded-full bg-black/[0.05] hover:bg-black/[0.1] flex items-center justify-center text-[#8e8e93] hover:text-[#1d1d1f] transition-colors cursor-pointer"
-                aria-label="Close Clock"
-              >
-                <X size={13} strokeWidth={2.4} />
-              </button>
-            </div>
-
+        <PickerDialog title="Time Picker (IST)" doneLabel={`Done • ${display12h}`} onClose={() => setIsOpen(false)}>
             {/* Digital Time & AM/PM Banner */}
             <div className="flex items-center justify-between w-full bg-[#f5f5f7] rounded-[16px] p-2 mb-2 border border-black/[0.04]">
               <div className="flex items-center gap-1 pl-1">
@@ -276,7 +255,7 @@ export const TimePicker12Hour: React.FC<TimePicker12HourProps> = ({
                 onClick={handleSvgClockClick}
               >
                 {/* Clock face disk */}
-                <circle cx={CENTER} cy={CENTER} r="96" fill="#f5f5f7" stroke="rgba(0,0,0,0.05)" strokeWidth="1" />
+                <circle cx={CENTER} cy={CENTER} r="96" className="clock-face" fill="#f5f5f7" stroke="rgba(0,0,0,0.05)" strokeWidth="1" />
 
                 {/* Outer minute tick ring dots */}
                 {Array.from({ length: 60 }, (_, i) => {
@@ -301,16 +280,16 @@ export const TimePicker12Hour: React.FC<TimePicker12HourProps> = ({
                   y1={CENTER}
                   x2={handX}
                   y2={handY}
-                  stroke="#0071e3"
+                  className="clock-hand"
                   strokeWidth="2.5"
                   strokeLinecap="round"
                 />
 
                 {/* Hand Head Circle Highlighter */}
-                <circle cx={handX} cy={handY} r="14" fill="#0071e3" />
+                <circle cx={handX} cy={handY} r="14" className="clock-dot" />
 
                 {/* Center Pin */}
-                <circle cx={CENTER} cy={CENTER} r="3.5" fill="#0071e3" />
+                <circle cx={CENTER} cy={CENTER} r="3.5" className="clock-dot" />
               </svg>
 
               {/* 12 Clickable Number Badges (Overlayed for pixel-perfect tap hitboxes) */}
@@ -403,17 +382,7 @@ export const TimePicker12Hour: React.FC<TimePicker12HourProps> = ({
                 7 PM
               </button>
             </div>
-
-            {/* Confirmation Action Button */}
-            <button
-              type="button"
-              onClick={() => setIsOpen(false)}
-              className="w-full mt-3 py-2 rounded-full bg-[#0071e3] hover:bg-[#0077ED] text-white text-[12px] font-semibold shadow-xs transition-all active:scale-98 cursor-pointer"
-            >
-              Done • {display12h}
-            </button>
-          </div>
-        </div>
+        </PickerDialog>
       )}
     </>
   );

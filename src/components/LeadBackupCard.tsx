@@ -33,9 +33,10 @@ const dayLabel = (day: string) =>
   new Date(`${day}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** Super admin only: every night all leads are emailed as an Excel file to these addresses. */
-export default function LeadBackupCard() {
+export default function LeadBackupCard({ alwaysOpen = false }: { alwaysOpen?: boolean }) {
   const { showAlert } = useAlert();
-  const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const open = alwaysOpen || expanded;
   const [data, setData] = useState<BackupSettings | null>(null);
   const [failed, setFailed] = useState(false);
   const [email, setEmail] = useState('');
@@ -92,11 +93,13 @@ export default function LeadBackupCard() {
 
   return (
     <section className="card sec">
-      <div className="hd" style={{ cursor: 'pointer', borderBottom: open ? undefined : 'none' }} onClick={() => setOpen((o) => !o)}>
+      <div className="hd" style={{ cursor: alwaysOpen ? 'default' : 'pointer', borderBottom: open ? undefined : 'none' }} onClick={() => setExpanded((o) => !o)}>
         <h3>{TITLE}</h3>
-        <button type="button" className="lk" aria-expanded={open} aria-label="Show daily lead backup">
-          <ChevronDown size={18} style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
-        </button>
+        {!alwaysOpen && (
+          <button type="button" className="lk" aria-expanded={open} aria-label="Show daily lead backup">
+            <ChevronDown size={18} style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
+          </button>
+        )}
       </div>
       {open && !data && (
         <div className="bd">

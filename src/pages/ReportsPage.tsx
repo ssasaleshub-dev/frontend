@@ -27,6 +27,7 @@ import { ReportsSkeleton } from '../components/common/SkeletonLoader';
 import type { Lead } from '../types';
 import { formatIndianTime } from '../utils/dateTimeUtils';
 import { encryptLeadId } from '../utils/leadIdCrypto';
+import DateField from '../components/DateField';
 
 type TimeframePreset = 'TODAY' | 'WEEK' | 'MONTH' | 'CUSTOM';
 type ChartViewMode = 'AREA' | 'BAR' | 'CUMULATIVE';
@@ -594,17 +595,15 @@ export default function ReportsPage() {
             {timeframe === 'CUSTOM' && (
               <div className="flex items-center gap-1.5 text-xs text-slate-600">
                 <span>From:</span>
-                <input
-                  type="date"
+                <DateField
                   value={customStart}
-                  onChange={(e) => setCustomStart(e.target.value)}
+                  onChange={setCustomStart}
                   className="border border-slate-200 rounded px-2 py-0.5 text-xs bg-slate-50"
                 />
                 <span>To:</span>
-                <input
-                  type="date"
+                <DateField
                   value={customEnd}
-                  onChange={(e) => setCustomEnd(e.target.value)}
+                  onChange={setCustomEnd}
                   className="border border-slate-200 rounded px-2 py-0.5 text-xs bg-slate-50"
                 />
               </div>

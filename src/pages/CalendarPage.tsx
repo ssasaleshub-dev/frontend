@@ -25,7 +25,6 @@ import {
   Bell,
 } from 'lucide-react';
 import { BrandReminderIcon } from '../components/icons/BrandIcons';
-import TimePicker12Hour from '../components/TimePicker12Hour';
 import reminderNotificationService, {
   CalendarEvent,
   EventType,
@@ -36,6 +35,8 @@ import reminderNotificationService, {
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
 import { format12HourTime, IST_TIMEZONE, toLocalDateString } from '../utils/dateTimeUtils';
+import PickerDialog from '../components/PickerDialog';
+import ReminderForm from '../components/ReminderForm';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -761,130 +762,28 @@ export default function CalendarPage() {
         </div>
       </div>
 
-      {/* New Reminder / Event Modal (Clean Legacy CRM Bottom Sheet on Mobile) */}
+      {/* New reminder, in the style of the calendar and the clock */}
       {isModalOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/45 flex items-end sm:items-center justify-center sm:p-4"
-          onClick={() => setIsModalOpen(false)}
-        >
-          <div
-            className="bg-white w-full sm:max-w-lg max-h-[88vh] rounded-t-xl sm:rounded-lg shadow-lg border-t sm:border border-slate-200 flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 sm:zoom-in-95 duration-200"
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
+        <PickerDialog form title="New Reminder" onClose={() => setIsModalOpen(false)}>
+          <ReminderForm
+            title={formData.title}
+            date={formData.eventDate}
+            time={formData.eventTime}
+            onTitleChange={(title) => setFormData((prev) => ({ ...prev, title }))}
+            onDateChange={(eventDate) => setFormData((prev) => ({ ...prev, eventDate }))}
+            onTimeChange={(eventTime) => setFormData((prev) => ({ ...prev, eventTime }))}
+            remaining={getRemainingTimeInfo(formData.eventDate, formData.eventTime)}
+            saving={isSubmitting}
+            onSubmit={handleSaveEvent}
           >
-            {/* Header */}
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
-              <h2 className="text-sm font-semibold text-slate-900">
-                New Reminder
-              </h2>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
-                title="Close"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* Form Body */}
-            <form id="calendar-reminder-form" onSubmit={handleSaveEvent} className="flex-1 overflow-y-auto p-4 space-y-3.5">
-              <div>
-                <label className="block text-sm font-medium text-slate-800 mb-1.5">Remind me to</label>
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  value={formData.title}
-                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  placeholder="e.g. Call about visa documents"
-                  className="w-full h-11 px-3 bg-white border border-slate-300 focus:border-blue-500 focus:outline-none rounded-lg text-base sm:text-sm text-slate-900"
-                />
+            {saveError && (
+              <div className="p-2.5 rounded-md bg-red-50 text-red-700 border border-red-200 text-xs flex items-center gap-2">
+                <AlertCircle size={14} className="shrink-0" />
+                <span>{saveError}</span>
               </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-800 mb-1.5">Date</label>
-                <div className="flex flex-wrap items-center gap-2">
-                  {[
-                    { label: 'Today', offset: 0 },
-                    { label: 'Tomorrow', offset: 1 },
-                  ].map((opt) => {
-                    const day = new Date();
-                    day.setDate(day.getDate() + opt.offset);
-                    const value = toLocalDateString(day);
-                    return (
-                      <button
-                        key={opt.label}
-                        type="button"
-                        onClick={() => setFormData((prev) => ({ ...prev, eventDate: value }))}
-                        className={`h-11 px-4 rounded-lg text-sm font-medium border cursor-pointer ${
-                          formData.eventDate === value
-                            ? 'bg-blue-600 border-blue-600 text-white'
-                            : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                  <input
-                    type="date"
-                    required
-                    value={formData.eventDate}
-                    onChange={(e) => setFormData((prev) => ({ ...prev, eventDate: e.target.value }))}
-                    className="flex-1 min-w-[150px] h-11 px-3 bg-white border border-slate-300 focus:border-blue-500 focus:outline-none rounded-lg text-base sm:text-sm text-slate-900"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-800 mb-1.5">Time</label>
-                <TimePicker12Hour
-                  value={formData.eventTime}
-                  onChange={(t) => setFormData((prev) => ({ ...prev, eventTime: t }))}
-                  className="bg-white border-slate-300 px-3 py-2.5 text-sm rounded-lg"
-                />
-              </div>
-
-              {(() => {
-                const liveRem = getRemainingTimeInfo(formData.eventDate, formData.eventTime);
-                if (!liveRem) return null;
-                return (
-                  <p className={`text-xs ${liveRem.isPast ? 'text-amber-700' : 'text-slate-500'}`}>{liveRem.text}</p>
-                );
-              })()}
-
-              {saveError && (
-                <div className="p-2.5 rounded-md bg-red-50 text-red-700 border border-red-200 text-xs flex items-center gap-2">
-                  <AlertCircle size={14} className="shrink-0" />
-                  <span>{saveError}</span>
-                </div>
-              )}
-            </form>
-
-            {/* Footer */}
-            <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  form="calendar-reminder-form"
-                  disabled={isSubmitting || !formData.title.trim() || !!getRemainingTimeInfo(formData.eventDate, formData.eventTime)?.isPast}
-                  className="px-4 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md cursor-pointer disabled:opacity-50"
-                >
-                  {isSubmitting ? 'Saving...' : 'Set Reminder'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+            )}
+          </ReminderForm>
+        </PickerDialog>
       )}
 
       {/* Confirmation Modal */}

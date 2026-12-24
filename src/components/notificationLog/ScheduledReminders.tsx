@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import { notificationLogService, type ReminderPage, type ScheduledReminder } from '../../services/api/notificationLogService';
+import DateField from '../DateField';
 
 const PAGE_SIZE = 50;
 
@@ -104,10 +105,10 @@ export default function ScheduledReminders() {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1.5 text-[12px] text-[#6b6b70]">
-          From <input type="date" value={from} onChange={(e) => filter(() => setFrom(e.target.value))} className={control} />
+          From <DateField value={from} onChange={(value) => filter(() => setFrom(value))} className={control} />
         </label>
         <label className="flex items-center gap-1.5 text-[12px] text-[#6b6b70]">
-          To <input type="date" value={to} onChange={(e) => filter(() => setTo(e.target.value))} className={control} />
+          To <DateField value={to} onChange={(value) => filter(() => setTo(value))} className={control} />
         </label>
         <select value={status} onChange={(e) => filter(() => setStatus(e.target.value))} className={control} aria-label="Status">
           <option value="">Every status</option>

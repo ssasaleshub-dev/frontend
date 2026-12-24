@@ -25,13 +25,14 @@ import { leadNo } from '../utils/leadNumber';
 import { leadListState } from '../utils/leadListState';
 import { toISTDateKey } from '../utils/dateTimeUtils';
 import type { Lead } from '../types';
+import DateField from '../components/DateField';
 
 const PAGE = 40;
 const COLS_KEY = 'ssa_admin_leads_cols_v1';
 
 const COLUMNS = [
   { key: 'created', label: 'Created' },
-  { key: 'owner', label: 'Responsible' },
+  { key: 'owner', label: 'Responsible Person' },
   { key: 'stage', label: 'Stage' },
   { key: 'program', label: 'Program' },
   { key: 'comment', label: 'Comment' },
@@ -384,7 +385,7 @@ export default function AdminLeads() {
     try {
       await crmService.assignLead(lead.id, login);
       logAssign(lead, before, login);
-      if (!quiet) setToast(login ? `Assigned to ${nameOf(login)}` : 'Owner removed');
+      if (!quiet) setToast(login ? `Assigned to ${nameOf(login)}` : 'Responsible person removed');
       return true;
     } catch (e: any) {
       setLeads((all) => all.map((l) => (l.id === lead.id ? { ...l, assignedTo: before } : l)));
@@ -489,7 +490,7 @@ export default function AdminLeads() {
   };
 
   const downloadCampaignReport = () => {
-    const head = ['Campaign', 'Month', 'Leads', 'Not worked', 'In progress', 'Won', 'No owner', 'Win %'];
+    const head = ['Campaign', 'Month', 'Leads', 'Not worked', 'In progress', 'Won', 'Not assigned', 'Win %'];
     const rows = campaignRows.map((r) => [r.name, campMonth === 'ALL' ? 'All months' : monthLabel(campMonth), r.total, r.fresh, r.active, r.won, r.unassigned, r.total ? Math.round((r.won / r.total) * 100) + '%' : '0%']);
     const csv = [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
@@ -812,11 +813,11 @@ export default function AdminLeads() {
         </select>
         <label className="flex items-center gap-1.5 text-[12px] text-slate-500">
           From
-          <input type="date" aria-label="Created from" value={from} onChange={(e) => setFrom(e.target.value)} className={selectCls} />
+          <DateField aria-label="Created from" value={from} onChange={setFrom} className={selectCls} />
         </label>
         <label className="flex items-center gap-1.5 text-[12px] text-slate-500">
           To
-          <input type="date" aria-label="Created until" value={to} onChange={(e) => setTo(e.target.value)} className={selectCls} />
+          <DateField aria-label="Created until" value={to} onChange={setTo} className={selectCls} />
         </label>
         {filterActive && (
           <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#007aff] cursor-pointer">
@@ -841,7 +842,7 @@ export default function AdminLeads() {
                   </th>
                   <th className="py-3 pr-4">{sortHead('name', 'Full name')}</th>
                   {has('created') && <th className="py-3 pr-4">{sortHead('created', 'Created')}</th>}
-                  {has('owner') && <th className="py-3 pr-4">{sortHead('owner', 'Responsible')}</th>}
+                  {has('owner') && <th className="py-3 pr-4">{sortHead('owner', 'Responsible Person')}</th>}
                   {has('stage') && <th className="py-3 pr-4">{sortHead('stage', 'Stage')}</th>}
                   {has('program') && <th className="py-3 pr-4">Program</th>}
                   {has('comment') && <th className="py-3 pr-4">Comment</th>}
@@ -950,7 +951,7 @@ export default function AdminLeads() {
             className="h-9 rounded-lg border-0 bg-white/10 px-2 !py-0 !text-[13px] text-white focus:outline-none"
           >
             <option value="" className="text-slate-900">Assign to…</option>
-            <option value="__none" className="text-slate-900">Remove owner</option>
+            <option value="__none" className="text-slate-900">Remove responsible person</option>
             {staff.map((s) => (
               <option key={s.login} value={s.login} className="text-slate-900">
                 {s.name}
@@ -1055,7 +1056,7 @@ export default function AdminLeads() {
                     <th className="py-2 pr-3 text-right">Not worked</th>
                     <th className="py-2 pr-3 text-right">In progress</th>
                     <th className="py-2 pr-3 text-right">Won</th>
-                    <th className="py-2 pr-3 text-right">No owner</th>
+                    <th className="py-2 pr-3 text-right">Not assigned</th>
                     <th className="py-2 pr-3 text-right">Win %</th>
                     <th className="py-2" />
                   </tr>

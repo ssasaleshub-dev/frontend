@@ -986,11 +986,11 @@ export default function StaffProfile() {
           )}
           {show('notifications') && <NotificationAccessCard />}
 
-          {show('appearance') && <AppearanceCard />}
+          {show('appearance') && <AppearanceCard alwaysOpen={isWide} />}
 
-          {isAdmin && show('visibility') && <StaffLeadVisibilityCard />}
+          {isAdmin && show('visibility') && <StaffLeadVisibilityCard alwaysOpen={isWide} />}
 
-          {isSuperAdmin(user) && show('backup') && <LeadBackupCard />}
+          {isSuperAdmin(user) && show('backup') && <LeadBackupCard alwaysOpen={isWide} />}
 
           {show('tone') && (
           <>

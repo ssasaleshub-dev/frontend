@@ -70,8 +70,9 @@ function Row({ title, hint, children }: { title: string; hint?: string; children
 }
 
 /** Profile card: Light / Dark mode, Liquid Glass side panel and accent colour, like the macOS Appearance settings. */
-export default function AppearanceCard() {
-  const [open, setOpen] = useState(false);
+export default function AppearanceCard({ alwaysOpen = false }: { alwaysOpen?: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  const open = alwaysOpen || expanded;
   const [mode, setMode] = useState<ColorMode>(getSavedMode());
   const [glass, setGlass] = useState<GlassStyle>(getSavedGlass());
   const [color, setColor] = useState(getSavedThemeId());
@@ -79,11 +80,13 @@ export default function AppearanceCard() {
 
   return (
     <section className="card sec">
-      <div className="hd" style={{ cursor: 'pointer', borderBottom: open ? undefined : 'none' }} onClick={() => setOpen((o) => !o)}>
+      <div className="hd" style={{ cursor: alwaysOpen ? 'default' : 'pointer', borderBottom: open ? undefined : 'none' }} onClick={() => setExpanded((o) => !o)}>
         <h3>Appearance</h3>
-        <button type="button" className="lk" aria-expanded={open} aria-label="Show appearance options">
-          <ChevronDown size={18} style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
-        </button>
+        {!alwaysOpen && (
+          <button type="button" className="lk" aria-expanded={open} aria-label="Show appearance options">
+            <ChevronDown size={18} style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
+          </button>
+        )}
       </div>
       {open && (
         <div className="bd">

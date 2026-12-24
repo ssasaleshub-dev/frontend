@@ -2,11 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import axiosClient from '../services/api/axiosClient';
 import { useAlert } from '../context/AlertContext';
+import DateField from './DateField';
 
 /** Admin only: the date from which staff see leads. Older leads are hidden from staff, never deleted. */
-export default function StaffLeadVisibilityCard() {
+export default function StaffLeadVisibilityCard({ alwaysOpen = false }: { alwaysOpen?: boolean }) {
   const { showAlert } = useAlert();
-  const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const open = alwaysOpen || expanded;
   const [date, setDate] = useState('');
   const [saved, setSaved] = useState('');
   const [saving, setSaving] = useState(false);
@@ -44,11 +46,13 @@ export default function StaffLeadVisibilityCard() {
 
   return (
     <section className="card sec">
-      <div className="hd" style={{ cursor: 'pointer', borderBottom: open ? undefined : 'none' }} onClick={() => setOpen((o) => !o)}>
+      <div className="hd" style={{ cursor: alwaysOpen ? 'default' : 'pointer', borderBottom: open ? undefined : 'none' }} onClick={() => setExpanded((o) => !o)}>
         <h3>Staff lead visibility</h3>
-        <button type="button" className="lk" aria-expanded={open} aria-label="Show staff lead visibility">
-          <ChevronDown size={18} style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
-        </button>
+        {!alwaysOpen && (
+          <button type="button" className="lk" aria-expanded={open} aria-label="Show staff lead visibility">
+            <ChevronDown size={18} style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
+          </button>
+        )}
       </div>
       {open && (
         <div className="bd">
@@ -56,11 +60,10 @@ export default function StaffLeadVisibilityCard() {
             Staff only see leads created on or after this date. Older leads are hidden from staff, not deleted. Admins always see every lead.
           </p>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <input
-              type="date"
+            <DateField
               aria-label="Show staff leads from this date"
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={setDate}
               style={{ height: 36, padding: '0 10px', borderRadius: 8, border: '1px solid var(--line, #e3e6ea)', background: 'var(--card, #fff)', color: 'var(--text, #172B4D)' }}
             />
             <button type="button" className="b" disabled={saving || date === saved} onClick={() => save(date)}>

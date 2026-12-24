@@ -10,6 +10,7 @@ import {
   newCondition,
   optionsFor,
 } from './boardEngine';
+import DateField from '../DateField';
 
 const selectClass =
   'h-9 rounded-lg border border-slate-200 bg-white px-2 text-[13px] text-slate-800 focus:outline-none focus:border-blue-500 !py-0 !text-[13px]';
@@ -121,21 +122,19 @@ function ValueEditor({
     }
     return (
       <div className="flex items-center gap-2">
-        <input
-          type="date"
+        <DateField
           aria-label="Date"
           value={condition.values[0] || ''}
-          onChange={(e) => onChange([e.target.value, condition.values[1] || ''])}
+          onChange={(value) => onChange([value, condition.values[1] || ''])}
           className={inputClass}
         />
         {condition.op === 'between' && (
           <>
             <span className="text-xs text-slate-500">and</span>
-            <input
-              type="date"
+            <DateField
               aria-label="Until date"
               value={condition.values[1] || ''}
-              onChange={(e) => onChange([condition.values[0] || '', e.target.value])}
+              onChange={(value) => onChange([condition.values[0] || '', value])}
               className={inputClass}
             />
           </>
