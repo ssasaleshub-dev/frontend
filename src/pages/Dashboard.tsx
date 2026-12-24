@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { Capacitor } from '@capacitor/core';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -11,7 +10,7 @@ import AdminDashboardView from '../components/dashboard/AdminDashboardView';
 import StaffDashboardView from '../components/dashboard/StaffDashboardView';
 import { DashboardSkeleton } from '../components/common/SkeletonLoader';
 import crmService from '../services/api/crmService';
-import { readSavedLeads, rememberAnalytics } from '../services/savedLeads';
+import { readHomeCounts, readSavedLeads, rememberAnalytics, saveHomeCounts } from '../services/savedLeads';
 import { formatIndianDate, formatIndianTime, toISTDateKey } from '../utils/dateTimeUtils';
 import {
   PLATFORMS,
@@ -29,7 +28,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
 import { Lead, LeadAnalytics } from '../types';
-import { encryptLeadId, formatMaskedLeadRef } from '../utils/leadIdCrypto';
+import { encryptLeadId } from '../utils/leadIdCrypto';
 
 const leadDay = (l: Lead) => toISTDateKey(l.createdTime || l.createdDate || l.createdAt);
 
@@ -41,6 +40,9 @@ export default function Dashboard() {
   const isAdmin = checkIsAdmin(currentUser);
 
   const [allLeads, setAllLeads] = useState<Lead[]>([]);
+  // The newest leads, shown while the rest is still downloading
+  const [firstLeads, setFirstLeads] = useState<Lead[] | null>(null);
+  const moreLeadsComing = firstLeads !== null && allLeads === firstLeads;
   const [analytics, setAnalytics] = useState<LeadAnalytics | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -74,10 +76,13 @@ export default function Dashboard() {
     const filterToUse = effectiveDesk !== 'ALL' ? effectiveDesk : undefined;
     // Staff home shows only numbers: one small request, no lead rows are downloaded
     if (!isAdmin) {
+      setAnalytics((now) => now || readHomeCounts());
       try {
         const res = await crmService.getLeadAnalytics(undefined);
-        if (res) setAnalytics(res);
-        else setError('Could not load your numbers. Check your internet and tap Retry.');
+        if (res) {
+          setAnalytics(res);
+          saveHomeCounts(res);
+        } else setError('Could not load your numbers. Check your internet and tap Retry.');
       } catch (err: any) {
         setError(err?.message || 'Could not load your numbers. Check your internet and tap Retry.');
       } finally {
@@ -88,24 +93,21 @@ export default function Dashboard() {
     try {
       const download = Promise.allSettled([
         crmService.getLeadAnalytics(filterToUse),
-        // Phone app: only the newest 20 leads for the home page (other pages load their own data).
-        // Website: the first page shows at once and the rest is added when it arrives.
-        Capacitor.isNativePlatform()
-          ? crmService.getFirstLeads(filterToUse)
-          : crmService.getDetailedLeads(filterToUse, (firstPage) => {
-              setAllLeads((now) => (now.length > firstPage.length ? now : firstPage));
-              setLoading(false);
-            }),
+        // Always every program (the tabs show a total for each); the chosen program is picked out below.
+        // The first page shows at once and the rest is added when it arrives.
+        crmService.getDetailedLeads(undefined, (firstPage) => {
+          setFirstLeads(firstPage);
+          setAllLeads((now) => (now.length > firstPage.length ? now : firstPage));
+          setLoading(false);
+        }),
       ]);
       // Until the new list is here, show the last one instead of an empty page
       let downloaded = false;
-      if (!filterToUse) {
-        readSavedLeads().then((saved) => {
-          if (!saved || downloaded) return;
-          setAllLeads((now) => (now.length ? now : saved.leads));
-          if (saved.analytics) setAnalytics((now) => now || saved.analytics || null);
-        });
-      }
+      readSavedLeads().then((saved) => {
+        if (!saved || downloaded) return;
+        setAllLeads((now) => (now.length >= saved.leads.length ? now : saved.leads));
+        if (saved.analytics && !filterToUse) setAnalytics((now) => now || saved.analytics || null);
+      });
       const [analyticsRes, leadsRes] = await download;
       downloaded = true;
 
@@ -116,7 +118,7 @@ export default function Dashboard() {
       if (leadsRes.status === 'fulfilled' && Array.isArray(leadsRes.value)) {
         setAllLeads(leadsRes.value);
       } else {
-        setError('Could not load your leads. Check your internet and tap Retry.');
+        setError('Could not load all leads, so numbers here may not be complete. Check your internet and tap Retry.');
       }
     } catch (err: any) {
       setError(err?.message || 'Failed to fetch candidate inquiries');
@@ -291,7 +293,7 @@ export default function Dashboard() {
 
     // Each lead's day is worked out once, not again for every bar
     const leadsByDay = new Map<string, Lead[]>();
-    for (const lead of allLeads) {
+    for (const lead of displayLeads) {
       const day = leadDay(lead);
       const sameDay = leadsByDay.get(day);
       if (sameDay) sameDay.push(lead);
@@ -401,7 +403,7 @@ export default function Dashboard() {
       totalWonThisWeek,
       weeklyConversionRate,
     };
-  }, [allLeads]);
+  }, [displayLeads]);
 
   const handleQuickStatusUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -440,6 +442,12 @@ export default function Dashboard() {
         </div>
       )}
 
+
+      {isAdmin && moreLeadsComing && !error && (
+        <p className="text-xs text-[#6c6c70]" role="status">
+          Loading all leads. The numbers will update in a moment.
+        </p>
+      )}
 
       {/* ── Role-Specific High-Productivity Views or Skeleton Loader ── */}
       {!isAdmin ? (

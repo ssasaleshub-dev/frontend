@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import DotsLoader from '../components/common/DotsLoader';
@@ -88,7 +88,9 @@ import { formatIndianDateTime, formatIndianDate, toLocalDateString } from '../ut
 import { formatCurrencyDisplay, getLeadSourceLabel, isAcademicScore, formatAcademicScore } from '../utils/formatUtils';
 import { parseFormResponses, humanizeAnswer, getAttributionRows, getOriginLabel, getInstagramDmRecipientId } from '../utils/metaLead';
 import { Lead, LeadActivity } from '../types';
-import { encryptLeadId, decryptLeadId, formatMaskedLeadRef } from '../utils/leadIdCrypto';
+import { leadNo, leadNoMatches } from '../utils/leadNumber';
+import { encryptLeadId, decryptLeadId } from '../utils/leadIdCrypto';
+import { pickListedLeads, type LeadListState } from '../utils/leadListState';
 
 type RelatedView = 'notes' | 'activity' | 'emails' | 'calls' | 'documents' | null;
 
@@ -1477,53 +1479,84 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
       .catch(() => { });
   }, [lead?.id, lead?.phoneNumber, lead?.email]);
 
+  /** Copies the details first; the duplicate is deleted only after every copy was saved on the server. */
   const handleMergeDuplicate = async (dupLead: Lead) => {
     if (!lead || !dupLead) return;
+    if (!isAdmin) {
+      showAlert({ title: 'Merge leads', message: 'Only an admin can merge leads. Please ask your admin.' });
+      return;
+    }
     setMergingLead(true);
+    let step = 'read both leads';
     try {
-      // 1. Combine notes if duplicate has any notes
-      let combinedNotes = lead.notes || '';
-      if (dupLead.notes && dupLead.notes.trim()) {
-        const dupStamp = dupLead.createdTime ? new Date(dupLead.createdTime).toLocaleDateString() : 'Previous Record';
-        combinedNotes = `${combinedNotes ? combinedNotes + '\n\n' : ''}--- Merged Notes from Duplicate Record #${dupLead.id} (${dupStamp}) ---\n${dupLead.notes}`;
-        await crmService.patchLead(lead.id, { notes: combinedNotes }).catch(() => { });
-        setLead((prev) => (prev ? { ...prev, notes: combinedNotes } : prev));
+      // The newest version of both, so a note somebody added in the meantime is not lost
+      const [keep, dup] = await Promise.all([
+        crmService.getDetailedLeadById(lead.id),
+        crmService.getDetailedLeadById(dupLead.id),
+      ]);
+      if (!keep?.id || !dup?.id) throw new Error('One of the two leads was not found.');
+
+      step = 'copy the notes';
+      let notes = keep.notes || '';
+      const dupNotes = (dup.notes || '').trim();
+      // Already there when a first try stopped halfway
+      if (dupNotes && !notes.includes(dupNotes)) {
+        const number = leadNo(dup) && ` (Lead No ${leadNo(dup)})`;
+        const day = formatIndianDate(dup.createdTime || dup.createdAt, { fallback: 'no date' });
+        notes = `${notes ? notes + '\n\n' : ''}--- Merged Notes from Duplicate Record${number} (${day}) ---\n${dupNotes}`;
+        const saved = await crmService.patchLead(keep.id, { notes });
+        if (!(saved?.notes || '').includes(dupNotes)) throw new Error('The server did not save the notes.');
       }
 
-      // 2. Transfer missing data if primary lead was missing email or location
-      const updatesToPatch: any = {};
-      if (!lead.email && dupLead.email) updatesToPatch.email = dupLead.email;
-      if (!lead.city && dupLead.city) updatesToPatch.city = dupLead.city;
-      if (Object.keys(updatesToPatch).length > 0) {
-        await crmService.patchLead(lead.id, updatesToPatch).catch(() => { });
-        setLead((prev) => (prev ? { ...prev, ...updatesToPatch } : prev));
+      step = 'copy the email and city';
+      const contact: { email?: string; location?: string } = {};
+      if (!keep.email && dup.email) contact.email = dup.email;
+      if (!(keep.city || keep.location) && (dup.city || dup.location)) contact.location = dup.city || dup.location;
+      if (Object.keys(contact).length > 0) {
+        if (!keep.customerId) throw new Error('This lead has no contact record.');
+        await crmService.patchCustomer(keep.customerId, { id: Number(keep.customerId), ...contact } as any);
       }
 
-      // 3. Log merge activity
-      leadActivityService.logActivity(lead.id, {
+      step = 'copy the budget and payment';
+      const money: Record<string, any> = {};
+      const unpaid = (l: Lead) => !l.paymentStatus || String(l.paymentStatus).toUpperCase() === 'UNPAID';
+      if (unpaid(keep) && !unpaid(dup)) money.paymentStatus = dup.paymentStatus;
+      if (!keep.paymentDetails && dup.paymentDetails) money.paymentDetails = dup.paymentDetails;
+      if (!keep.budgetRange && dup.budgetRange) money.budgetRange = dup.budgetRange;
+      if (!keep.closingDate && dup.closingDate) money.closingDate = dup.closingDate;
+      if (Object.keys(money).length > 0) await crmService.upsertLeadPreference(keep, money);
+
+      step = 'delete the duplicate';
+      await crmService.deleteLead(dup.id);
+
+      leadActivityService.logActivity(keep.id, {
         userName: currentUser?.login || currentUser?.firstName || 'Counselor',
         userRole: currentUser?.authorities?.[0],
         actionType: 'DATA_MODIFY',
         title: 'Duplicate Candidate Merged',
-        description: `Merged duplicate record #${dupLead.id} (${dupLead.customerName || 'Candidate'}) into this primary profile.`,
+        description: `Merged duplicate record${leadNo(dup) && ` (Lead No ${leadNo(dup)})`} (${dup.customerName || 'Candidate'}) into this primary profile.`,
       });
 
-      // 4. Delete the duplicate lead record
-      await crmService.deleteLead(dupLead.id);
-
-      // 5. Update local state & notify listeners
-      setDuplicateLeads((prev) => prev.filter((d) => String(d.id) !== String(dupLead.id)));
+      setLead((prev) =>
+        prev
+          ? { ...prev, notes, ...money, ...(contact.email && { email: contact.email }), ...(contact.location && { city: contact.location, location: contact.location }) }
+          : prev
+      );
+      setDuplicateLeads((prev) => prev.filter((d) => String(d.id) !== String(dup.id)));
       setShowMergeModal(false);
       window.dispatchEvent(new CustomEvent('crm-data-updated'));
 
       showAlert({
         title: 'Merge Successful',
-        message: `Candidate record #${dupLead.id} was merged and consolidated into this profile.`,
+        message: `${dup.customerName || 'The duplicate'} was merged into this profile.`,
       });
     } catch (err: any) {
       showAlert({
-        title: 'Merge Failed',
-        message: err?.message || 'Could not merge duplicate records.',
+        title: 'Merge stopped',
+        message:
+          step === 'delete the duplicate'
+            ? `The details were copied, but the duplicate may not be deleted. Refresh and check before you try again. ${err?.message || ''}`
+            : `Could not ${step}, so the duplicate was not deleted. Please try again. ${err?.message || ''}`,
       });
     } finally {
       setMergingLead(false);
@@ -2001,6 +2034,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
                     </span>
                   </h1>
                   <div className="sub">
+                    {leadNo(lead) && <strong>Lead No {leadNo(lead)} · </strong>}
                     {lead.city || lead.location || 'Location'} · Inquired on {formatIndianDateTime(lead.createdTime || (lead as any).createdAt, { fallback: 'Recent' })}
                   </div>
                 </div>
@@ -3270,7 +3304,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
                   >
                     {duplicateLeads.map((dup) => (
                       <option key={dup.id} value={dup.id}>
-                        #{dup.id} - {dup.customerName || dup.fullName} ({dup.phoneNumber || dup.email})
+                        {leadNo(dup)} {dup.customerName || dup.fullName || 'Candidate'} ({dup.phoneNumber || dup.email}) · {formatIndianDateTime(dup.createdTime || dup.createdAt, { fallback: 'No date' })}
                       </option>
                     ))}
                   </select>
@@ -3281,7 +3315,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
                   const stageOf = (l: any) => LEAD_STATUSES[l.status || '']?.label || nice(l.status);
                   const card = (l: any, keep: boolean) => (
                     <div className={`min-w-0 rounded-xl p-3 ${keep ? 'border-2 border-slate-900' : 'border border-slate-200'}`}>
-                      <div className="text-[12px] font-medium text-slate-500">{keep ? 'Keep' : 'Delete'} · #{l.id}</div>
+                      <div className="text-[12px] font-medium text-slate-500">{keep ? 'Keep' : 'Delete'} · {leadNo(l) && `Lead No ${leadNo(l)} · `}{formatIndianDateTime(l.createdTime || l.createdAt, { fallback: 'No date' })}</div>
                       <div className="mt-1 break-words text-[15px] font-semibold text-slate-900">{l.customerName || l.fullName || '—'}</div>
                       <dl className="mt-2 space-y-1.5 text-[13px]">
                         {([
@@ -3311,7 +3345,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
                 })()}
 
                 <p className="mt-3 text-center text-[12px] text-slate-400">
-                  Notes are copied into the lead you keep. This cannot be undone.
+                  Notes, and any missing email, city, budget or payment, are copied into the lead you keep. The other lead's activity history and reminders are deleted. This cannot be undone.
                 </p>
               </div>
 
@@ -3564,6 +3598,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
           onClose={() => setShowReminderModal(false)}
           candidateId={resolvedLeadId || lead.id}
           candidateName={lead.customerName || lead.fullName || 'Candidate'}
+          candidateNumber={leadNo(lead) && `Lead No ${leadNo(lead)}`}
           assignedStaff={lead.assignedTo || (currentUser as any)?.login}
           onReminderSaved={() => {
             const targetId = resolvedLeadId || lead.id;
@@ -3594,7 +3629,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
                   Schedule Google Meet
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  {lead.customerName || lead.fullName || 'Candidate'} · {formatMaskedLeadRef(lead.id)}
+                  {lead.customerName || lead.fullName || 'Candidate'} · {leadNo(lead)}
                 </p>
               </div>
               <button
@@ -3930,19 +3965,22 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
 export default function CandidateDetail() {
   const { id: rawParamId } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const { user: currentUser } = useAuth();
   const isAdmin = checkIsAdmin(currentUser);
   const resolvedLeadId = decryptLeadId(rawParamId);
+  // Set when the lead was opened from a filtered page: the left list then shows only those leads
+  const listIds = (location.state as LeadListState | null)?.listIds;
 
   // Silently and immediately replace open numeric database ID with encrypted token in the URL bar
   useEffect(() => {
     if (rawParamId && resolvedLeadId) {
       const encrypted = encryptLeadId(resolvedLeadId);
       if (rawParamId !== encrypted) {
-        navigate(`/leads/${encrypted}`, { replace: true });
+        navigate(`/leads/${encrypted}`, { replace: true, state: location.state });
       }
     }
-  }, [rawParamId, resolvedLeadId, navigate]);
+  }, [rawParamId, resolvedLeadId, navigate, location.state]);
 
   const [desktopSlot, setDesktopSlot] = useState<HTMLElement | null>(null);
   const openViewRef = useRef<RelatedView>(null);
@@ -3952,6 +3990,16 @@ export default function CandidateDetail() {
   const [switcherLeads, setSwitcherLeads] = useState<Lead[]>([]);
   const [listLoaded, setListLoaded] = useState<boolean>(false);
   const [switcherQuery, setSwitcherQuery] = useState<string>('');
+  const listedLeads = useMemo(() => (listIds ? pickListedLeads(switcherLeads, listIds) : switcherLeads), [switcherLeads, listIds]);
+  const listRef = useRef<HTMLDivElement>(null);
+  // A lead opened from a later page of the list is further down: bring its row into view
+  useEffect(() => {
+    const box = listRef.current;
+    const row = box?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!box || !row) return;
+    const gap = row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    if (gap < 0 || gap + row.offsetHeight > box.clientHeight) box.scrollTop += gap - box.clientHeight / 3;
+  }, [resolvedLeadId, listLoaded]);
   useEffect(() => {
     let alive = true;
     const load = () =>
@@ -4012,28 +4060,30 @@ export default function CandidateDetail() {
             aria-label="Other leads"
           >
             <div className="border-b border-[#e3e6ea] px-3 py-3">
-              <div className="mb-2 text-[14px] font-semibold text-[#172B4D]">Leads</div>
+              <div className="mb-2 text-[14px] font-semibold text-[#172B4D]">{listIds ? `Leads (${listedLeads.length})` : 'Leads'}</div>
               <input
                 type="search"
                 aria-label="Search leads"
-                title="Search name or phone"
+                title="Search name, phone or lead number"
                 value={switcherQuery}
                 onChange={(e) => setSwitcherQuery(e.target.value)}
                 className="w-full rounded-md border border-[#e3e6ea] bg-[#f4f5f7] px-2.5 py-1.5 text-[13px]"
               />
             </div>
-            <div className="flex-1 overflow-y-auto">
+            <div ref={listRef} className="flex-1 overflow-y-auto">
               {(() => {
+                const openAt = listedLeads.findIndex((l) => String(l.id) === String(resolvedLeadId));
                 const q = switcherQuery.trim().toLowerCase();
-                const list = switcherLeads
+                const list = listedLeads
                   .filter(
                     (l) =>
                       !q ||
+                      leadNoMatches(l, q) ||
                       (l.customerName || '').toLowerCase().includes(q) ||
                       (l.phoneNumber || '').replace(/\D/g, '').includes(q.replace(/\D/g, '') || '\u0000') ||
                       (l.phoneNumber || '').toLowerCase().includes(q)
                   )
-                  .slice(0, 150);
+                  .slice(0, Math.max(150, openAt + 50));
                 if (list.length === 0) {
                   return <div className="px-3 py-6 text-center text-[13px] text-slate-400">No leads found</div>;
                 }
@@ -4044,14 +4094,18 @@ export default function CandidateDetail() {
                     <button
                       key={l.id}
                       type="button"
-                      onClick={() => !isCur && navigate(`/leads/${encryptLeadId(l.id as any)}`)}
+                      aria-current={isCur ? 'true' : undefined}
+                      onClick={() => !isCur && navigate(`/leads/${encryptLeadId(l.id as any)}`, { state: listIds ? { listIds } : undefined })}
                       className={`flex w-full items-center gap-2.5 border-b border-slate-100 px-3 py-2.5 text-left ${isCur ? 'bg-[#e7f0ff]' : 'hover:bg-slate-50'}`}
                     >
                       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0866ff] text-[14px] font-semibold text-white">
                         {name.charAt(0).toUpperCase()}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13.5px] font-semibold text-[#172B4D]">{name}</span>
+                        <span className="flex items-baseline gap-2">
+                          <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-[#172B4D]">{name}</span>
+                          {leadNo(l) && <span className="shrink-0 text-[11.5px] font-medium text-slate-500">{leadNo(l)}</span>}
+                        </span>
                         <span className="block truncate text-[12px] text-slate-500">
                           {(LEAD_STATUSES[l.status || '']?.label || 'New Lead')} · {l.phoneNumber || '—'}
                         </span>

@@ -11,7 +11,8 @@ import {
 } from 'lucide-react';
 import { Lead } from '../../types';
 import { LEAD_STATUSES } from '../../config/constants';
-import { encryptLeadId, formatMaskedLeadRef } from '../../utils/leadIdCrypto';
+import { encryptLeadId } from '../../utils/leadIdCrypto';
+import { leadNo } from '../../utils/leadNumber';
 import { formatIndianDate } from '../../utils/dateTimeUtils';
 import StaffTodayPanel from './StaffTodayPanel';
 import StatusLists from './StatusLists';
@@ -186,7 +187,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
 
   const renderRecentCard = (lead: Lead) => {
     const cleanPhone = (lead.phoneNumber || '').replace(/[^0-9]/g, '');
-    const cleanName = (lead.customerName || `Candidate #${formatMaskedLeadRef(lead.id)}`)
+    const cleanName = (lead.customerName || `Candidate ${leadNo(lead)}`)
       .replace(/[\uFFFD\uFFFE\uFFFF]/g, '')
       .trim();
 
@@ -381,7 +382,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
               const cleanPhone = (lead.phoneNumber || '').replace(/[^0-9]/g, '');
               const statusKey = (lead.status || 'CREATED').toUpperCase();
               const stageLabel = (lead.status && LEAD_STATUSES[lead.status]?.label) || lead.status || 'New Lead';
-              const cleanName = (lead.customerName || `Candidate #${formatMaskedLeadRef(lead.id)}`)
+              const cleanName = (lead.customerName || `Candidate ${leadNo(lead)}`)
                 .replace(/[\uFFFD\uFFFE\uFFFF]/g, '')
                 .trim();
               const city = lead.city || lead.location;
@@ -475,7 +476,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                     label: lead.status || 'New Lead',
                     color: 'bg-slate-100 text-slate-700',
                   };
-                  const cleanName = (lead.customerName || `Candidate #${formatMaskedLeadRef(lead.id)}`)
+                  const cleanName = (lead.customerName || `Candidate ${leadNo(lead)}`)
                     .replace(/[\uFFFD\uFFFE\uFFFF]/g, '')
                     .trim();
 

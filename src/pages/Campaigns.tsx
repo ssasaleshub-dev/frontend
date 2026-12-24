@@ -23,7 +23,8 @@ import {
   LEAD_STATUSES,
 } from '../config/constants';
 import { getLeadSourceLabel, LeadSourceLabelKind } from '../utils/formatUtils';
-import { encryptLeadId, formatMaskedLeadRef } from '../utils/leadIdCrypto';
+import { encryptLeadId } from '../utils/leadIdCrypto';
+import { leadNo } from '../utils/leadNumber';
 import { formatIndianDateTime } from '../utils/dateTimeUtils';
 
 interface CampaignItem {
@@ -564,7 +565,7 @@ export default function Campaigns() {
         const name = (l.customerName || '').toLowerCase();
         const phone = (l.phoneNumber || '').toLowerCase();
         const city = (l.city || l.location || '').toLowerCase();
-        return name.includes(q) || phone.includes(q) || city.includes(q);
+        return leadNo(l).toLowerCase().includes(q) || name.includes(q) || phone.includes(q) || city.includes(q);
       });
     }
     return list.sort((a, b) => {
@@ -724,6 +725,7 @@ export default function Campaigns() {
                       <div className="tx">
                         <div className="tt">{cleanName}</div>
                         <div className="sb">
+                          {leadNo(lead) && `${leadNo(lead)} · `}
                           {lead.phoneNumber || 'No phone'}
                           {(lead.city || lead.location) ? ` · ${lead.city || lead.location}` : ''}
                         </div>

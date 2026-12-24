@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import { Lead } from '../../types';
 import { PLATFORMS, LEAD_STATUSES } from '../../config/constants';
-import { encryptLeadId, formatMaskedLeadRef } from '../../utils/leadIdCrypto';
+import { encryptLeadId } from '../../utils/leadIdCrypto';
+import { leadNo } from '../../utils/leadNumber';
 import { formatIndianDate, formatIndianTime } from '../../utils/dateTimeUtils';
 import CrmAnalyticsSection from '../analytics/CrmAnalyticsSection';
 
@@ -245,7 +246,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
           }`}
         >
-          Work Visa ({allLeads.filter((l) => (l.visaType || '').toUpperCase().includes('WORK')).length})
+          Work Visa ({metrics.workVisaCount})
         </button>
         <button
           type="button"
@@ -256,7 +257,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
           }`}
         >
-          Study Visa ({allLeads.filter((l) => (l.visaType || '').toUpperCase().includes('STUDY')).length})
+          Study Visa ({metrics.studyVisaCount})
         </button>
         <button
           type="button"
@@ -267,7 +268,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
           }`}
         >
-          Other Visa ({allLeads.filter((l) => !((l.visaType || '').toUpperCase().includes('WORK') || (l.visaType || '').toUpperCase().includes('STUDY'))).length})
+          Other Visa ({metrics.otherVisaCount})
         </button>
       </div>
 
@@ -502,7 +503,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <div className="divide-y divide-black/[0.06]">
                   {visibleTodayLeads.map((lead) => {
                     const cleanPhone = (lead.phoneNumber || '').replace(/[^0-9]/g, '');
-                    const cleanName = (lead.customerName || `Candidate #${formatMaskedLeadRef(lead.id)}`)
+                    const cleanName = (lead.customerName || `Candidate ${leadNo(lead)}`)
                       .replace(/[\uFFFD\uFFFE\uFFFF]/g, '')
                       .trim();
 
@@ -633,7 +634,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       {/* ── Pure SVG CRM Analytics Section (Admin Only: Leads Over Time, Sources, Funnel, Visa, Demographics) ── */}
       <CrmAnalyticsSection
         total={metrics.total}
-        allLeads={allLeads}
+        allLeads={displayLeads}
         metrics={metrics}
         leadsByVisaType={leadsByVisaType}
       />
@@ -963,7 +964,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       </div>
 
       {/* ── Staff work progress (admin only) ── */}
-      <StaffWorkProgress leads={allLeads} />
+      <StaffWorkProgress leads={displayLeads} />
     </div>
   );
 };

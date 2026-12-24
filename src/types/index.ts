@@ -16,6 +16,7 @@ export interface User {
 
 export interface LeadDetailedDTO {
   id: number | string;
+  leadNumber?: number;           // Shown to people, starts at 1001; not the database id
   externalId?: string;
   createdTime?: string;          // ISO Date
   isOrganic?: boolean;

@@ -1,4 +1,5 @@
 import { CANONICAL_LEAD_STATUSES, visaTypeLabel } from '../../config/constants';
+import { leadNo } from '../../utils/leadNumber';
 import { saveUserSetting } from '../../services/userSettings';
 import { getLeadSourceLabel } from '../../utils/formatUtils';
 import { toISTDateKey } from '../../utils/dateTimeUtils';
@@ -197,7 +198,7 @@ export function applyFilters(leads: Lead[], conditions: Condition[], search: str
   const q = search.trim().toLowerCase();
   return leads.filter((lead) => {
     if (q) {
-      const hay = [lead.customerName, lead.phoneNumber, lead.email, lead.city, lead.campaignName, lead.assignedTo]
+      const hay = [lead.customerName, leadNo(lead), lead.phoneNumber, lead.email, lead.city, lead.campaignName, lead.assignedTo]
         .map(clean)
         .join(' ')
         .toLowerCase();

@@ -351,10 +351,22 @@ class ReminderNotificationService {
   private leadsById = new Map<string, any>();
   private leadsByName = new Map<string, any[]>();
   private lastLeadsIndexTime = 0;
+  private leadsIndexLogin = '';
   private inFlightLeadsIndex: Promise<void> | null = null;
+
+  /** Another person signed in on this device: forget the leads of the one before. */
+  private dropLeadsIndexOfOtherUser(): void {
+    const login = String(this.getCurrentUserObj()?.login || '').toLowerCase();
+    if (login === this.leadsIndexLogin) return;
+    this.leadsIndexLogin = login;
+    this.leadsById.clear();
+    this.leadsByName.clear();
+    this.lastLeadsIndexTime = 0;
+  }
 
   public indexLeadsForRoleCheck(leads: any[]): void {
     if (!Array.isArray(leads)) return;
+    this.dropLeadsIndexOfOtherUser();
     for (const lead of leads) {
       if (!lead) continue;
       if (lead.id != null) {
@@ -384,7 +396,8 @@ class ReminderNotificationService {
     this.inFlightLeadsIndex = (async () => {
       try {
         const crmModule = await import('./api/crmService');
-        const detailed = await crmModule.default.getDetailedLeads();
+        // Only the newest leads matter for checking new-lead alerts: one small request, not the whole list
+        const detailed = await crmModule.default.getFirstLeads(undefined, 200);
         if (Array.isArray(detailed) && detailed.length > 0) {
           this.indexLeadsForRoleCheck(detailed);
           return;
@@ -411,6 +424,7 @@ class ReminderNotificationService {
     if (!n) return false;
     const user = this.getCurrentUserObj();
     if (!user || isAdmin(user)) return true;
+    this.dropLeadsIndexOfOtherUser();
 
     const currentLogin = String(user.login || '').toLowerCase().trim();
     const authorities: string[] = user.authorities || [];
@@ -680,10 +694,8 @@ class ReminderNotificationService {
 
     const fetchPromise = (async () => {
       try {
-        const [serverNotifs] = await Promise.all([
-          notificationApiService.getNotifications(targetUser),
-          this.ensureLeadsRoleIndexLoaded(),
-        ]);
+        // No lead list is downloaded here: the server already sends each person only their own notifications
+        const serverNotifs = await notificationApiService.getNotifications(targetUser);
         if (Array.isArray(serverNotifs)) {
           this.lastFetchNotificationsTime = Date.now();
           // 1. Process server notifications and track current active server IDs
@@ -771,7 +783,7 @@ class ReminderNotificationService {
       const crmModule = await import('./api/crmService');
       let leads: any[] = [];
       try {
-        const detailed = await crmModule.default.getDetailedLeads();
+        const detailed = await crmModule.default.getFirstLeads(undefined, 50);
         if (Array.isArray(detailed) && detailed.length > 0) {
           leads = detailed;
         }

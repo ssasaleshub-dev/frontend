@@ -3,6 +3,7 @@ import { saveUserSetting } from '../../services/userSettings';
 import type { Lead } from '../../types';
 import { lastCallResult } from '../../utils/callResult';
 import { formatIndianDateTime } from '../../utils/dateTimeUtils';
+import { leadNo } from '../../utils/leadNumber';
 import { getLeadSourceLabel } from '../../utils/formatUtils';
 import { isFormNote, parseRemarks } from '../../utils/remarks';
 
@@ -31,6 +32,7 @@ const lastNote = (l: Lead) => {
 
 export const SHEET_COLUMNS: SheetColumn[] = [
   { key: 'name', title: 'Name', width: 210, edit: 'text', text: (l) => l.customerName || '' },
+  { key: 'number', title: 'Lead No', width: 100, text: leadNo, order: (l) => l.leadNumber || 0 },
   { key: 'phone', title: 'Phone', width: 140, edit: 'text', text: (l) => l.phoneNumber || '' },
   { key: 'category', title: 'Category', width: 110, text: (l) => visaTypeLabel(l.visaType) },
   {

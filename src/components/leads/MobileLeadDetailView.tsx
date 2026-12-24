@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import LeadOwnerField from './LeadOwnerField';
 import LeadNotes from './LeadNotes';
 import { isFormNote, type RemarkEntry } from '../../utils/remarks';
+import { leadNo } from '../../utils/leadNumber';
 import { parseFormResponses, humanizeAnswer, getAttributionRows, getOriginLabel, getInstagramDmRecipientId } from '../../utils/metaLead';
 import { NavigateFunction } from 'react-router-dom';
 import { visaTypeLabel } from '../../config/constants';
@@ -242,7 +243,8 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
         </div>
 
         <p style={{ margin: '8px 0 0', fontSize: '12.5px', color: 'var(--muted)' }} id="mt">
-          ID: {lead.externalId || lead.id} · {lead.city || lead.location || 'Location'} · Inquired {inquiriesDate}
+          {leadNo(lead) && <strong>Lead No {leadNo(lead)} · </strong>}
+          {lead.city || lead.location || 'Location'} · Inquired {inquiriesDate}
         </p>
 
         {/* Dates */}

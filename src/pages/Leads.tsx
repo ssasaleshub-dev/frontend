@@ -71,7 +71,9 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
 import { Lead } from '../types';
-import { encryptLeadId, formatMaskedLeadRef } from '../utils/leadIdCrypto';
+import { encryptLeadId } from '../utils/leadIdCrypto';
+import { leadNo, leadNoMatches } from '../utils/leadNumber';
+import { leadListState } from '../utils/leadListState';
 import { formatIndianDateTime, formatIndianDate, formatIndianTime, toISTDateKey } from '../utils/dateTimeUtils';
 import { formatCurrencyDisplay, getLeadSourceLabel } from '../utils/formatUtils';
 import { readSavedLeads } from '../services/savedLeads';
@@ -1248,7 +1250,7 @@ export default function Leads() {
         const cityMatch = (lead.city || lead.location || '').toLowerCase().includes(query);
         const campMatch = (lead.campaignName || '').toLowerCase().includes(query);
         const qualMatch = (lead.educationalQualification || '').toLowerCase().includes(query);
-        const idMatch = String(lead.id).includes(query) || (lead.externalId || '').toLowerCase().includes(query);
+        const idMatch = leadNoMatches(lead, query) || (lead.externalId || '').toLowerCase().includes(query);
         const notesMatch = (lead.notes || '').toLowerCase().includes(query);
         if (!(nameMatch || phoneMatch || emailMatch || cityMatch || campMatch || qualMatch || idMatch || notesMatch)) {
           return false;
@@ -1275,7 +1277,7 @@ export default function Leads() {
         const nameMatch = (lead.customerName || '').toLowerCase().includes(candQuery);
         const emailMatch = (lead.email || '').toLowerCase().includes(candQuery);
         const idMatch =
-          String(lead.id).includes(candQuery) ||
+          leadNoMatches(lead, candQuery) ||
           (lead.externalId || '').toLowerCase().includes(candQuery);
         if (!nameMatch && !emailMatch && !idMatch) return false;
       }
@@ -1375,6 +1377,16 @@ export default function Leads() {
 
     return result;
   }, [deskAndPlatformScopedLeads, statusFilter, searchTerm, callResultFilter, sortBy, columnFilters, budgetMetaByLeadId]);
+
+  // The lead page shows this same filtered list on its left side
+  const listState = useMemo(
+    () =>
+      leadListState(
+        filteredLeads,
+        visaTypeFilter !== 'ALL' || activeColumnFilterCount > 0 || searchTerm.trim() !== '' || sortBy !== 'NEWEST'
+      ),
+    [filteredLeads, visaTypeFilter, activeColumnFilterCount, searchTerm, sortBy]
+  );
 
   // Reset to page 1 on filter changes
   useEffect(() => {
@@ -2648,7 +2660,7 @@ export default function Leads() {
                   <div
                     className="row"
                     key={lead.id}
-                    onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`)}
+                    onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`, { state: listState })}
                   >
                     <div className="av" style={{ background: p[0], color: p[1] }}>
                       {initial}
@@ -2662,7 +2674,7 @@ export default function Leads() {
                         {shownCallResult(lead) && (
                           <><span className={`font-medium ${shownCallResult(lead)?.color}`}>{shownCallResult(lead)?.label}</span> · </>
                         )}
-                        {city} · {dateFormatted}
+                        {leadNo(lead) && `${leadNo(lead)} · `}{city} · {dateFormatted}
                       </div>
                       <div className="l3">
                         <span className="st">{statusLabel}</span>
@@ -3110,6 +3122,7 @@ export default function Leads() {
           )}
           <IosLeadList
             leads={paginatedLeads}
+            listState={listState}
             loading={loading}
             totalLeads={filteredLeads.length}
             currentPage={currentPage}
@@ -3403,7 +3416,7 @@ export default function Leads() {
                       return (
                         <tr
                           key={lead.id}
-                          onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`)}
+                          onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`, { state: listState })}
                           className="cursor-pointer group"
                         >
                           {/* Status (result of the last call) */}
@@ -3459,13 +3472,9 @@ export default function Leads() {
                               {lead.customerName || 'Candidate'}
                             </div>
                             <div className="flex items-center gap-1.5 text-[11px] text-[#8e8e93] mt-0.5 min-w-0">
+                              {leadNo(lead) && <span className="shrink-0 font-semibold text-[#3c3c43]">{leadNo(lead)}</span>}
+                              {leadNo(lead) && lead.email && <span className="shrink-0">·</span>}
                               {lead.email && <span className="truncate">{lead.email}</span>}
-                              {lead.email && lead.externalId && <span className="shrink-0">·</span>}
-                              {lead.externalId && (
-                                <span className="font-sf-mono text-[10px] truncate">
-                                  {lead.externalId}
-                                </span>
-                              )}
                             </div>
                           </td>
 
@@ -3595,7 +3604,7 @@ export default function Leads() {
                                 </>
                               )}
                               <button
-                                onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`)}
+                                onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`, { state: listState })}
                                 title="Inspect Candidate Dossier"
                                 className="w-7 h-7 rounded-lg flex items-center justify-center text-[#8e8e93] hover:text-[#1c1c1e] hover:bg-black/[0.05] transition-colors"
                               >
@@ -3614,7 +3623,7 @@ export default function Leads() {
                               {/* Apple Disclosure Chevron */}
                               <button
                                 type="button"
-                                onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`)}
+                                onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`, { state: listState })}
                                 title="Open Candidate Profile"
                                 className="p-1 text-[#c7c7cc] group-hover:text-[#007aff] transition-colors ml-0.5"
                               >
@@ -3640,7 +3649,7 @@ export default function Leads() {
                 paginatedLeads.map((lead) => {
                   const isExpanded = expandedLeadIds.has(lead.id);
                   const cleanPhone = (lead.phoneNumber || '').replace(/[^0-9]/g, '');
-                  const cleanName = (lead.customerName || `Candidate #${lead.id}`)
+                  const cleanName = (lead.customerName || 'Candidate')
                     .replace(/[\uFFFD\uFFFE\uFFFF]/g, '')
                     .trim();
                   const quality = getLeadQualityText(lead);
@@ -3819,7 +3828,7 @@ export default function Leads() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`)}
+                              onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`, { state: listState })}
                               className="h-8 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium transition-colors flex items-center gap-0.5 cursor-pointer"
                             >
                               <span>Profile</span>
@@ -3911,9 +3920,9 @@ export default function Leads() {
                     </h3>
                     <div className="flex items-center gap-2 mt-1">
                       {renderVisaBadge(dossierLead.visaType)}
-                      {dossierLead.externalId && (
+                      {leadNo(dossierLead) && (
                         <span className="text-[11px] text-slate-400 font-mono">
-                          ID: {dossierLead.externalId}
+                          {leadNo(dossierLead)}
                         </span>
                       )}
                     </div>
@@ -4098,7 +4107,7 @@ export default function Leads() {
                     onClick={() => {
                       const cid = dossierLead.id;
                       setDossierLead(null);
-                      navigate(`/leads/${encryptLeadId(cid)}`);
+                      navigate(`/leads/${encryptLeadId(cid)}`, { state: listState });
                     }}
                     className="px-3.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 rounded-xl font-semibold border border-slate-300 transition-colors flex items-center gap-1"
                   >
@@ -4430,7 +4439,7 @@ export default function Leads() {
                           type="button"
                           onClick={() => {
                             setShowAddModal(false);
-                            navigate(`/leads/${duplicateCandidate.id}`);
+                            navigate(`/leads/${encryptLeadId(duplicateCandidate.id)}`);
                           }}
                           className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-900 hover:text-amber-950 underline cursor-pointer"
                         >

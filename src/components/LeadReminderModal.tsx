@@ -20,7 +20,6 @@ import reminderNotificationService, {
   getRemainingTimeInfo,
   formatEventReadable,
 } from '../services/reminderNotificationService';
-import { formatMaskedLeadRef } from '../utils/leadIdCrypto';
 import { format12HourTime, toLocalDateString } from '../utils/dateTimeUtils';
 import { useAuth } from '../context/AuthContext';
 
@@ -29,6 +28,8 @@ interface LeadReminderModalProps {
   onClose: () => void;
   candidateId: string | number;
   candidateName: string;
+  /** Shown next to the name, for example "Lead No 1001" */
+  candidateNumber?: string;
   assignedStaff?: string;
   onReminderSaved?: () => void;
 }
@@ -38,6 +39,7 @@ export default function LeadReminderModal({
   onClose,
   candidateId,
   candidateName,
+  candidateNumber,
   assignedStaff,
   onReminderSaved,
 }: LeadReminderModalProps) {
@@ -197,7 +199,7 @@ export default function LeadReminderModal({
               Candidate Reminders {pendingCount > 0 ? `(${pendingCount})` : ''}
             </h2>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              {candidateName} · {formatMaskedLeadRef(candidateId)}
+              {[candidateName, candidateNumber].filter(Boolean).join(' · ')}
             </p>
           </div>
           <button

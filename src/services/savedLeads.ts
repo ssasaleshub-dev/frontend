@@ -100,6 +100,29 @@ export function rememberAnalytics(analytics: LeadAnalytics): void {
   saveOnPhoneSoon();
 }
 
+const HOME_COUNTS_KEY = 'ssa_home_counts';
+
+/** The numbers of the staff home page, kept so the next start shows them at once while new ones load. */
+export function saveHomeCounts(analytics: LeadAnalytics): void {
+  const login = currentLogin();
+  if (!login) return;
+  try {
+    localStorage.setItem(HOME_COUNTS_KEY, JSON.stringify({ login, at: Date.now(), analytics }));
+  } catch {
+    // Storage full or blocked: the page still loads its numbers from the server
+  }
+}
+
+export function readHomeCounts(): LeadAnalytics | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(HOME_COUNTS_KEY) || 'null');
+    if (!saved?.analytics || saved.login !== currentLogin() || Date.now() - saved.at > MAX_AGE_MS) return null;
+    return saved.analytics;
+  } catch {
+    return null;
+  }
+}
+
 /** A lead was changed from this device. */
 export function savedLeadsOutdated(): void {
   changes += 1;
@@ -110,5 +133,10 @@ export function savedLeadsOutdated(): void {
 export function clearSavedLeads(): void {
   window.clearTimeout(saveTimer);
   savedLeadsOutdated();
+  try {
+    localStorage.removeItem(HOME_COUNTS_KEY);
+  } catch {
+    // Nothing stored
+  }
   if (onPhone()) withStore('readwrite', (store) => store.clear());
 }

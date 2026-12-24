@@ -1,4 +1,5 @@
 import { toLocalDateString } from '../utils/dateTimeUtils';
+import { leadNo, leadNoMatches } from '../utils/leadNumber';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -407,7 +408,7 @@ export default function ReportsPage() {
   const handleExportCSV = () => {
     if (filteredLeads.length === 0) return;
     const headers = [
-      'Lead ID',
+      'Lead No',
       'Candidate Name',
       'Phone Number',
       'Email',
@@ -419,7 +420,7 @@ export default function ReportsPage() {
       'Created Date',
     ];
     const rows = filteredLeads.map((l) => [
-      l.id,
+      leadNo(l),
       `"${(l.customerName || '').replace(/"/g, '""')}"`,
       `"${l.phoneNumber || ''}"`,
       `"${l.email || ''}"`,
@@ -455,6 +456,7 @@ export default function ReportsPage() {
       .filter(
         (l) =>
           (l.customerName && l.customerName.toLowerCase().includes(q)) ||
+          leadNoMatches(l, q) ||
           (l.phoneNumber && l.phoneNumber.includes(q)) ||
           (l.city && l.city.toLowerCase().includes(q)) ||
           (l.assignedTo && l.assignedTo.toLowerCase().includes(q)) ||
@@ -1533,7 +1535,7 @@ export default function ReportsPage() {
                       <tr key={lead.id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="py-2.5 px-3">
                           <p className="font-bold text-slate-900">{lead.customerName || 'Anonymous'}</p>
-                          <p className="text-[11px] text-slate-500">{lead.city || 'Tamil Nadu'}</p>
+                          <p className="text-[11px] text-slate-500">{leadNo(lead) && `${leadNo(lead)} · `}{lead.city || 'Tamil Nadu'}</p>
                         </td>
                         <td className="py-2.5 px-3 font-mono text-slate-700">
                           {lead.phoneNumber || lead.phone || '—'}

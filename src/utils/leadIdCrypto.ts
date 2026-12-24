@@ -120,13 +120,3 @@ export function decryptLeadId(token: string | undefined | null): number | null {
 
   return null;
 }
-
-/**
- * Formats a lead ID for masked / secure UI display (e.g. in headers).
- */
-export function formatMaskedLeadRef(id: number | string | undefined | null): string {
-  if (!id) return '';
-  const enc = encryptLeadId(id);
-  return `SSA-${enc.replace(/^e_/, '')}`;
-}
-

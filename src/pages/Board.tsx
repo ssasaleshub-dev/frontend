@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { isAdmin } from '../utils/rbac';
 import { CANONICAL_LEAD_STATUSES } from '../config/constants';
 import { encryptLeadId } from '../utils/leadIdCrypto';
+import { leadNo } from '../utils/leadNumber';
 import type { Lead } from '../types';
 import FilterDrawer, { DEFAULT_FILTER_FIELDS } from '../components/board/FilterDrawer';
 import CustomizePanel from '../components/board/CustomizePanel';
@@ -262,9 +263,9 @@ export default function Board() {
   const exportCsv = () => {
     const cell = (v: unknown) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
     const src = selected.size ? filtered.filter((l) => selected.has(String(l.id))) : filtered;
-    const head = ['Name', 'Phone', 'Email', 'City', 'Stage', 'Program', 'Responsible', 'Campaign', 'Created'];
+    const head = ['Lead No', 'Name', 'Phone', 'Email', 'City', 'Stage', 'Program', 'Responsible', 'Campaign', 'Created'];
     const rows = src.map((l) => [
-      l.customerName, l.phoneNumber, l.email, l.city,
+      leadNo(l), l.customerName, l.phoneNumber, l.email, l.city,
       prefs.stages.find((s) => s.status === leadStatus(l))?.label || leadStatus(l),
       FIELD_BY_KEY.visa.get(l), l.assignedTo, FIELD_BY_KEY.campaign.get(l), whenOf(l),
     ]);
@@ -335,6 +336,7 @@ export default function Board() {
             <MoreHorizontal size={16} />
           </button>
         </div>
+        {leadNo(lead) && <p className="text-[12px] font-medium text-slate-500">{leadNo(lead)}</p>}
         {lead.phoneNumber && <p className="mt-0.5 text-[13px] font-semibold tabular-nums text-[#0a6cff]">{lead.phoneNumber}</p>}
         <p className="mt-1.5 truncate text-[12px] text-slate-600">
           {[lead.city, dateText(lead)].filter(Boolean).join(' · ')}

@@ -15,6 +15,7 @@ import { useOwnCallStatuses } from '../services/ownCallStatuses';
 import type { Lead } from '../types';
 import { CALL_RESULTS, lastCallResult, ownStatusValue } from '../utils/callResult';
 import { encryptLeadId } from '../utils/leadIdCrypto';
+import { leadListState } from '../utils/leadListState';
 import { filterLeadsByUserRole, isAdmin as checkIsAdmin } from '../utils/rbac';
 import { addCallResult, buildRemarkEntry } from '../utils/remarks';
 
@@ -508,7 +509,7 @@ export default function LeadsSheet() {
             tabIndex={-1}
             aria-label={`Open ${text}`}
             title="Open lead"
-            onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`)}
+            onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`, { state: leadListState(rows, filtered || sort !== null) })}
             className={rowLink}
           >
             <SquareArrowOutUpRight size={14} />

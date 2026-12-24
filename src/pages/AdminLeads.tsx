@@ -21,6 +21,8 @@ import leadActivityService from '../services/api/leadActivityService';
 import { useAuth } from '../context/AuthContext';
 import { CANONICAL_LEAD_STATUSES, visaTypeLabel } from '../config/constants';
 import { encryptLeadId } from '../utils/leadIdCrypto';
+import { leadNo } from '../utils/leadNumber';
+import { leadListState } from '../utils/leadListState';
 import { toISTDateKey } from '../utils/dateTimeUtils';
 import type { Lead } from '../types';
 
@@ -302,7 +304,7 @@ export default function AdminLeads() {
         if (to && key > to) return false;
       }
       if (!q) return true;
-      return [l.customerName, l.phoneNumber, l.email, l.city, l.campaignName, l.adSetName, l.adName, l.notes, l.assignedTo, nameOf(l.assignedTo)]
+      return [l.customerName, leadNo(l), l.phoneNumber, l.email, l.city, l.campaignName, l.adSetName, l.adName, l.notes, l.assignedTo, nameOf(l.assignedTo)]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q));
     });
@@ -461,6 +463,7 @@ export default function AdminLeads() {
   const downloadCsv = (list: Lead[], name: string) => {
     const rows = list.map((l) => [
       toISTDateKey(whenOf(l)).slice(0, 7),
+      leadNo(l),
       l.customerName,
       l.phoneNumber,
       l.email,
@@ -474,7 +477,7 @@ export default function AdminLeads() {
       l.adName,
       l.city,
     ]);
-    const head = ['Month', 'Name', 'Phone', 'Email', 'Created on', 'Responsible', 'Stage', 'Program', 'Comment', 'Campaign', 'Ad set', 'Ad', 'City'];
+    const head = ['Month', 'Lead No', 'Name', 'Phone', 'Email', 'Created on', 'Responsible', 'Stage', 'Program', 'Comment', 'Campaign', 'Ad set', 'Ad', 'City'];
     const csv = [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
@@ -512,7 +515,10 @@ export default function AdminLeads() {
       `leads-${k}.csv`
     );
 
-  const open = (lead: Lead) => navigate(`/leads/${encryptLeadId(lead.id as any)}`);
+  const open = (lead: Lead) =>
+    navigate(`/leads/${encryptLeadId(lead.id as any)}`, {
+      state: leadListState(filtered, filtered.length !== leads.length || sort.key !== 'created' || sort.dir !== 'desc'),
+    });
   const toggleSort = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'created' ? 'desc' : 'asc' }));
   const toggleOne = (id: string) =>
@@ -857,6 +863,7 @@ export default function AdminLeads() {
                       <td className="py-2.5 pr-4">
                         <p className="font-semibold text-slate-900">{l.customerName || 'No name'}</p>
                         <p className="mt-0.5 flex items-center gap-3 text-slate-500">
+                          {leadNo(l) && <span className="font-medium text-slate-700">{leadNo(l)}</span>}
                           <span>{l.phoneNumber}</span>
                           {contactButtons(l)}
                         </p>
@@ -906,7 +913,7 @@ export default function AdminLeads() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="truncate text-[14px] font-semibold text-slate-900">{l.customerName || 'No name'}</p>
-                      <p className="text-[14px] text-slate-500">{[l.phoneNumber, l.city].filter(Boolean).join(' · ')}</p>
+                      <p className="text-[14px] text-slate-500">{[leadNo(l), l.phoneNumber, l.city].filter(Boolean).join(' · ')}</p>
                     </div>
                     <span className="shrink-0 text-[12px] text-slate-500">{ago(whenOf(l))}</span>
                   </div>

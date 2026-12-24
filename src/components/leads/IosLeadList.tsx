@@ -16,11 +16,15 @@ import { Lead } from '../../types';
 import { visaTypeLabel } from '../../config/constants';
 import { shownCallResult } from '../../utils/callResult';
 import { encryptLeadId } from '../../utils/leadIdCrypto';
+import { leadNo } from '../../utils/leadNumber';
+import type { LeadListState } from '../../utils/leadListState';
 import { formatCurrencyDisplay, getLeadSourceLabel } from '../../utils/formatUtils';
 import { SmallLoader } from '../common/SmallLoader';
 
 interface IosLeadListProps {
   leads: Lead[];
+  /** The whole filtered list, handed to the lead page when a lead is opened */
+  listState?: LeadListState;
   loading: boolean;
   totalLeads: number;
   currentPage: number;
@@ -173,6 +177,7 @@ export const IosPlatformSquircle: React.FC<{
 
 export const IosLeadList: React.FC<IosLeadListProps> = ({
   leads,
+  listState,
   loading,
   totalLeads,
   currentPage,
@@ -275,7 +280,7 @@ export const IosLeadList: React.FC<IosLeadListProps> = ({
           return (
             <div
               key={lead.id}
-              onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`)}
+              onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`, { state: listState })}
               className="px-3.5 sm:px-4 py-3 sm:py-3.5 flex items-center justify-between gap-3 sm:gap-4 hover:bg-[#f9f9fb] active:bg-[#f2f2f7] transition-colors cursor-pointer select-none group"
             >
               {/* Left Column: App Squircle Icon */}
@@ -293,7 +298,7 @@ export const IosLeadList: React.FC<IosLeadListProps> = ({
                 {/* Title Line */}
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-[14px] sm:text-[15px] font-semibold text-[#1c1c1e] group-hover:text-[#007aff] transition-colors break-words">
-                    {lead.customerName || `Candidate #${lead.id}`}
+                    {lead.customerName || 'Candidate'}
                   </span>
                   {lead.visaType && (
                     <span className="text-[11px] font-normal text-[#8e8e93] shrink-0">
@@ -315,7 +320,7 @@ export const IosLeadList: React.FC<IosLeadListProps> = ({
                   )}
                 </div>
 
-                {/* Subtitle Line (Phone · City · External ID) */}
+                {/* Subtitle Line (Phone · City · Lead number) */}
                 <div className="flex items-center gap-1.5 text-[11px] sm:text-[12px] text-[#8e8e93] mt-0.5 truncate">
                   <span className="font-mono text-[#3c3c43]">
                     {lead.phoneNumber || 'No phone'}
@@ -326,11 +331,11 @@ export const IosLeadList: React.FC<IosLeadListProps> = ({
                       <span className="capitalize">{lead.city || lead.location}</span>
                     </>
                   )}
-                  {lead.externalId && (
+                  {leadNo(lead) && (
                     <>
                       <span>·</span>
-                      <span className="font-mono text-[10px] text-[#8e8e93]">
-                        {lead.externalId}
+                      <span className="font-medium text-[#3c3c43]">
+                        {leadNo(lead)}
                       </span>
                     </>
                   )}
@@ -459,7 +464,7 @@ export const IosLeadList: React.FC<IosLeadListProps> = ({
                 {/* Apple Disclosure Chevron (Table Row > in Apple HIG) */}
                 <button
                   type="button"
-                  onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`)}
+                  onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`, { state: listState })}
                   title="View Dossier"
                   className="text-[#c7c7cc] group-hover:text-[#007aff] transition-colors p-1"
                 >
