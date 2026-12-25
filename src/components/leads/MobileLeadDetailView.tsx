@@ -1,6 +1,8 @@
 import { firstLetter } from '../../utils/plainName';
 import React, { useState, useRef } from 'react';
 import LeadOwnerField from './LeadOwnerField';
+import LeadSupportField from './LeadSupportField';
+import type { SupportPerson } from '../../utils/supportStaff';
 import type { StaffPerson } from '../../utils/staffList';
 import LeadNotes from './LeadNotes';
 import LeadQualityPicker from './LeadQualityPicker';
@@ -27,6 +29,8 @@ export interface MobileLeadDetailViewProps {
   notesHistory: RemarkEntry[];
   activities: LeadActivity[];
   availableStaff: StaffPerson[];
+  support: SupportPerson[];
+  onAssignSupport: (login: string) => void;
   isAdmin: boolean;
   STAGES: Array<{ key: string; label: string }>;
   curStageIndex: number;
@@ -86,6 +90,8 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
   notesHistory,
   activities,
   availableStaff,
+  support,
+  onAssignSupport,
   isAdmin,
   STAGES,
   curStageIndex,
@@ -445,6 +451,15 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
               />
             </span>
           </div>
+
+          {(support.length > 0 || lead.supportStaff) && (
+            <div className="f">
+              <span className="l">Support staff</span>
+              <span className="v">
+                <LeadSupportField lead={lead} support={support} saving={assigningStaff} onChange={onAssignSupport} />
+              </span>
+            </div>
+          )}
 
           <div className="f">
             <span className="l">Source</span>

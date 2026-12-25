@@ -66,6 +66,7 @@ export const FIELDS: FieldDef[] = [
   { key: 'form', label: 'Lead form', type: 'select', get: (l) => clean(l.leadFormName) },
   { key: 'city', label: 'City', type: 'text', get: (l) => clean(l.city) },
   { key: 'owner', label: 'Assigned to', type: 'select', get: (l) => clean(l.assignedTo) },
+  { key: 'support', label: 'Support staff', type: 'select', get: (l) => clean(l.supportStaff) },
   { key: 'budget', label: 'Budget', type: 'text', get: (l) => clean(l.budgetRange || l.clientBudget) },
   { key: 'qualification', label: 'Qualification', type: 'select', get: (l) => clean(l.educationalQualification) },
   { key: 'age', label: 'Age', type: 'select', get: (l) => clean(l.age) },

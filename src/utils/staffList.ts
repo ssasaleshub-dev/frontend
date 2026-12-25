@@ -15,10 +15,10 @@ export const toStaffPerson = (u: User): StaffPerson => ({
   admin: !!u.authorities?.some((a) => a === USER_ROLES.ADMIN || a === USER_ROLES.SUPER_ADMIN),
 });
 
-/** The answer of the users API, as a plain list or as a page. */
+/** The answer of the users API, as a plain list or as a page. Support staff are left out: they are never responsible for a lead. */
 export const toStaffList = (users: any): StaffPerson[] => {
   const list = Array.isArray(users) ? users : users?.content;
-  return Array.isArray(list) ? list.map(toStaffPerson) : [];
+  return Array.isArray(list) ? list.filter((u: User) => !u.authorities?.includes(USER_ROLES.SUPPORT_STAFF)).map(toStaffPerson) : [];
 };
 
 export const findStaff = <T extends { login: string }>(staff: T[], login?: string | null): T | undefined =>

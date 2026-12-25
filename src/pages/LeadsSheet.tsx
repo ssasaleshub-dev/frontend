@@ -19,7 +19,8 @@ import { CALL_RESULTS, lastCallResult, ownStatusValue } from '../utils/callResul
 import { encryptLeadId } from '../utils/leadIdCrypto';
 import { leadListState } from '../utils/leadListState';
 import { findStaff, toStaffList, toStaffPerson, type StaffPerson } from '../utils/staffList';
-import { filterLeadsByUserRole, isAdmin as checkIsAdmin } from '../utils/rbac';
+import { filterLeadsByUserRole, isAdmin as checkIsAdmin, isSupportStaff } from '../utils/rbac';
+import { canGiveToSupport, giveToSupport, supportChoices, useSupportStaff } from '../utils/supportStaff';
 import { addCallResult, buildRemarkEntry } from '../utils/remarks';
 
 const ROW = 38;
@@ -66,6 +67,10 @@ export default function LeadsSheet() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [staff, setStaff] = useState<StaffPerson[]>([]);
+  const support = useSupportStaff();
+  // The support staff column is there only for people who have support staff
+  const showSupport = support.length > 0 && !isSupportStaff(user);
+  const columns = useMemo(() => SHEET_COLUMNS.filter((c) => c.key !== 'support' || showSupport), [showSupport]);
 
   const [status, setStatus] = useState('ALL');
   const [category, setCategory] = useState('ALL');
@@ -127,8 +132,8 @@ export default function LeadsSheet() {
   /* ---------- rows on screen ---------- */
 
   const nameOf = useCallback(
-    (who: string) => (who ? staff.find((s) => s.login.toLowerCase() === who.toLowerCase())?.name || who : ''),
-    [staff]
+    (who: string) => (who ? (findStaff(staff, who) || findStaff(support, who))?.name || who : ''),
+    [staff, support]
   );
   const myLeads = useMemo<Lead[]>(() => (admin ? allLeads : filterLeadsByUserRole(allLeads, user)), [allLeads, admin, user]);
 
@@ -152,10 +157,10 @@ export default function LeadsSheet() {
       if (call !== 'ALL' && callOf(l) !== call) return false;
       if (owner !== 'ALL' && (l.assignedTo || '').toLowerCase() !== owner) return false;
       if (!words.length) return true;
-      const text = SHEET_COLUMNS.map((c) => c.text(l, nameOf)).join(' ').toLowerCase();
+      const text = columns.map((c) => c.text(l, nameOf)).join(' ').toLowerCase();
       return words.every((w) => text.includes(w));
     });
-  }, [myLeads, category, call, owner, search, nameOf]);
+  }, [myLeads, category, call, owner, search, nameOf, columns]);
 
   const counts = useMemo(() => {
     const n: Record<string, number> = {};
@@ -165,7 +170,7 @@ export default function LeadsSheet() {
 
   const rows = useMemo(() => {
     const list = status === 'ALL' ? [...beforeTabs] : beforeTabs.filter((l) => statusOf(l) === status);
-    const col = SHEET_COLUMNS.find((c) => c.key === (sort?.col || 'received'))!;
+    const col = columns.find((c) => c.key === (sort?.col || 'received'))!;
     const way = sort && !sort.down ? 1 : -1; // newest first until a heading is pressed
     if (col.order) return list.sort((a, b) => (col.order!(a) - col.order!(b)) * way);
     const keyed = list.map((l) => ({ l, t: col.text(l, nameOf) }));
@@ -174,7 +179,7 @@ export default function LeadsSheet() {
       return a.t.localeCompare(b.t, undefined, { numeric: true, sensitivity: 'base' }) * way;
     });
     return keyed.map((k) => k.l);
-  }, [beforeTabs, status, sort, nameOf]);
+  }, [beforeTabs, status, sort, nameOf, columns]);
 
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [view, setView] = useState({ top: 0, height: 800 });
@@ -253,7 +258,14 @@ export default function LeadsSheet() {
       save(lead, col, async () => {
         await crmService.assignLead(lead.id, value);
         log(lead, 'ASSIGNMENT', 'Responsible person changed', `${oldValue} to ${newValue}`, { fieldChanged: 'assignedTo', oldValue, newValue });
-        return { assignedTo: value };
+        return { assignedTo: value, supportStaff: null };
+      });
+    } else if (col.key === 'support') {
+      if (value.toLowerCase() === (lead.supportStaff || '').toLowerCase()) return;
+      save(lead, col, async () => {
+        // The server also writes it in the activity log
+        if (!(await giveToSupport([lead], value))) throw new Error('This lead cannot be given to that person.');
+        return { supportStaff: value || null };
       });
     } else {
       const ready = CALL_RESULTS.find((r) => r.value === value);
@@ -301,7 +313,7 @@ export default function LeadsSheet() {
   /* ---------- columns ---------- */
 
   const widthOf = (c: SheetColumn) => widths[c.key] || c.width;
-  const total = NUM_WIDTH + SHEET_COLUMNS.reduce((n, c) => n + widthOf(c), 0);
+  const total = NUM_WIDTH + columns.reduce((n, c) => n + widthOf(c), 0);
 
   const onGripDown = (e: React.PointerEvent<HTMLElement>, col: SheetColumn) => {
     e.preventDefault();
@@ -338,7 +350,10 @@ export default function LeadsSheet() {
 
   /* ---------- moving between cells ---------- */
 
-  const canEdit = (col: SheetColumn) => Boolean(col.edit) && (col.key !== 'owner' || admin);
+  const canEdit = (col: SheetColumn, lead: Lead) =>
+    Boolean(col.edit) &&
+    (col.key !== 'owner' || admin) &&
+    (col.key !== 'support' || (canGiveToSupport(user, lead) && (!!lead.supportStaff || supportChoices(support, lead).length > 0)));
   const cellAt = (at: Cell) => boxRef.current?.querySelector<HTMLElement>(`td[data-id="${at.id}"][data-col="${at.col}"]`);
   const waiting = useRef<Cell | null>(null);
 
@@ -346,16 +361,16 @@ export default function LeadsSheet() {
   const goTo = (toRow: number, toCol: number) => {
     const box = boxRef.current!;
     const row = Math.max(0, Math.min(toRow, rows.length - 1));
-    const colIndex = Math.max(0, Math.min(toCol, SHEET_COLUMNS.length - 1));
-    const at = { id: String(rows[row].id), col: SHEET_COLUMNS[colIndex].key };
+    const colIndex = Math.max(0, Math.min(toCol, columns.length - 1));
+    const at = { id: String(rows[row].id), col: columns[colIndex].key };
     const y = row * ROW;
     if (y < box.scrollTop) box.scrollTop = y;
     else if (y + ROW + HEAD > box.scrollTop + box.clientHeight) box.scrollTop = y + ROW + HEAD - box.clientHeight;
     if (colIndex === 0) box.scrollLeft = 0;
     else {
-      const x = NUM_WIDTH + SHEET_COLUMNS.slice(0, colIndex).reduce((n, c) => n + widthOf(c), 0);
-      const w = widthOf(SHEET_COLUMNS[colIndex]);
-      const fixed = window.innerWidth >= 768 ? NUM_WIDTH + widthOf(SHEET_COLUMNS[0]) : NUM_WIDTH;
+      const x = NUM_WIDTH + columns.slice(0, colIndex).reduce((n, c) => n + widthOf(c), 0);
+      const w = widthOf(columns[colIndex]);
+      const fixed = window.innerWidth >= 768 ? NUM_WIDTH + widthOf(columns[0]) : NUM_WIDTH;
       if (x - fixed < box.scrollLeft) box.scrollLeft = x - fixed;
       else if (x + w > box.scrollLeft + box.clientWidth) box.scrollLeft = x + w - box.clientWidth;
     }
@@ -375,7 +390,7 @@ export default function LeadsSheet() {
 
   const openCell = (lead: Lead, col: SheetColumn, cell: HTMLElement, text?: string) => {
     const id = String(lead.id);
-    if (!canEdit(col) || saving.has(`${id}:${col.key}`)) return;
+    if (!canEdit(col, lead) || saving.has(`${id}:${col.key}`)) return;
     if (col.edit === 'text') {
       cancelled.current = false;
       setTyping({ id, col: col.key, text: text ?? col.text(lead, nameOf) });
@@ -391,7 +406,7 @@ export default function LeadsSheet() {
 
   const onCellKey = (e: React.KeyboardEvent<HTMLElement>, lead: Lead, row: number, colIndex: number) => {
     if (e.target !== e.currentTarget) return;
-    const col = SHEET_COLUMNS[colIndex];
+    const col = columns[colIndex];
     if (e.ctrlKey || e.metaKey) {
       if (e.key.toLowerCase() === 'c' && !window.getSelection()?.toString()) {
         navigator.clipboard?.writeText(col.text(lead, nameOf)).catch(() => {});
@@ -407,7 +422,7 @@ export default function LeadsSheet() {
       PageDown: [row + page, colIndex],
       PageUp: [row - page, colIndex],
       Home: [row, 0],
-      End: [row, SHEET_COLUMNS.length - 1],
+      End: [row, columns.length - 1],
     };
     if (moves[e.key]) {
       e.preventDefault();
@@ -444,10 +459,10 @@ export default function LeadsSheet() {
     try {
       const XLSX = await import('xlsx');
       const sheet = XLSX.utils.aoa_to_sheet([
-        ['#', ...SHEET_COLUMNS.map((c) => c.title)],
-        ...rows.map((l, i) => [i + 1, ...SHEET_COLUMNS.map((c) => c.text(l, nameOf).slice(0, 32000))]),
+        ['#', ...columns.map((c) => c.title)],
+        ...rows.map((l, i) => [i + 1, ...columns.map((c) => c.text(l, nameOf).slice(0, 32000))]),
       ]);
-      sheet['!cols'] = [{ wpx: NUM_WIDTH }, ...SHEET_COLUMNS.map((c) => ({ wpx: widthOf(c) }))];
+      sheet['!cols'] = [{ wpx: NUM_WIDTH }, ...columns.map((c) => ({ wpx: widthOf(c) }))];
       sheet['!autofilter'] = { ref: sheet['!ref']! };
       const book = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(book, sheet, 'Leads');
@@ -474,13 +489,15 @@ export default function LeadsSheet() {
   };
 
   const ownerChoices = staffChoices(staff, 'Not assigned');
-  const personOf = (who: string) => findStaff(staff, who) || (user && who.toLowerCase() === login ? toStaffPerson(user) : undefined);
+  const personOf = (who: string) => findStaff(staff, who) || findStaff(support, who) || (user && who.toLowerCase() === login ? toStaffPerson(user) : undefined);
   const popupLead = popup && myLeads.find((l) => String(l.id) === popup.id);
-  const popupCol = popup && SHEET_COLUMNS.find((c) => c.key === popup.col);
-  const choicesOf = (key: string): PickOption[] =>
-    key === 'status' ? CANONICAL_LEAD_STATUSES.map((s) => ({ value: s.value, label: s.label })) : key === 'owner' ? ownerChoices : callChoices;
+  const popupCol = popup && columns.find((c) => c.key === popup.col);
+  const choicesOf = (key: string, l: Lead): PickOption[] =>
+    key === 'support'
+      ? staffChoices(supportChoices(support, l), 'Not assigned')
+      : key === 'status' ? CANONICAL_LEAD_STATUSES.map((s) => ({ value: s.value, label: s.label })) : key === 'owner' ? ownerChoices : callChoices;
   const chosenOf = (key: string, l: Lead) =>
-    key === 'status' ? statusOf(l) : key === 'owner' ? staff.find((s) => s.login.toLowerCase() === (l.assignedTo || '').toLowerCase())?.login || l.assignedTo || '' : callOf(l);
+    key === 'support' ? findStaff(support, l.supportStaff)?.login || l.supportStaff || '' : key === 'status' ? statusOf(l) : key === 'owner' ? staff.find((s) => s.login.toLowerCase() === (l.assignedTo || '').toLowerCase())?.login || l.assignedTo || '' : callOf(l);
 
   const cellBody = (lead: Lead, c: SheetColumn, text: string, isSaving: boolean) => {
     if (c.key === 'name') {
@@ -523,10 +540,11 @@ export default function LeadsSheet() {
     return (
       <span className="flex items-center justify-between gap-1">
         {c.key === 'owner' && lead.assignedTo && <UserAvatar person={personOf(lead.assignedTo)} name={text} />}
+        {c.key === 'support' && lead.supportStaff && <UserAvatar person={personOf(lead.supportStaff)} name={text} />}
         <span className={`min-w-0 flex-1 truncate ${c.key === 'call' ? `font-medium ${lastCallResult(lead)?.color || ''}` : ''} ${text ? '' : 'text-slate-500'}`}>
-          {text || (c.key === 'owner' ? 'Not assigned' : 'Not set')}
+          {text || (c.key === 'owner' || c.key === 'support' ? 'Not assigned' : 'Not set')}
         </span>
-        {canEdit(c) && <ChevronDown size={14} className="shrink-0 text-slate-400" />}
+        {canEdit(c, lead) && <ChevronDown size={14} className="shrink-0 text-slate-400" />}
       </span>
     );
   };
@@ -634,7 +652,7 @@ export default function LeadsSheet() {
         <table role="grid" aria-label="Leads" aria-rowcount={rows.length + 1} style={{ width: total }}>
           <colgroup>
             <col style={{ width: NUM_WIDTH }} />
-            {SHEET_COLUMNS.map((c) => (
+            {columns.map((c) => (
               <col key={c.key} style={{ width: widthOf(c) }} />
             ))}
           </colgroup>
@@ -643,7 +661,7 @@ export default function LeadsSheet() {
               <th className="stick" style={{ textAlign: 'center' }}>
                 #
               </th>
-              {SHEET_COLUMNS.map((c) => (
+              {columns.map((c) => (
                 <th
                   key={c.key}
                   className={c.key === 'name' ? 'stick-name' : undefined}
@@ -667,7 +685,7 @@ export default function LeadsSheet() {
               return (
                 <tr key={id} aria-rowindex={row + 2} className={st === 'LOST' ? 'lost' : st === 'WON' || st === 'CONVERTED' ? 'won' : undefined}>
                   <td className="num stick">{row + 1}</td>
-                  {SHEET_COLUMNS.map((c, colIndex) => {
+                  {columns.map((c, colIndex) => {
                     const text = c.text(lead, nameOf);
                     const isTyping = typing?.id === id && typing.col === c.key;
                     const isOpen = popup?.id === id && popup.col === c.key;
@@ -760,7 +778,7 @@ export default function LeadsSheet() {
             />
           ) : (
             <PickList
-              options={choicesOf(popupCol.key)}
+              options={choicesOf(popupCol.key, popupLead)}
               current={chosenOf(popupCol.key, popupLead)}
               onPick={(value) => {
                 closePopup(true);

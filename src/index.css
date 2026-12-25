@@ -1368,3 +1368,6 @@ html[data-mode="dark"] .picker-dialog .clock-face { fill: #2c2c2e; }
   .follow-ups input, .follow-ups textarea { font-size: 16px; }
   .follow-ups input, .follow-ups .fu-time > button { height: 44px; }
 }
+
+/* The search box of the Leads page keeps its hint text (hidden for all other fields above) */
+input.show-hint::placeholder { color: #8e8e93 !important; opacity: 1 !important; -webkit-text-fill-color: #8e8e93; }

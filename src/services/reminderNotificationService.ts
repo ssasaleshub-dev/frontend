@@ -21,7 +21,7 @@ import {
   categoryOf,
   USER_ROLES,
 } from '../config/constants';
-import { isAdmin, categoriesOfRoles, filterLeadsByUserRole } from '../utils/rbac';
+import { isAdmin, isSupportStaff, categoriesOfRoles, filterLeadsByUserRole } from '../utils/rbac';
 
 export type { CalendarEventDTO as CalendarEvent, NotificationDTO as NotificationItem, EventType, EventPriority, NotificationType };
 
@@ -386,7 +386,7 @@ class ReminderNotificationService {
 
   public async ensureLeadsRoleIndexLoaded(force = false): Promise<void> {
     const user = this.getCurrentUserObj();
-    if (!user || isAdmin(user)) return;
+    if (!user || isAdmin(user) || isSupportStaff(user)) return;
     if (!force && this.leadsById.size > 0 && Date.now() - this.lastLeadsIndexTime < 60000) {
       return;
     }
@@ -436,6 +436,11 @@ class ReminderNotificationService {
       if (t && t !== 'all' && t !== 'current' && t !== 'system' && t !== 'admin' && currentLogin && t !== currentLogin) {
         return false;
       }
+    }
+
+    // Support staff hear about a lead when it is given to them, not when it comes in
+    if (isSupportStaff(user)) {
+      return String(n.type || '').toUpperCase() !== 'NEW_LEAD' && !/new leads? received/i.test(String(n.title || ''));
     }
 
     // 2. Explicit role / targetRole check on notification payload
@@ -778,8 +783,8 @@ class ReminderNotificationService {
     const deletedIds = this.getDeletedNotificationIds();
     const result: NotificationDTO[] = [...existingList];
 
-    // 1. Synchronize recent leads
-    try {
+    // 1. Synchronize recent leads (support staff get their own message when a lead is given to them)
+    if (!isSupportStaff(this.getCurrentUserObj())) try {
       const crmModule = await import('./api/crmService');
       let leads: any[] = [];
       try {

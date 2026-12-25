@@ -68,6 +68,7 @@ import {
   isAdmin as checkIsAdmin,
   filterLeadsByUserRole,
   getUserCategories,
+  isSupportStaff,
 } from '../utils/rbac';
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
@@ -401,7 +402,9 @@ export default function Leads() {
   // Categories an admin gave this staff member (admins get all). Tabs and forms offer only these.
   const myCategories = useMemo(() => getUserCategories(currentUser), [currentUser]);
   const formCategories = myCategories.length > 0 ? myCategories : LEAD_CATEGORIES;
-  const noCategories = !isAdmin && myCategories.length === 0;
+  // Support staff work only on leads given to them, of any category, and cannot add new ones
+  const isSupport = isSupportStaff(currentUser);
+  const noCategories = !isAdmin && !isSupport && myCategories.length === 0;
   const programTabs = useMemo<Array<[string, string]>>(
     () => [
       ['ALL', 'All Leads'],
@@ -806,7 +809,7 @@ export default function Leads() {
     notes: '',
   });
   const [showAddModal, setShowAddModal] = useState<boolean>(
-    searchParams.get('action') === 'create' || searchParams.get('action') === 'import'
+    !isSupport && (searchParams.get('action') === 'create' || searchParams.get('action') === 'import')
   );
   const [modalTab, setModalTab] = useState<'manual' | 'excel'>(
     searchParams.get('action') === 'import' ? 'excel' : 'manual'
@@ -2778,6 +2781,7 @@ export default function Leads() {
           {displayedMobileLeads.length < filteredLeads.length && <div ref={mobileSentinelRef} className="h-10 w-full" aria-hidden="true" />}
 
           {/* Floating Action Button (New Lead) */}
+          {!isSupport && (
           <button
             className="fab"
             id="nw"
@@ -2790,6 +2794,7 @@ export default function Leads() {
           >
             <img src="/icons/plus-fab.png" alt="Add lead" className="w-full h-full object-cover" />
           </button>
+          )}
 
           {/* Bottom Filter Sheet */}
           <div
@@ -2924,6 +2929,8 @@ export default function Leads() {
             <RefreshCw size={14} className={loading ? 'animate-spin text-blue-600' : ''} />
           </button>
 
+          {!isSupport && (
+          <>
           <button
             onClick={() => {
               setModalTab('excel');
@@ -2948,6 +2955,8 @@ export default function Leads() {
             <span className="hidden xs:inline">New Candidate</span>
             <span className="xs:hidden">New</span>
           </button>
+          </>
+          )}
         </div>
       </div>
 

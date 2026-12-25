@@ -37,6 +37,10 @@ export const isSuperAdmin = (user: User | null | undefined): boolean => {
   return Boolean(user?.authorities?.includes(USER_ROLES.SUPER_ADMIN));
 };
 
+/** Works under one staff member and sees only the leads given to them. */
+export const isSupportStaff = (user: User | null | undefined): boolean =>
+  Boolean(user?.authorities?.includes(USER_ROLES.SUPPORT_STAFF)) && !isAdmin(user);
+
 /** Lead categories held by a list of roles, in the order shown everywhere. */
 export const categoriesOfRoles = (roles: readonly string[] | undefined): LeadCategory[] =>
   LEAD_CATEGORIES.filter((c) => roles?.includes(c.role));
@@ -48,7 +52,8 @@ export const getUserCategories = (user: User | null | undefined): LeadCategory[]
 /** Keeps the leads this user may see: assigned categories, plus leads given to them personally. */
 export function filterLeadsByUserRole(leads: any[] = [], user: User | null | undefined = null): any[] {
   if (!Array.isArray(leads)) return [];
-  if (isAdmin(user)) return leads;
+  // The server sends support staff only the leads given to them, of any category
+  if (isAdmin(user) || isSupportStaff(user)) return leads;
   const allowed = new Set(categoriesOfRoles(user?.authorities).map((c) => c.type));
   const login = (user?.login || '').trim().toLowerCase();
   return leads.filter((lead) => {
@@ -78,6 +83,15 @@ export const getRoleBadgeInfo = (user: User | null | undefined): RoleBadgeInfo =
       displayText: 'Admin',
       badgeClass: 'text-[#1c1c1e] font-medium',
       deskTitle: 'Super Administrator',
+    };
+  }
+  if (isSupportStaff(user)) {
+    return {
+      label: 'Support Staff',
+      emoji: '',
+      displayText: 'Support Staff',
+      badgeClass: 'text-[#1c1c1e] font-medium',
+      deskTitle: 'Support Staff',
     };
   }
   const labels = categoriesOfRoles(user?.authorities).map((c) => c.label);

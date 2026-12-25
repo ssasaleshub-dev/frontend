@@ -16,6 +16,8 @@ import crmService from '../services/api/crmService';
 import { formatIndianDate, formatIndianTime } from '../utils/dateTimeUtils';
 import { SkeletonBlock, SkeletonCircle } from '../components/common/SkeletonLoader';
 import { useAlert } from '../context/AlertContext';
+import { useAuth } from '../context/AuthContext';
+import { isSupportStaff } from '../utils/rbac';
 import type { Customer } from '../types';
 
 function WhatsAppIcon({ className = 'w-3.5 h-3.5' }: { className?: string }) {
@@ -28,6 +30,8 @@ function WhatsAppIcon({ className = 'w-3.5 h-3.5' }: { className?: string }) {
 
 export default function Customers() {
   const { showAlert, showConfirm } = useAlert();
+  const { user } = useAuth();
+  const canAdd = !isSupportStaff(user);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
@@ -365,9 +369,11 @@ export default function Customers() {
           ) : filteredCustomers.length === 0 ? (
             <div className="py-12 px-4 text-center text-[#8e8e93]">
               <p className="text-[#1c1c1e] font-semibold text-sm">No contacts found</p>
-              <p className="text-[#8e8e93] text-xs mt-1">
-                Click "New Contact" to register contacts or import leads.
-              </p>
+              {canAdd && (
+                <p className="text-[#8e8e93] text-xs mt-1">
+                  Click "New Contact" to register contacts or import leads.
+                </p>
+              )}
             </div>
           ) : (
             filteredCustomers.map((cust) => (
@@ -579,6 +585,7 @@ export default function Customers() {
       </div>
 
       {/* Floating Action Button (FAB) at Bottom Right Corner */}
+      {canAdd && (
       <button
         type="button"
         onClick={() => {
@@ -591,6 +598,7 @@ export default function Customers() {
       >
         <Plus size={28} strokeWidth={2.5} className="group-hover:rotate-90 transition-transform duration-200" />
       </button>
+      )}
 
       {/* Add / Edit Customer Modal (Zoho CRM Modal & Field UI) */}
       {(showAddModal || editingCustomer) && (

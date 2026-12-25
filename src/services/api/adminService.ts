@@ -11,6 +11,8 @@ export interface CreateUserData {
   authorities?: string[];
   langKey?: string;
   password?: string;
+  /** Support staff only: the staff member they work under */
+  staffLogin?: string | null;
 }
 
 export const adminService = {
@@ -46,6 +48,8 @@ export const adminService = {
           ? userData.authorities
           : ['ROLE_WORK_VISA'],
     };
+
+    if (userData.staffLogin) payload.staffLogin = userData.staffLogin;
 
     if (userData.password && userData.password.trim().length > 0) {
       payload.password = userData.password.trim();

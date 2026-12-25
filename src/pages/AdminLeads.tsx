@@ -9,7 +9,6 @@ import {
   MessageCircle,
   Phone,
   RefreshCw,
-  Search,
   Shuffle,
   UserCheck,
   Users,
@@ -25,9 +24,13 @@ import { leadNo } from '../utils/leadNumber';
 import { leadListState } from '../utils/leadListState';
 import { toISTDateKey } from '../utils/dateTimeUtils';
 import type { Lead } from '../types';
-import DateField from '../components/DateField';
 import UserAvatar from '../components/UserAvatar';
 import PersonPicker from '../components/leads/PersonPicker';
+import LeadSupportField from '../components/leads/LeadSupportField';
+import { giveToSupport, supportChoices, supportResult, useSupportStaff } from '../utils/supportStaff';
+import LeadSearchPanel, { NO_FILTERS, sourceOf, type LeadFilters } from '../components/leads/LeadSearchPanel';
+import { availableFields, matchesExtra } from '../utils/leadFilterFields';
+import { qualityOf } from '../utils/leadQuality';
 import { findStaff, toStaffList, type StaffPerson } from '../utils/staffList';
 
 const PAGE = 40;
@@ -46,7 +49,6 @@ const COLUMNS = [
 type ColKey = (typeof COLUMNS)[number]['key'];
 const DEFAULT_COLS: ColKey[] = ['created', 'owner', 'stage', 'program', 'comment', 'source', 'city'];
 
-type Quick = 'ALL' | 'TODAY' | 'NEW' | 'UNASSIGNED' | 'ACTIVE' | 'WON';
 type SortKey = 'name' | 'created' | 'owner' | 'stage' | 'city';
 
 const ACTIVE_STAGES = ['CONTACTED', 'QUALIFIED', 'COUNSELLING_COMPLETED', 'PROPOSAL_SENT', 'NEGOTIATION'];
@@ -104,19 +106,16 @@ export default function AdminLeads() {
   const { user } = useAuth();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [staff, setStaff] = useState<StaffPerson[]>([]);
+  const support = useSupportStaff();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [updatedAt, setUpdatedAt] = useState<number>(0);
   const [refreshing, setRefreshing] = useState(false);
 
-  const [search, setSearch] = useState('');
-  const [quick, setQuick] = useState<Quick>('ALL');
-  const [stage, setStage] = useState('ALL');
-  const [owner, setOwner] = useState('ALL');
-  const [program, setProgram] = useState('ALL');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [month, setMonth] = useState('ALL');
+  // The search box, the workload cards and the stage tabs all change these same filters
+  const [filters, setFilters] = useState<LeadFilters>(NO_FILTERS);
+  const patchFilters = useCallback((patch: Partial<LeadFilters>) => setFilters((f) => ({ ...f, ...patch })), []);
+  const { stage, owner, month } = filters;
   const [showMonths, setShowMonths] = useState(false);
   const [showCamps, setShowCamps] = useState(false);
   const [campMonth, setCampMonth] = useState('ALL');
@@ -194,31 +193,16 @@ export default function AdminLeads() {
   const nameOf = useCallback(
     (login?: string) => {
       if (!login) return '';
-      return staff.find((s) => s.login.toLowerCase() === login.toLowerCase())?.name || login;
+      return (findStaff(staff, login) || findStaff(support, login))?.name || login;
     },
-    [staff]
+    [staff, support]
   );
 
   const today = toISTDateKey(Date.now());
 
   /* ------------------------------ numbers ------------------------------ */
 
-  const stats = useMemo(() => {
-    let todayN = 0;
-    let fresh = 0;
-    let unassigned = 0;
-    let active = 0;
-    let won = 0;
-    for (const l of leads) {
-      const st = statusOf(l);
-      if (toISTDateKey(whenOf(l)) === today) todayN += 1;
-      if (st === 'CREATED') fresh += 1;
-      if (!l.assignedTo) unassigned += 1;
-      if (ACTIVE_STAGES.includes(st)) active += 1;
-      if (WON_STAGES.includes(st)) won += 1;
-    }
-    return { total: leads.length, today: todayN, fresh, unassigned, active, won };
-  }, [leads, today]);
+  const unassigned = useMemo(() => leads.filter((l) => !l.assignedTo).length, [leads]);
 
   const stageCounts = useMemo(() => {
     const m: Record<string, number> = {};
@@ -241,6 +225,13 @@ export default function AdminLeads() {
   }, [leads]);
 
   const programs = useMemo(() => [...new Set(leads.map((l) => l.visaType).filter(Boolean))] as string[], [leads]);
+  const sources = useMemo(() => [...new Set(leads.map((l) => sourceOf(l.platform)).filter(Boolean))].sort(), [leads]);
+  const campaigns = useMemo(
+    () => ([...new Set(leads.map((l) => l.campaignName).filter(Boolean))] as string[]).sort((a, b) => a.localeCompare(b)),
+    [leads]
+  );
+
+  const extraFields = useMemo(() => availableFields(leads), [leads]);
 
   // Every month that has leads, newest first, with how many
   const months = useMemo(() => {
@@ -275,19 +266,23 @@ export default function AdminLeads() {
   /* ------------------------------ filtering ------------------------------ */
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const { stage, owner, program, month, from, to, source, campaign, quality } = filters;
+    const q = filters.search.trim().toLowerCase();
+    const name = filters.name.trim().toLowerCase();
+    const city = filters.city.trim().toLowerCase();
     const list = leads.filter((l) => {
       const st = statusOf(l);
-      if (quick === 'TODAY' && toISTDateKey(whenOf(l)) !== today) return false;
-      if (quick === 'NEW' && st !== 'CREATED') return false;
-      if (quick === 'UNASSIGNED' && l.assignedTo) return false;
-      if (quick === 'ACTIVE' && !ACTIVE_STAGES.includes(st)) return false;
-      if (quick === 'WON' && !WON_STAGES.includes(st)) return false;
       if (stage !== 'ALL' && st !== stage) return false;
       if (owner === 'NONE' && l.assignedTo) return false;
       if (owner !== 'ALL' && owner !== 'NONE' && (l.assignedTo || '').toLowerCase() !== owner.toLowerCase()) return false;
       if (program !== 'ALL' && (l.visaType || '') !== program) return false;
       if (month !== 'ALL' && toISTDateKey(whenOf(l)).slice(0, 7) !== month) return false;
+      if (source !== 'ALL' && sourceOf(l.platform) !== source) return false;
+      if (campaign !== 'ALL' && l.campaignName !== campaign) return false;
+      if (quality !== 'ALL' && qualityOf(l) !== quality) return false;
+      if (name && !(l.customerName || '').toLowerCase().includes(name)) return false;
+      if (!matchesExtra(l, filters.more)) return false;
+      if (city && !(l.city || '').toLowerCase().includes(city)) return false;
       if (from || to) {
         const key = toISTDateKey(whenOf(l));
         if (!key) return false;
@@ -295,7 +290,7 @@ export default function AdminLeads() {
         if (to && key > to) return false;
       }
       if (!q) return true;
-      return [l.customerName, leadNo(l), l.phoneNumber, l.email, l.city, l.campaignName, l.adSetName, l.adName, l.notes, l.assignedTo, nameOf(l.assignedTo)]
+      return [l.customerName, leadNo(l), l.phoneNumber, l.email, l.city, l.campaignName, l.adSetName, l.adName, l.notes, l.assignedTo, nameOf(l.assignedTo), nameOf(l.supportStaff || '')]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q));
     });
@@ -319,11 +314,11 @@ export default function AdminLeads() {
       const y = val(b);
       return x < y ? -dir : x > y ? dir : 0;
     });
-  }, [leads, search, quick, stage, owner, program, month, from, to, sort, today, nameOf]);
+  }, [leads, filters, sort, nameOf]);
 
   useEffect(() => {
     setShown(PAGE);
-  }, [search, quick, stage, owner, program, month, from, to, sort]);
+  }, [filters, sort]);
 
   // Lazy loading: 40 more rows each time the end of the list comes into view
   useEffect(() => {
@@ -337,17 +332,6 @@ export default function AdminLeads() {
   }, [shown, filtered.length]);
 
   const visible = filtered.slice(0, shown);
-  const filterActive = month !== 'ALL' || quick !== 'ALL' || stage !== 'ALL' || owner !== 'ALL' || program !== 'ALL' || !!from || !!to || !!search;
-  const clearFilters = () => {
-    setQuick('ALL');
-    setStage('ALL');
-    setOwner('ALL');
-    setProgram('ALL');
-    setFrom('');
-    setTo('');
-    setMonth('ALL');
-    setSearch('');
-  };
 
   /* ------------------------------ actions ------------------------------ */
 
@@ -371,16 +355,34 @@ export default function AdminLeads() {
   const assignOne = async (lead: Lead, login: string, quiet = false) => {
     const before = lead.assignedTo || '';
     if (before === login) return true;
-    setLeads((all) => all.map((l) => (l.id === lead.id ? { ...l, assignedTo: login } : l)));
+    setLeads((all) => all.map((l) => (l.id === lead.id ? { ...l, assignedTo: login, supportStaff: null } : l)));
     try {
       await crmService.assignLead(lead.id, login);
       logAssign(lead, before, login);
       if (!quiet) setToast(login ? `Assigned to ${nameOf(login)}` : 'Responsible person removed');
       return true;
     } catch (e: any) {
-      setLeads((all) => all.map((l) => (l.id === lead.id ? { ...l, assignedTo: before } : l)));
+      setLeads((all) => all.map((l) => (l.id === lead.id ? { ...l, assignedTo: before, supportStaff: lead.supportStaff } : l)));
       if (!quiet) setToast(e?.message || 'Could not assign. Please try again.');
       return false;
+    }
+  };
+
+  /** One lead or many; the server says how many it changed and leaves the rest as they were. */
+  const giveSupport = async (items: Lead[], login: string) => {
+    if (!items.length) return;
+    const name = login ? nameOf(login) : '';
+    if (items.length > 20 && !window.confirm(login ? `Give ${items.length} leads to ${name}?` : `Take back ${items.length} leads from support staff?`)) return;
+    setBusy(true);
+    try {
+      const updated = await giveToSupport(items, login);
+      setToast(supportResult(updated, items.length, name));
+      setSelected(new Set());
+    } catch (e: any) {
+      setToast(e?.message || 'Could not save. Please try again.');
+    } finally {
+      setBusy(false);
+      load(true);
     }
   };
 
@@ -460,6 +462,7 @@ export default function AdminLeads() {
       l.email,
       exact(whenOf(l)),
       nameOf(l.assignedTo) || 'Unassigned',
+      ...(support.length ? [nameOf(l.supportStaff || '')] : []),
       stageLabel(l.status),
       visaTypeLabel(l.visaType),
       cleanNote(l.notes),
@@ -468,7 +471,7 @@ export default function AdminLeads() {
       l.adName,
       l.city,
     ]);
-    const head = ['Month', 'Lead No', 'Name', 'Phone', 'Email', 'Created on', 'Responsible', 'Stage', 'Program', 'Comment', 'Campaign', 'Ad set', 'Ad', 'City'];
+    const head = ['Month', 'Lead No', 'Name', 'Phone', 'Email', 'Created on', 'Responsible', ...(support.length ? ['Support staff'] : []), 'Stage', 'Program', 'Comment', 'Campaign', 'Ad set', 'Ad', 'City'];
     const csv = [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
@@ -544,6 +547,18 @@ export default function AdminLeads() {
     />
   );
 
+  // Shown under the responsible person, only where there is somebody to pick
+  const supportSelect = (lead: Lead) =>
+    (lead.supportStaff || supportChoices(support, lead).length > 0) && (
+      <LeadSupportField
+        lead={lead}
+        support={support}
+        saving={busy}
+        onChange={(login) => giveSupport([lead], login)}
+        className="inline-flex h-8 w-full max-w-[180px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 text-[13px] text-slate-800 focus:outline-none focus:border-blue-500 cursor-pointer"
+      />
+    );
+
   const stageSelect = (lead: Lead) => (
     <select
       aria-label="Stage"
@@ -582,15 +597,6 @@ export default function AdminLeads() {
       {sort.key === key && (sort.dir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
     </button>
   );
-
-  const kpis: { key: Quick; label: string; value: number; hint: string; tone: string }[] = [
-    { key: 'ALL', label: 'All leads', value: stats.total, hint: 'Everything', tone: 'text-slate-900' },
-    { key: 'TODAY', label: 'New today', value: stats.today, hint: 'Arrived today', tone: 'text-[#007aff]' },
-    { key: 'NEW', label: 'Not worked yet', value: stats.fresh, hint: 'Still at New Lead', tone: 'text-amber-600' },
-    { key: 'UNASSIGNED', label: 'No responsible person', value: stats.unassigned, hint: 'Nobody owns them', tone: 'text-red-600' },
-    { key: 'ACTIVE', label: 'In progress', value: stats.active, hint: 'Being worked', tone: 'text-indigo-600' },
-    { key: 'WON', label: 'Converted / won', value: stats.won, hint: 'Closed well', tone: 'text-emerald-600' },
-  ];
 
   const has = (k: ColKey) => cols.includes(k);
 
@@ -675,42 +681,35 @@ export default function AdminLeads() {
         </div>
       </div>
 
-      {/* Number cards: tap one to filter the list */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        {kpis.map((k) => (
-          <button
-            key={k.key}
-            type="button"
-            onClick={() => {
-              setQuick(quick === k.key ? 'ALL' : k.key);
-            }}
-            className={`rounded-2xl border p-3.5 text-left transition-colors cursor-pointer ${
-              quick === k.key ? 'border-slate-900 ring-1 ring-slate-900' : 'border-slate-200 hover:border-slate-300'
-            }`}
-          >
-            <p className="text-[12px] text-slate-500">{k.label}</p>
-            <p className={`mt-1 text-[26px] font-bold leading-none tracking-tight ${k.tone}`}>{k.value}</p>
-            <p className="mt-1.5 text-[11px] text-slate-400">{k.hint}</p>
-          </button>
-        ))}
-      </div>
+      {/* Search and every filter, in one box */}
+      <LeadSearchPanel
+        filters={filters}
+        onChange={patchFilters}
+        staff={staff}
+        programs={programs}
+        sources={sources}
+        campaigns={campaigns}
+        months={months.map(([k, n]) => ({ value: k, label: `${monthLabel(k)} (${n})` }))}
+        extra={extraFields}
+        count={filtered.length}
+      />
 
       {/* Who is carrying how much */}
-      {(workload.length > 0 || stats.unassigned > 0) && (
+      {(workload.length > 0 || unassigned > 0) && (
         <div className="rounded-2xl border border-slate-200 p-3.5">
           <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-slate-800">
             <Users size={15} /> Workload
             <span className="font-normal text-slate-400">tap a person to see their leads</span>
           </div>
           <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none' }}>
-            {stats.unassigned > 0 && (
+            {unassigned > 0 && (
               <button
                 type="button"
-                onClick={() => setOwner(owner === 'NONE' ? 'ALL' : 'NONE')}
+                onClick={() => patchFilters({ owner: owner === 'NONE' ? 'ALL' : 'NONE' })}
                 className={`shrink-0 rounded-xl border px-3 py-2 text-left cursor-pointer ${owner === 'NONE' ? 'border-slate-900 bg-slate-50' : 'border-slate-200'}`}
               >
                 <p className="text-[13px] font-semibold text-red-600">Unassigned</p>
-                <p className="text-[12px] text-slate-500">{stats.unassigned} leads</p>
+                <p className="text-[12px] text-slate-500">{unassigned} leads</p>
               </button>
             )}
             {workload.map((w) => {
@@ -721,7 +720,7 @@ export default function AdminLeads() {
                 <button
                   key={w.login}
                   type="button"
-                  onClick={() => setOwner(active ? 'ALL' : w.login)}
+                  onClick={() => patchFilters({ owner: active ? 'ALL' : w.login })}
                   className={`w-44 shrink-0 rounded-xl border px-3 py-2 text-left cursor-pointer ${active ? 'border-slate-900 bg-slate-50' : 'border-slate-200'}`}
                 >
                   <p className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900">
@@ -747,7 +746,7 @@ export default function AdminLeads() {
           <button
             key={t.value}
             type="button"
-            onClick={() => setStage(t.value)}
+            onClick={() => patchFilters({ stage: t.value })}
             className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold cursor-pointer ${
               stage === t.value ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700'
             }`}
@@ -756,59 +755,6 @@ export default function AdminLeads() {
             <span className={`rounded-full px-1.5 text-[11px] ${stage === t.value ? 'bg-white/20' : 'bg-slate-100 text-slate-500'}`}>{t.count}</span>
           </button>
         ))}
-      </div>
-
-      {/* Filters */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative w-full sm:w-72">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            aria-label="Search leads"
-            title="Search name, phone, email, city, campaign, notes, person"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-[14px] text-slate-800 focus:outline-none focus:border-blue-500"
-          />
-        </div>
-        <select aria-label="Responsible" value={owner} onChange={(e) => setOwner(e.target.value)} className={selectCls}>
-          <option value="ALL">Everyone</option>
-          <option value="NONE">Unassigned</option>
-          {staff.map((s) => (
-            <option key={s.login} value={s.login}>
-              {s.name}
-            </option>
-          ))}
-        </select>
-        <select aria-label="Program" value={program} onChange={(e) => setProgram(e.target.value)} className={selectCls}>
-          <option value="ALL">All programs</option>
-          {programs.map((p) => (
-            <option key={p} value={p}>
-              {visaTypeLabel(p)}
-            </option>
-          ))}
-        </select>
-        <select aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} className={selectCls}>
-          <option value="ALL">All months</option>
-          {months.map(([k, n]) => (
-            <option key={k} value={k}>
-              {monthLabel(k)} ({n})
-            </option>
-          ))}
-        </select>
-        <label className="flex items-center gap-1.5 text-[12px] text-slate-500">
-          From
-          <DateField aria-label="Created from" value={from} onChange={setFrom} className={selectCls} />
-        </label>
-        <label className="flex items-center gap-1.5 text-[12px] text-slate-500">
-          To
-          <DateField aria-label="Created until" value={to} onChange={setTo} className={selectCls} />
-        </label>
-        {filterActive && (
-          <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#007aff] cursor-pointer">
-            <X size={14} /> Clear
-          </button>
-        )}
-        <span className="ml-auto text-[13px] text-slate-500">{filtered.length} shown</span>
       </div>
 
       {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
@@ -863,7 +809,17 @@ export default function AdminLeads() {
                           )}
                         </td>
                       )}
-                      {has('owner') && <td className="py-2.5 pr-4">{ownerSelect(l)}</td>}
+                      {has('owner') && (
+                        <td className="py-2.5 pr-4">
+                          {ownerSelect(l)}
+                          {supportSelect(l) && (
+                            <div className="mt-1.5">
+                              <p className="mb-0.5 text-[11px] text-slate-500">Support staff</p>
+                              {supportSelect(l)}
+                            </div>
+                          )}
+                        </td>
+                      )}
                       {has('stage') && <td className="py-2.5 pr-4">{stageSelect(l)}</td>}
                       {has('program') && <td className="py-2.5 pr-4 text-slate-700">{visaTypeLabel(l.visaType)}</td>}
                       {has('comment') && (
@@ -913,6 +869,12 @@ export default function AdminLeads() {
                     {ownerSelect(l)}
                     {contactButtons(l)}
                   </div>
+                  {supportSelect(l) && (
+                    <div className="mt-2 flex items-center gap-2">
+                      <span className="text-[12px] text-slate-500">Support staff</span>
+                      {supportSelect(l)}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -936,6 +898,17 @@ export default function AdminLeads() {
             onPick={bulkAssign}
             className="inline-flex h-9 items-center gap-1 rounded-lg border-0 bg-white/10 px-2.5 text-[13px] text-white focus:outline-none cursor-pointer"
           />
+          {support.length > 0 && (
+            <PersonPicker
+              label="Give selected to support staff"
+              staff={support}
+              placeholder="Support staff…"
+              noneLabel="Take back"
+              disabled={busy}
+              onPick={(login) => giveSupport(selectedLeads, login)}
+              className="inline-flex h-9 items-center gap-1 rounded-lg border-0 bg-white/10 px-2.5 text-[13px] text-white focus:outline-none cursor-pointer"
+            />
+          )}
           <select
             aria-label="Move selected to stage"
             value=""

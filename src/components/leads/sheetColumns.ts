@@ -44,6 +44,7 @@ export const SHEET_COLUMNS: SheetColumn[] = [
   },
   { key: 'call', title: 'Call Status', width: 165, edit: 'pick', text: (l) => lastCallResult(l)?.label || '' },
   { key: 'owner', title: 'Responsible Person', width: 170, edit: 'pick', text: (l, nameOf) => nameOf(l.assignedTo || '') },
+  { key: 'support', title: 'Support Staff', width: 160, edit: 'pick', text: (l, nameOf) => nameOf(l.supportStaff || '') },
   { key: 'note', title: 'Last Note', width: 280, edit: 'note', text: lastNote },
   { key: 'city', title: 'City', width: 130, edit: 'text', text: (l) => l.city || l.location || '' },
   { key: 'email', title: 'Email', width: 210, edit: 'text', text: (l) => l.email || '' },

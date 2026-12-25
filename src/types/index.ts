@@ -8,6 +8,7 @@ export interface User {
   activated?: boolean;
   langKey?: string;
   authorities?: string[];
+  staffLogin?: string | null;    // Support staff only: the staff member they work under
   createdBy?: string;
   createdDate?: string | null;
   lastModifiedBy?: string;
@@ -41,6 +42,7 @@ export interface LeadDetailedDTO {
   areYouWorking?: string;        // e.g. "yes" / "no"
   leadConfirm?: string;          // e.g. "Confirmed" / "Pending"
   assignedTo?: string;           // Counselor login / name
+  supportStaff?: string | null;  // Login of the support staff the lead was given to
 
   // Financial & Payment Profile
   budgetRange?: string;          // e.g. "₹1,50,000", "$5,000"

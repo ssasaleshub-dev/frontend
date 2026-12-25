@@ -5,7 +5,7 @@ import adminService from '../services/api/adminService';
 import { toISTDateKey } from '../utils/dateTimeUtils';
 import crmService from '../services/api/crmService';
 import { useAuth } from '../context/AuthContext';
-import { isAdmin } from '../utils/rbac';
+import { isAdmin, isSupportStaff } from '../utils/rbac';
 import { CANONICAL_LEAD_STATUSES } from '../config/constants';
 import { encryptLeadId } from '../utils/leadIdCrypto';
 import { leadNo } from '../utils/leadNumber';
@@ -13,6 +13,7 @@ import type { Lead } from '../types';
 import UserAvatar from '../components/UserAvatar';
 import PersonPicker from '../components/leads/PersonPicker';
 import { findStaff, toStaffList, toStaffPerson, type StaffPerson } from '../utils/staffList';
+import { canGiveToSupport, giveToSupport, supportChoices, supportResult, useSupportStaff } from '../utils/supportStaff';
 import FilterDrawer, { DEFAULT_FILTER_FIELDS } from '../components/board/FilterDrawer';
 import CustomizePanel from '../components/board/CustomizePanel';
 import {
@@ -130,6 +131,8 @@ export default function Board() {
 
   // Only admins may read the user list (it is where "Assign to" comes from); staff would get a 403
   const canAssign = isAdmin(user as any);
+  const support = useSupportStaff();
+  const canGive = support.length > 0 && !isSupportStaff(user);
   useEffect(() => {
     if (!canAssign) {
       setStaff([]);
@@ -239,14 +242,31 @@ export default function Board() {
     const lead = leads.find((l) => String(l.id) === leadId);
     if (!lead) return false;
     const before = lead.assignedTo || '';
-    setLeads((all) => all.map((l) => (String(l.id) === leadId ? { ...l, assignedTo: to } : l)));
+    setLeads((all) => all.map((l) => (String(l.id) === leadId ? { ...l, assignedTo: to, supportStaff: null } : l)));
     try {
       await crmService.assignLead(lead.id as any, to);
       return true;
     } catch (e: any) {
-      setLeads((all) => all.map((l) => (String(l.id) === leadId ? { ...l, assignedTo: before } : l)));
+      setLeads((all) => all.map((l) => (String(l.id) === leadId ? { ...l, assignedTo: before, supportStaff: lead.supportStaff } : l)));
       setToast(e?.message || 'Could not assign.');
       return false;
+    }
+  };
+
+  /** Gives leads to a support person, or takes them back with an empty login. */
+  const giveSupport = async (ids: string[], to: string) => {
+    const items = leads.filter((l) => ids.includes(String(l.id)));
+    const name = to ? findStaff(support, to)?.name || to : '';
+    if (items.length > 20 && !window.confirm(to ? `Give ${items.length} leads to ${name}?` : `Take back ${items.length} leads from support staff?`)) return;
+    setBusy(true);
+    try {
+      setToast(supportResult(await giveToSupport(items, to), items.length, name));
+      setSelected(new Set());
+    } catch (e: any) {
+      setToast(e?.message || 'Could not save. Please try again.');
+    } finally {
+      setBusy(false);
+      fetchLeads();
     }
   };
 
@@ -359,6 +379,9 @@ export default function Board() {
             <span className="font-semibold text-rose-500">Not assigned</span>
           )}
         </div>
+        {lead.supportStaff && !isSupportStaff(user) && (
+          <p className="mt-1.5 truncate text-[12px] text-slate-600">Support staff: {findStaff(support, lead.supportStaff)?.name || lead.supportStaff}</p>
+        )}
         <div className="mt-2 flex items-center justify-between text-[12px]" onClick={(e) => e.stopPropagation()}>
           <span className={`font-semibold ${leadStatus(lead) === 'CREATED' && waitMin(lead) >= 240 ? 'text-red-600' : leadStatus(lead) === 'CREATED' && waitMin(lead) >= 60 ? 'text-amber-600' : 'text-slate-400'}`}>
             {leadStatus(lead) === 'CREATED' && waitMin(lead) >= 60 ? 'Waiting ' + waitLabel(waitMin(lead)) : waitMin(lead) ? waitLabel(waitMin(lead)) + ' old' : ''}
@@ -415,6 +438,40 @@ export default function Board() {
                       {x.name}
                     </button>
                   ))}
+                </div>
+              </>
+            )}
+            {canGiveToSupport(user, lead) && (lead.supportStaff || supportChoices(support, lead).length > 0) && (
+              <>
+                <p className="mt-1 border-t border-slate-100 px-3 py-1 pt-2 text-[11px] font-semibold uppercase text-slate-400">Support staff</p>
+                <div className="max-h-40 overflow-y-auto">
+                  {supportChoices(support, lead).map((x) => (
+                    <button
+                      key={x.login}
+                      type="button"
+                      disabled={x.login.toLowerCase() === (lead.supportStaff || '').toLowerCase()}
+                      onClick={() => {
+                        setMenuFor(null);
+                        giveSupport([id], x.login);
+                      }}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] text-slate-800 hover:bg-slate-50 disabled:text-slate-300 cursor-pointer"
+                    >
+                      <UserAvatar person={x} name={x.name} />
+                      {x.name}
+                    </button>
+                  ))}
+                  {lead.supportStaff && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuFor(null);
+                        giveSupport([id], '');
+                      }}
+                      className="block w-full px-3 py-1.5 text-left text-[13px] text-slate-800 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Take back
+                    </button>
+                  )}
                 </div>
               </>
             )}
@@ -895,6 +952,17 @@ export default function Board() {
               noneLabel={null}
               disabled={busy}
               onPick={(login) => bulk((id) => assignTo(id, login), 'assigned')}
+              className="inline-flex h-9 items-center gap-1 rounded-lg border-0 bg-white/10 px-2.5 text-[13px] text-white cursor-pointer"
+            />
+          )}
+          {canGive && (
+            <PersonPicker
+              label="Give selected to support staff"
+              staff={support}
+              placeholder="Support staff…"
+              noneLabel="Take back"
+              disabled={busy}
+              onPick={(login) => giveSupport([...selected], login)}
               className="inline-flex h-9 items-center gap-1 rounded-lg border-0 bg-white/10 px-2.5 text-[13px] text-white cursor-pointer"
             />
           )}

@@ -1,7 +1,7 @@
 import type { FollowUp } from '../../utils/followUps';
 import axiosClient from './axiosClient';
 import { API_ENDPOINTS } from '../../config/constants';
-import type { Lead, Customer } from '../../types';
+import type { Lead, Customer, User } from '../../types';
 import { leadsDownloadStarted } from '../savedLeads';
 
 const DETAILED_LEADS_TTL_MS = 30000;
@@ -143,6 +143,13 @@ export const crmService = {
 
   assignLead: (id: string | number, assignedTo: string): Promise<any> =>
     axiosClient.patch(`/api/leads/${id}/assign`, { assignedTo }),
+
+  /** The support staff the signed-in user can give leads to. */
+  getSupportStaff: (): Promise<User[]> => axiosClient.get('/api/support-staff'),
+
+  /** Gives leads to a support person; an empty login takes them back. */
+  assignSupport: (leadIds: string[], login: string): Promise<{ updated: number; skipped: number }> =>
+    axiosClient.patch('/api/leads/support', { leadIds, login }),
 
   /** Marks the lead Hot, Warm or Cold; null takes the mark off. */
   updateLeadQuality: (id: string | number, quality: string | null): Promise<any> =>

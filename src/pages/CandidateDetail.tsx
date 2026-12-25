@@ -55,6 +55,8 @@ import {
 import crmService, { readLeadPreferenceField } from '../services/api/crmService';
 import { CandidateDetailSkeleton, LeadListSkeleton } from '../components/common/SkeletonLoader';
 import LeadOwnerField from '../components/leads/LeadOwnerField';
+import LeadSupportField from '../components/leads/LeadSupportField';
+import { giveToSupport, useSupportStaff, type SupportPerson } from '../utils/supportStaff';
 import { toStaffList, type StaffPerson } from '../utils/staffList';
 import LeadNotes from '../components/leads/LeadNotes';
 import CallResultPicker from '../components/leads/CallResultPicker';
@@ -107,13 +109,14 @@ interface LeadPanelProps {
   /** Right side of the desktop page (the leads list on the left stays in place) */
   desktopSlot: HTMLElement | null;
   availableStaff: StaffPerson[];
+  support: SupportPerson[];
   /** Kept while moving between leads: the open view and unsaved notes */
   openViewRef: React.MutableRefObject<RelatedView>;
   draftsRef: React.MutableRefObject<Record<string, string>>;
 }
 
 /** One lead. Mounted fresh for every lead, so nothing from the previous one can leak into it. */
-function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }: LeadPanelProps) {
+function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, draftsRef }: LeadPanelProps) {
   const { id: rawParamId } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const location = useLocation();
@@ -892,7 +895,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
     setAssigningStaff(true);
     try {
       await crmService.assignLead(lead.id, newAssignee);
-      setLead({ ...lead, assignedTo: newAssignee });
+      setLead({ ...lead, assignedTo: newAssignee, supportStaff: null });
       window.dispatchEvent(new CustomEvent('crm-data-updated'));
 
       leadActivityService.logActivity(lead.id, {
@@ -907,6 +910,23 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
       });
     } catch (err: any) {
       showAlert({ title: 'Candidate', message: `Staff assignment failed: ${err?.message || 'Server error'}` });
+    } finally {
+      setAssigningStaff(false);
+    }
+  };
+
+  const handleAssignSupport = async (login: string) => {
+    if (!lead) return;
+    setAssigningStaff(true);
+    try {
+      const updated = await giveToSupport([lead], login);
+      if (!updated) throw new Error('This lead cannot be given to that person');
+      setLead((now) => (now ? { ...now, supportStaff: login || null } : now));
+      window.dispatchEvent(new CustomEvent('crm-data-updated'));
+      // The server writes the change in the activity log
+      leadActivityService.getActivities(lead.id).then(setActivities).catch(() => {});
+    } catch (err: any) {
+      showAlert({ title: 'Support staff not changed', message: err?.message || 'Could not save. Please try again.' });
     } finally {
       setAssigningStaff(false);
     }
@@ -2027,6 +2047,8 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
           notesHistory={notesHistory}
           activities={activities}
           availableStaff={availableStaff}
+          support={support}
+          onAssignSupport={handleAssignSupport}
           isAdmin={isAdmin}
           STAGES={STAGES}
           curStageIndex={curStageIndex}
@@ -2706,6 +2728,12 @@ function LeadPanel({ seed, desktopSlot, availableStaff, openViewRef, draftsRef }
                           onChange={handleAssignStaff}
                         />
                       </div>
+                      {(support.length > 0 || lead.supportStaff) && (
+                        <div className="f">
+                          <label>Support Staff</label>
+                          <LeadSupportField lead={lead} support={support} saving={assigningStaff} onChange={handleAssignSupport} />
+                        </div>
+                      )}
                       <div className="f">
                         <label>Visa Type</label>
                         <span>
@@ -4144,6 +4172,7 @@ export default function CandidateDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedLeadId]);
 
+  const support = useSupportStaff();
   const [availableStaff, setAvailableStaff] = useState<StaffPerson[]>([]);
   useEffect(() => {
     if (!isAdmin) return;
@@ -4234,6 +4263,7 @@ export default function CandidateDetail() {
         seed={switcherLeads.find((l) => String(l.id) === String(resolvedLeadId)) || null}
         desktopSlot={desktopSlot}
         availableStaff={availableStaff}
+        support={support}
         openViewRef={openViewRef}
         draftsRef={draftsRef}
       />

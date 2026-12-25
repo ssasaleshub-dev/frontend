@@ -20,11 +20,27 @@ import { SkeletonBlock, SkeletonCircle } from '../components/common/SkeletonLoad
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
 import { LEAD_CATEGORIES, USER_ROLES } from '../config/constants';
-import { categoriesOfRoles } from '../utils/rbac';
+import { categoriesOfRoles, isSuperAdmin } from '../utils/rbac';
 import type { User } from '../types';
 
-/** Admin (sees everything) or any number of lead categories. */
-function RolePicker({ value, error, onChange }: { value: string[]; error?: string; onChange: (roles: string[]) => void }) {
+/** Admin (sees everything), any number of lead categories, or support staff under one staff member. */
+function RolePicker({
+  value,
+  error,
+  onChange,
+  staff,
+  staffLogin,
+  onStaff,
+}: {
+  value: string[];
+  error?: string;
+  onChange: (roles: string[]) => void;
+  /** Who a support staff can work under; left out when the signed-in user may not make support staff */
+  staff?: User[];
+  staffLogin: string;
+  onStaff: (login: string) => void;
+}) {
+  const support = value.includes(USER_ROLES.SUPPORT_STAFF);
   const admin = value.includes(USER_ROLES.ADMIN);
   const toggle = (role: string) => onChange(value.includes(role) ? value.filter((r) => r !== role) : [...value, role]);
   const categoryRoles: string[] = LEAD_CATEGORIES.map((c) => c.role);
@@ -37,11 +53,32 @@ function RolePicker({ value, error, onChange }: { value: string[]; error?: strin
   return (
     <div className="space-y-1.5">
       <div className={`rounded-lg bg-white ring-1 ring-inset ${error ? 'ring-[#ff3b30]' : 'ring-slate-300'}`}>
-        <label className={row}>
-          <input type="checkbox" checked={admin} onChange={toggleAdmin} className={box} />
-          Admin (all leads)
-        </label>
-        {!admin && (
+        {!support && (
+          <label className={row}>
+            <input type="checkbox" checked={admin} onChange={toggleAdmin} className={box} />
+            Admin (all leads)
+          </label>
+        )}
+        {staff && !admin && (
+          <label className={`${row} ${support ? '' : 'border-t border-slate-200'}`}>
+            <input type="checkbox" checked={support} onChange={() => onChange(support ? [] : [USER_ROLES.SUPPORT_STAFF])} className={box} />
+            Support staff
+          </label>
+        )}
+        {support && (
+          <div className="border-t border-slate-200 p-3">
+            <p className="mb-1 text-[12px] text-slate-600">Works under</p>
+            <select aria-label="Works under" value={staffLogin} onChange={(e) => onStaff(e.target.value)} className="ios-input w-full">
+              <option value="">Pick a staff member</option>
+              {(staff || []).map((s) => (
+                <option key={s.login} value={s.login}>
+                  {`${s.firstName || ''} ${s.lastName || ''}`.trim() || s.login}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {!admin && !support && (
           <div className="grid grid-cols-2 border-t border-slate-200 py-1">
             {LEAD_CATEGORIES.map((c) => (
               <label key={c.role} className={`${row} last:col-span-2`}>
@@ -60,6 +97,8 @@ function RolePicker({ value, error, onChange }: { value: string[]; error?: strin
 export default function Users() {
   const { user: currentUser } = useAuth();
   const { showAlert } = useAlert();
+  // Only the super admin makes, changes and removes support staff
+  const superAdmin = isSuperAdmin(currentUser);
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -152,6 +191,7 @@ export default function Users() {
       authorities: existingRoles,
       activated: targetUser.activated !== undefined ? targetUser.activated : true,
       langKey: targetUser.langKey || 'en',
+      staffLogin: targetUser.staffLogin || '',
     });
     setModalError('');
     setFieldErrors({});
@@ -164,6 +204,36 @@ export default function Users() {
       setFieldErrors((prev) => ({ ...prev, authorities: undefined }));
     }
   };
+
+  const isSupport = (u: User) => !!u.authorities?.includes(USER_ROLES.SUPPORT_STAFF);
+  const canManage = (u: User) => superAdmin || !isSupport(u);
+
+  // Active staff members who are not admins can have support staff
+  const supervisors = superAdmin
+    ? users.filter(
+        (u) =>
+          u.activated &&
+          !isSupport(u) &&
+          u.login !== editingUser?.login &&
+          !u.authorities?.some((r) => r === USER_ROLES.ADMIN || r === USER_ROLES.SUPER_ADMIN) &&
+          categoriesOfRoles(u.authorities).length > 0
+      )
+    : undefined;
+
+  const rolePicker = (
+    <RolePicker
+      value={formData.authorities || []}
+      error={fieldErrors.authorities}
+      onChange={handleRolesChange}
+      staff={supervisors}
+      staffLogin={formData.staffLogin || ''}
+      onStaff={(login) => {
+        setFormData((prev) => ({ ...prev, staffLogin: login }));
+        setFieldErrors((prev) => ({ ...prev, authorities: undefined }));
+      }}
+    />
+  );
+  const support = !!formData.authorities?.includes(USER_ROLES.SUPPORT_STAFF);
 
   // Client-side validation helper
   const validateForm = (isCreate: boolean = true): boolean => {
@@ -194,7 +264,9 @@ export default function Users() {
     }
 
     const roles = formData.authorities || [];
-    if (!roles.includes(USER_ROLES.ADMIN) && categoriesOfRoles(roles).length === 0) {
+    if (roles.includes(USER_ROLES.SUPPORT_STAFF)) {
+      if (!formData.staffLogin) errors.authorities = 'Pick the staff member they work under.';
+    } else if (!roles.includes(USER_ROLES.ADMIN) && categoriesOfRoles(roles).length === 0) {
       errors.authorities = 'Pick at least one category, or Admin.';
     }
 
@@ -221,6 +293,7 @@ export default function Users() {
         activated: formData.activated !== undefined ? formData.activated : true,
         langKey: 'en',
         authorities: formData.authorities,
+        staffLogin: support ? formData.staffLogin : null,
       };
 
       if (formData.password && formData.password.trim().length > 0) {
@@ -295,6 +368,7 @@ export default function Users() {
         lastName: formData.lastName?.trim() || '',
         email: formData.email.trim().toLowerCase(),
         authorities: formData.authorities,
+        staffLogin: support ? formData.staffLogin : null,
         activated: formData.activated,
         langKey: formData.langKey || 'en',
       });
@@ -329,7 +403,12 @@ export default function Users() {
   };
 
   // Helper to get role name
-  const getRoleName = (authorities: string[] = []) => {
+  const getRoleName = ({ authorities = [], staffLogin }: User) => {
+    if (authorities.includes(USER_ROLES.SUPPORT_STAFF)) {
+      const boss = users.find((u) => u.login.toLowerCase() === (staffLogin || '').toLowerCase());
+      const name = `${boss?.firstName || ''} ${boss?.lastName || ''}`.trim() || staffLogin;
+      return name ? `Support staff under ${name}` : 'Support staff';
+    }
     if (authorities.includes(USER_ROLES.ADMIN)) return 'Admin';
     return categoriesOfRoles(authorities).map((c) => c.label).join(', ') || 'No category';
   };
@@ -511,7 +590,7 @@ export default function Users() {
                       <p className="text-[11px] text-[#8e8e93] font-mono mt-0.5 truncate">@{item.login}</p>
                       <div className="flex items-center gap-2 mt-1 flex-wrap">
                         <span className="text-[10px] text-[#515154] bg-[#f2f2f7] px-2 py-0.5 rounded-full font-medium">
-                          {getRoleName(item.authorities)}
+                          {getRoleName(item)}
                         </span>
                         <span
                           className={`text-[10px] font-medium ${
@@ -525,6 +604,7 @@ export default function Users() {
                   </div>
 
                   {/* Action Buttons */}
+                  {canManage(item) && (
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       onClick={() => openEditModal(item)}
@@ -542,6 +622,7 @@ export default function Users() {
                       <Trash2 size={14} />
                     </button>
                   </div>
+                  )}
                 </div>
               );
             })
@@ -658,7 +739,7 @@ export default function Users() {
 
                       {/* Role */}
                       <td className="py-3 px-4 text-[#1c1c1e]">
-                        {getRoleName(item.authorities)}
+                        {getRoleName(item)}
                       </td>
 
                       {/* Status */}
@@ -670,6 +751,7 @@ export default function Users() {
 
                       {/* Actions */}
                       <td className="py-3 px-4 text-right">
+                        {canManage(item) && (
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             onClick={() => openEditModal(item)}
@@ -691,6 +773,7 @@ export default function Users() {
                             <Trash2 size={13} />
                           </button>
                         </div>
+                        )}
                       </td>
                     </tr>
                   );
@@ -891,10 +974,10 @@ export default function Users() {
               {/* Role Assignment Dropdown */}
               <div className="zoho-form-row sm:!items-start">
                 <label className="zoho-form-label pt-2" title="Which leads this user can see">
-                  Lead categories
+                  {support ? 'Role' : 'Lead categories'}
                 </label>
                 <div className="flex-1">
-                  <RolePicker value={formData.authorities || []} error={fieldErrors.authorities} onChange={handleRolesChange} />
+                  {rolePicker}
                 </div>
               </div>
 
@@ -1010,10 +1093,10 @@ export default function Users() {
               {/* Role Selection Dropdown */}
               <div className="zoho-form-row sm:!items-start">
                 <label className="zoho-form-label pt-2" title="Which leads this user can see">
-                  Lead categories
+                  {support ? 'Role' : 'Lead categories'}
                 </label>
                 <div className="flex-1">
-                  <RolePicker value={formData.authorities || []} error={fieldErrors.authorities} onChange={handleRolesChange} />
+                  {rolePicker}
                 </div>
               </div>
 
