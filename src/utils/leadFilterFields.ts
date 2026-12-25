@@ -1,4 +1,5 @@
 import type { Lead } from '../types';
+import { PLATFORMS } from '../config/constants';
 import { leadNo } from './leadNumber';
 import { parseFormResponses } from './metaLead';
 
@@ -39,6 +40,7 @@ export const EXTRA_FIELDS: ExtraField[] = [
   { key: 'location', label: 'Location', group: 'Contact', type: 'text', get: (l) => clean(l.location) },
   { key: 'comment', label: 'Comment', group: 'Contact', type: 'text', get: (l) => clean(l.notes) },
   { key: 'support', label: 'Support staff', group: 'Contact', type: 'select', get: (l) => clean(l.supportStaff) },
+  { key: 'platform', label: 'Platform', group: 'Ad details', type: 'select', get: (l) => PLATFORMS[clean(l.platform).toUpperCase()]?.label || clean(l.platform) },
   {
     key: 'origin',
     label: 'Lead type',

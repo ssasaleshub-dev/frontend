@@ -155,6 +155,8 @@ export const crmService = {
   updateLeadQuality: (id: string | number, quality: string | null): Promise<any> =>
     axiosClient.patch(`/api/leads/${id}/quality`, { quality }),
 
+  updateLeadSource: (id: string | number, source: string): Promise<any> => axiosClient.patch(`/api/leads/${id}/source`, { source }),
+
   /** Follow-ups 1 to 6; only the filled-in ones come back. */
   getFollowUps: (id: string | number): Promise<FollowUp[]> => axiosClient.get(`/api/leads/${id}/follow-ups`),
 

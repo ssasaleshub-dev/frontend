@@ -3,6 +3,7 @@ import { saveUserSetting } from '../../services/userSettings';
 import type { Lead } from '../../types';
 import { lastCallResult } from '../../utils/callResult';
 import { formatIndianDateTime } from '../../utils/dateTimeUtils';
+import { leadSourceOf } from '../../utils/leadSource';
 import { leadNo } from '../../utils/leadNumber';
 import { getLeadSourceLabel } from '../../utils/formatUtils';
 import { isFormNote, parseRemarks } from '../../utils/remarks';
@@ -49,7 +50,8 @@ export const SHEET_COLUMNS: SheetColumn[] = [
   { key: 'city', title: 'City', width: 130, edit: 'text', text: (l) => l.city || l.location || '' },
   { key: 'email', title: 'Email', width: 210, edit: 'text', text: (l) => l.email || '' },
   { key: 'campaign', title: 'Campaign', width: 240, text: (l) => getLeadSourceLabel(l).text },
-  { key: 'source', title: 'Source', width: 110, text: (l) => PLATFORMS[l.platform || '']?.label || '' },
+  { key: 'source', title: 'Source', width: 150, edit: 'pick', text: leadSourceOf },
+  { key: 'platform', title: 'Platform', width: 110, text: (l) => PLATFORMS[l.platform || '']?.label || '' },
   {
     key: 'received',
     title: 'Received',

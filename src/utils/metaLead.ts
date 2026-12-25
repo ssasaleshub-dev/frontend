@@ -115,7 +115,7 @@ const PLATFORM_NAMES: Record<string, string> = {
   IG: 'Instagram',
   FB: 'Facebook',
   WHATSAPP: 'WhatsApp',
-  OTHER: 'Direct / Walk-in',
+  OTHER: 'Other',
 };
 
 /** The ad attribution chain for a lead, skipping rows Meta didn't provide. */

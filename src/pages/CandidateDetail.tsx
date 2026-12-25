@@ -56,7 +56,7 @@ import crmService, { readLeadPreferenceField } from '../services/api/crmService'
 import { CandidateDetailSkeleton, LeadListSkeleton } from '../components/common/SkeletonLoader';
 import LeadOwnerField from '../components/leads/LeadOwnerField';
 import LeadSupportField from '../components/leads/LeadSupportField';
-import { giveToSupport, useSupportStaff, type SupportPerson } from '../utils/supportStaff';
+import { canGiveToSupport, giveToSupport, supportChoices, useSupportStaff, type SupportPerson } from '../utils/supportStaff';
 import { toStaffList, type StaffPerson } from '../utils/staffList';
 import LeadNotes from '../components/leads/LeadNotes';
 import CallResultPicker from '../components/leads/CallResultPicker';
@@ -97,6 +97,8 @@ import LeadFollowUps from '../components/leads/LeadFollowUps';
 import { followUpsToMerge, followUpWhen, type FollowUp } from '../utils/followUps';
 import LeadQualityPicker from '../components/leads/LeadQualityPicker';
 import { qualityOf, type LeadQuality } from '../utils/leadQuality';
+import LeadSourceSelect from '../components/leads/LeadSourceSelect';
+import { leadSourceOf, type LeadSource } from '../utils/leadSource';
 import { encryptLeadId, decryptLeadId } from '../utils/leadIdCrypto';
 import { pickListedLeads, type LeadListState } from '../utils/leadListState';
 import DateField from '../components/DateField';
@@ -253,6 +255,11 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
 
   // Post-Call Outcome / Disposition State (Legacy CRM Standard)
   const [showCallOutcomeModal, setShowCallOutcomeModal] = useState<boolean>(false);
+  // Support staff picked in the call popup; null = not touched. It is saved together with the call result
+  const [callSupport, setCallSupport] = useState<string | null>(null);
+  useEffect(() => {
+    if (showCallOutcomeModal) setCallSupport(null);
+  }, [showCallOutcomeModal]);
   const [callOutcome, setCallOutcome] = useState<string>('');
   // True when the popup was opened by pressing the "Contacted" lead status
   const [markContacted, setMarkContacted] = useState<boolean>(false);
@@ -305,6 +312,33 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
       oldValue: old || 'Not set',
       newValue: next || 'Not set',
     });
+  };
+
+  const [savingSource, setSavingSource] = useState<boolean>(false);
+  const handleSourceChange = async (next: LeadSource) => {
+    if (!lead || savingSource) return;
+    const old = leadSourceOf(lead);
+    if (old === next) return;
+    setSavingSource(true);
+    try {
+      await crmService.updateLeadSource(lead.id, next);
+      setLead((prev) => (prev && prev.id === lead.id ? { ...prev, source: next } : prev));
+      leadActivityService.logActivity(lead.id, {
+        userName: currentUser?.login || currentUser?.firstName || 'Counselor',
+        userRole: currentUser?.authorities?.[0],
+        actionType: 'DATA_MODIFY',
+        title: 'Source changed',
+        description: `${old} to ${next}`,
+        fieldChanged: 'source',
+        oldValue: old,
+        newValue: next,
+      });
+      window.dispatchEvent(new CustomEvent('crm-data-updated'));
+    } catch (err: any) {
+      showAlert({ title: 'Source not changed', message: err?.message || 'Could not save. Please try again.' });
+    } finally {
+      setSavingSource(false);
+    }
   };
 
   const handleQualityChange = async (next: LeadQuality | null) => {
@@ -467,10 +501,27 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
         }
       }
 
+      // The call is saved by now, so a problem here must not make the user save the call twice
+      let supportError = '';
+      if (callSupport !== null && callSupport.toLowerCase() !== (lead.supportStaff || '').toLowerCase()) {
+        try {
+          if (!(await giveToSupport([lead], callSupport))) throw new Error('This lead cannot be given to that person');
+          setLead((prev) => (prev ? { ...prev, supportStaff: callSupport || null } : prev));
+          leadActivityService.getActivities(lead.id).then(setActivities).catch(() => {});
+        } catch (err: any) {
+          supportError = err?.message || 'Please try again.';
+        }
+      }
+
       setShowCallOutcomeModal(false);
       window.dispatchEvent(new CustomEvent('crm-data-updated'));
       showAlert(
-        reminderFailed
+        supportError
+          ? {
+              title: 'Support staff not changed',
+              message: `The call was logged, but the support staff could not be saved. ${supportError}${reminderFailed ? ' The callback reminder was not saved either.' : ''}`,
+            }
+          : reminderFailed
           ? { title: 'Reminder not set', message: 'The call was logged, but the callback reminder could not be saved. Please add it again.' }
           : { title: 'Call Logged', message: `Outcome "${outcomeLabel}" recorded successfully.` }
       );
@@ -2057,6 +2108,8 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
           handleStatusChange={handleStatusChange}
           onQualityChange={handleQualityChange}
           savingQuality={savingQuality}
+          onSourceChange={handleSourceChange}
+          savingSource={savingSource}
           followUps={followUps}
           followUpsFailed={followUpsFailed}
           onRetryFollowUps={loadFollowUps}
@@ -2770,8 +2823,12 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
                         </span>
                       </div>
                       <div className="f">
-                        <label>Lead Source</label>
-                        <span>{plat.label || lead.platform || 'Meta Lead Ads'}</span>
+                        <label>Source</label>
+                        <LeadSourceSelect lead={lead} saving={savingSource} onChange={handleSourceChange} />
+                      </div>
+                      <div className="f">
+                        <label>Platform</label>
+                        <span>{plat.label}</span>
                       </div>
                       <div className="f">
                         <label>Campaign</label>
@@ -3605,6 +3662,18 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
                     value={callCallbackTime}
                     onChange={(t) => setCallCallbackTime(t)}
                     className="bg-white border-slate-300 px-3 py-2 text-[13px] rounded-lg"
+                  />
+                </div>
+              )}
+              {canGiveToSupport(currentUser, lead) && (lead.supportStaff || supportChoices(support, lead).length > 0) && (
+                <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+                  <div className="mb-2 text-[15px] font-semibold text-slate-900">Assign to</div>
+                  <LeadSupportField
+                    lead={{ ...lead, supportStaff: callSupport ?? lead.supportStaff }}
+                    support={support}
+                    saving={savingCallOutcome}
+                    onChange={setCallSupport}
+                    className="flex h-10 w-full items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-[14px] text-slate-800 cursor-pointer"
                   />
                 </div>
               )}

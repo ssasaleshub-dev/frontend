@@ -2,6 +2,9 @@ import { firstLetter } from '../../utils/plainName';
 import React, { useState, useRef } from 'react';
 import LeadOwnerField from './LeadOwnerField';
 import LeadSupportField from './LeadSupportField';
+import LeadSourceSelect from './LeadSourceSelect';
+import type { LeadSource } from '../../utils/leadSource';
+import { PLATFORMS } from '../../config/constants';
 import type { SupportPerson } from '../../utils/supportStaff';
 import type { StaffPerson } from '../../utils/staffList';
 import LeadNotes from './LeadNotes';
@@ -43,6 +46,8 @@ export interface MobileLeadDetailViewProps {
   handleStatusChange: (newStatus: string) => Promise<void>;
   onQualityChange: (next: LeadQuality | null) => Promise<void>;
   savingQuality: boolean;
+  onSourceChange: (next: LeadSource) => void;
+  savingSource: boolean;
   followUps: FollowUp[] | null;
   followUpsFailed: boolean;
   onRetryFollowUps: () => void;
@@ -100,6 +105,8 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
   handleStatusChange,
   onQualityChange,
   savingQuality,
+  onSourceChange,
+  savingSource,
   followUps,
   followUpsFailed,
   onRetryFollowUps,
@@ -464,14 +471,13 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
           <div className="f">
             <span className="l">Source</span>
             <span className="v">
-              {lead.platform === 'IG'
-                ? 'Instagram Ads'
-                : lead.platform === 'FB'
-                  ? 'Facebook Ads'
-                  : lead.platform === 'WHATSAPP'
-                    ? 'WhatsApp Inbound'
-                    : 'Meta Lead Ads'}
+              <LeadSourceSelect lead={lead} saving={savingSource} onChange={onSourceChange} />
             </span>
+          </div>
+
+          <div className="f">
+            <span className="l">Platform</span>
+            <span className="v">{(PLATFORMS[lead.platform || ''] || PLATFORMS.OTHER).label}</span>
           </div>
 
           {(() => {

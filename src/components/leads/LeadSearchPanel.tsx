@@ -49,17 +49,6 @@ export const isFiltered = (f: LeadFilters) =>
     k === 'more' ? Object.values(f.more).some((v) => v.trim() && v !== '|') : f[k].trim() !== NO_FILTERS[k]
   );
 
-/** Where the lead came from, in the words people use. */
-export const sourceOf = (platform?: string): string => {
-  const p = (platform || '').trim();
-  const up = p.toUpperCase();
-  if (up === 'IG' || up.includes('INSTAGRAM')) return 'Instagram';
-  if (up === 'FB' || up.includes('FACEBOOK')) return 'Facebook';
-  if (up.includes('WHATSAPP')) return 'WhatsApp';
-  if (up === 'OTHER') return 'Direct / Walk-in';
-  return p;
-};
-
 const shiftDays = (key: string, days: number) => {
   const [y, m, d] = key.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);

@@ -22,6 +22,7 @@ export interface LeadDetailedDTO {
   createdTime?: string;          // ISO Date
   isOrganic?: boolean;
   platform?: 'IG' | 'FB' | 'WHATSAPP' | string;
+  source?: string | null;        // How the lead reached the office, see utils/leadSource.ts
   status?: 'CREATED' | 'CONTACTED' | 'QUALIFIED' | 'CONVERTED' | 'PROPOSAL_SENT' | 'NEGOTIATION' | 'WON' | 'LOST' | string;
   leadQuality?: 'Hot' | 'Warm' | 'Cold' | null; // Chosen by staff, never worked out by the app
   notes?: string;

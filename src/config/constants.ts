@@ -127,7 +127,7 @@ export const PLATFORMS: Record<string, { label: string; color: string; bg?: stri
   IG: { label: 'Instagram', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]', bg: 'bg-black/[0.04]', text: 'text-[#1c1c1e]', border: 'border-black/[0.06]' },
   FB: { label: 'Facebook', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]', bg: 'bg-black/[0.04]', text: 'text-[#1c1c1e]', border: 'border-black/[0.06]' },
   WHATSAPP: { label: 'WhatsApp', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]', bg: 'bg-black/[0.04]', text: 'text-[#1c1c1e]', border: 'border-black/[0.06]' },
-  OTHER: { label: 'Direct / Walk-in', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]', bg: 'bg-black/[0.04]', text: 'text-[#1c1c1e]', border: 'border-black/[0.06]' },
+  OTHER: { label: 'Other', color: 'bg-black/[0.04] text-[#1c1c1e] border-black/[0.06]', bg: 'bg-black/[0.04]', text: 'text-[#1c1c1e]', border: 'border-black/[0.06]' },
 };
 
 // Backward-compatible alias

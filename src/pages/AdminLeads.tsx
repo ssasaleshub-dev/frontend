@@ -28,9 +28,10 @@ import UserAvatar from '../components/UserAvatar';
 import PersonPicker from '../components/leads/PersonPicker';
 import LeadSupportField from '../components/leads/LeadSupportField';
 import { giveToSupport, supportChoices, supportResult, useSupportStaff } from '../utils/supportStaff';
-import LeadSearchPanel, { NO_FILTERS, sourceOf, type LeadFilters } from '../components/leads/LeadSearchPanel';
+import LeadSearchPanel, { NO_FILTERS, type LeadFilters } from '../components/leads/LeadSearchPanel';
 import { availableFields, matchesExtra } from '../utils/leadFilterFields';
 import { qualityOf } from '../utils/leadQuality';
+import { LEAD_SOURCES, leadSourceOf } from '../utils/leadSource';
 import { findStaff, toStaffList, type StaffPerson } from '../utils/staffList';
 
 const PAGE = 40;
@@ -225,7 +226,6 @@ export default function AdminLeads() {
   }, [leads]);
 
   const programs = useMemo(() => [...new Set(leads.map((l) => l.visaType).filter(Boolean))] as string[], [leads]);
-  const sources = useMemo(() => [...new Set(leads.map((l) => sourceOf(l.platform)).filter(Boolean))].sort(), [leads]);
   const campaigns = useMemo(
     () => ([...new Set(leads.map((l) => l.campaignName).filter(Boolean))] as string[]).sort((a, b) => a.localeCompare(b)),
     [leads]
@@ -277,7 +277,7 @@ export default function AdminLeads() {
       if (owner !== 'ALL' && owner !== 'NONE' && (l.assignedTo || '').toLowerCase() !== owner.toLowerCase()) return false;
       if (program !== 'ALL' && (l.visaType || '') !== program) return false;
       if (month !== 'ALL' && toISTDateKey(whenOf(l)).slice(0, 7) !== month) return false;
-      if (source !== 'ALL' && sourceOf(l.platform) !== source) return false;
+      if (source !== 'ALL' && leadSourceOf(l) !== source) return false;
       if (campaign !== 'ALL' && l.campaignName !== campaign) return false;
       if (quality !== 'ALL' && qualityOf(l) !== quality) return false;
       if (name && !(l.customerName || '').toLowerCase().includes(name)) return false;
@@ -465,13 +465,14 @@ export default function AdminLeads() {
       ...(support.length ? [nameOf(l.supportStaff || '')] : []),
       stageLabel(l.status),
       visaTypeLabel(l.visaType),
+      leadSourceOf(l),
       cleanNote(l.notes),
       l.campaignName,
       l.adSetName,
       l.adName,
       l.city,
     ]);
-    const head = ['Month', 'Lead No', 'Name', 'Phone', 'Email', 'Created on', 'Responsible', ...(support.length ? ['Support staff'] : []), 'Stage', 'Program', 'Comment', 'Campaign', 'Ad set', 'Ad', 'City'];
+    const head = ['Month', 'Lead No', 'Name', 'Phone', 'Email', 'Created on', 'Responsible', ...(support.length ? ['Support staff'] : []), 'Stage', 'Program', 'Source', 'Comment', 'Campaign', 'Ad set', 'Ad', 'City'];
     const csv = [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
@@ -687,7 +688,7 @@ export default function AdminLeads() {
         onChange={patchFilters}
         staff={staff}
         programs={programs}
-        sources={sources}
+        sources={[...LEAD_SOURCES]}
         campaigns={campaigns}
         months={months.map(([k, n]) => ({ value: k, label: `${monthLabel(k)} (${n})` }))}
         extra={extraFields}

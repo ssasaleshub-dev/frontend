@@ -75,6 +75,7 @@ import { useAlert } from '../context/AlertContext';
 import { Lead } from '../types';
 import { encryptLeadId } from '../utils/leadIdCrypto';
 import { leadNo, leadNoMatches } from '../utils/leadNumber';
+import { LEAD_SOURCES, leadSourceOf } from '../utils/leadSource';
 import { LEAD_QUALITIES, qualityOf, QUALITY_TEXT, type LeadQuality } from '../utils/leadQuality';
 import { leadListState } from '../utils/leadListState';
 import { formatIndianDateTime, formatIndianDate, formatIndianTime, toISTDateKey } from '../utils/dateTimeUtils';
@@ -342,13 +343,13 @@ const TableSelectFilterCell: React.FC<{
 
 const SOURCE_OPTIONS = [
   { value: 'ALL', label: 'All' },
-  { value: 'IG', label: 'Instagram' },
-  { value: 'FB', label: 'Facebook' },
-  { value: 'WHATSAPP', label: 'WhatsApp' },
-  { value: 'OTHER', label: 'Direct / Walk-in' },
+  ...LEAD_SOURCES.map((s) => ({ value: s as string, label: s as string })),
+  { value: 'IG', label: 'Meta Ads: Instagram' },
+  { value: 'FB', label: 'Meta Ads: Facebook' },
 ];
 
-const sourceOf = (lead: Lead) => (lead.platform && PLATFORMS[lead.platform] ? lead.platform : 'OTHER');
+/** What a lead is found by in the source filter: its source, and Instagram or Facebook. */
+const sourcesOf = (lead: Lead): string[] => (lead.platform === 'IG' || lead.platform === 'FB' ? [lead.platform, leadSourceOf(lead)] : [leadSourceOf(lead)]);
 
 const TOP_FILTERS: Array<[string, string]> = [
   ['stage', 'Lead status'],
@@ -893,10 +894,12 @@ export default function Leads() {
     phoneNumber: string;
     email: string;
     visaType: string;
+    source: string;
   }>({
     customerName: '',
     phoneNumber: '',
     email: '',
+    source: '',
     visaType: defaultVisaType,
   });
 
@@ -1025,7 +1028,7 @@ export default function Leads() {
 
       // Platform filter
       if (platformFilter !== 'ALL') {
-        if (sourceOf(lead) !== platformFilter) return false;
+        if (!sourcesOf(lead).includes(platformFilter)) return false;
       }
 
       return true;
@@ -1138,15 +1141,7 @@ export default function Leads() {
   }, [deskAndPlatformScopedLeads, budgetMetaByLeadId, columnFilters.campaignName, columnFilters.budget, columnFilters.followUpStatus]);
 
   // The other dropdowns also offer only what the leads in this category really have
-  const { sourceOptions, stageOptions, statusChips, qualityOptions, whatsappOptions, cityOptions } = useMemo(() => {
-    const sources = new Set<string>();
-    dateScopedLeads.forEach((lead) => {
-      const inCategory =
-        visaTypeFilter === 'ALL' ||
-        (visaTypeFilter === 'OTHER_VISA' ? isOtherVisaType(lead.visaType) : categoryOf(lead.visaType)?.type === visaTypeFilter);
-      if (inCategory) sources.add(sourceOf(lead));
-    });
-
+  const { stageOptions, statusChips, qualityOptions, whatsappOptions, cityOptions } = useMemo(() => {
     const stages = new Set<string>();
     const calls = new Map<string, number>();
     const qualities = new Set<string>();
@@ -1168,7 +1163,6 @@ export default function Leads() {
     });
 
     return {
-      sourceOptions: onlyAvailable(SOURCE_OPTIONS, sources, platformFilter),
       stageOptions: onlyAvailable(LEAD_STATUS_LIST, stages, statusFilter),
       // Interested, Not interested and RNR are always offered; the rest only when some lead has them
       statusChips: [
@@ -1209,7 +1203,7 @@ export default function Leads() {
       ),
       cityOptions: Array.from(cities.values()).sort((a, b) => a.localeCompare(b)),
     };
-  }, [dateScopedLeads, deskAndPlatformScopedLeads, visaTypeFilter, platformFilter, statusFilter, callResultFilter, ownStatuses, columnFilters.quality, columnFilters.whatsapp]);
+  }, [deskAndPlatformScopedLeads, statusFilter, callResultFilter, ownStatuses, columnFilters.quality, columnFilters.whatsapp]);
 
   const activeColumnFilterCount = useMemo(() => {
     let count = 0;
@@ -1641,6 +1635,13 @@ export default function Leads() {
         // Preference creation non-fatal fallback
       }
 
+      try {
+        await crmService.updateLeadSource(newLead.id, newLeadForm.source);
+      } catch {
+        // The lead itself is saved; only the source has to be picked again
+        showAlert({ title: 'Source not saved', message: 'The lead was added, but its source could not be saved. Open the lead and pick it again.' });
+      }
+
       setShowAddModal(false);
       if (searchParams.get('action') === 'create') {
         navigate('/leads', { replace: true });
@@ -1649,6 +1650,7 @@ export default function Leads() {
         customerName: '',
         phoneNumber: '',
         email: '',
+        source: '',
         visaType: defaultVisaType,
       });
       await fetchLeads();
@@ -3163,7 +3165,7 @@ export default function Leads() {
               onChange={(e) => setPlatformFilter(e.target.value)}
               className="h-[32px] pl-2.5 pr-7 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 font-medium focus:outline-none focus:border-blue-500 shadow-2xs transition-colors cursor-pointer flex-1 sm:flex-initial"
             >
-              {sourceOptions.map((o) => (
+              {SOURCE_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>{o.value === 'ALL' ? 'All Sources' : o.label}</option>
               ))}
             </select>
@@ -3377,7 +3379,7 @@ export default function Leads() {
                         value={platformFilter}
                         onChange={setPlatformFilter}
                         ariaLabel="Filter by Lead Source"
-                        options={sourceOptions}
+                        options={SOURCE_OPTIONS}
                       />
                       )}
                       {isColumnShown('campaignName') && (
@@ -3562,9 +3564,10 @@ export default function Leads() {
                           {/* Lead Source */}
                           {isColumnShown('leadSource') && (
                           <td data-col="leadSource" className="py-3 px-3.5 whitespace-nowrap overflow-hidden">
-                            <span className="font-semibold text-xs text-[#1c1c1e] block truncate" title={plat.label}>
-                              {plat.label}
+                            <span className="font-semibold text-xs text-[#1c1c1e] block truncate" title={leadSourceOf(lead)}>
+                              {leadSourceOf(lead)}
                             </span>
+                            {(lead.platform === 'IG' || lead.platform === 'FB') && <span className="block truncate text-[11px] text-slate-500">{plat.label}</span>}
                           </td>
                           )}
 
@@ -3846,7 +3849,7 @@ export default function Leads() {
                             <div className="p-2 rounded-lg bg-white border border-slate-200/80">
                               <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block">Lead Source</span>
                               <span className="font-medium text-slate-800 text-[11px] truncate block mt-0.5">
-                                {lead.platform || 'Direct / Walk-in'}
+                                {leadSourceOf(lead)}
                               </span>
                             </div>
 
@@ -4586,6 +4589,25 @@ export default function Leads() {
                       >
                         {formCategories.map((c) => (
                           <option key={c.type} value={c.type}>{c.label}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Where the lead came from */}
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-[#1c1c1e]">
+                        Source <span className="text-[#ff3b30]">*</span>
+                      </label>
+                      <select
+                        required
+                        aria-label="Source"
+                        value={newLeadForm.source}
+                        onChange={(e) => setNewLeadForm({ ...newLeadForm, source: e.target.value })}
+                        className="w-full px-3 py-2 bg-white border border-slate-300 hover:border-slate-400 focus:border-blue-500 rounded-md text-xs text-slate-800 shadow-2xs transition-all cursor-pointer font-medium"
+                      >
+                        <option value="">Pick a source</option>
+                        {LEAD_SOURCES.map((s) => (
+                          <option key={s} value={s}>{s}</option>
                         ))}
                       </select>
                     </div>

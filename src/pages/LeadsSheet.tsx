@@ -15,6 +15,7 @@ import crmService from '../services/api/crmService';
 import leadActivityService from '../services/api/leadActivityService';
 import { useOwnCallStatuses } from '../services/ownCallStatuses';
 import type { Lead } from '../types';
+import { LEAD_SOURCES, leadSourceOf } from '../utils/leadSource';
 import { CALL_RESULTS, lastCallResult, ownStatusValue } from '../utils/callResult';
 import { encryptLeadId } from '../utils/leadIdCrypto';
 import { leadListState } from '../utils/leadListState';
@@ -260,6 +261,13 @@ export default function LeadsSheet() {
         log(lead, 'ASSIGNMENT', 'Responsible person changed', `${oldValue} to ${newValue}`, { fieldChanged: 'assignedTo', oldValue, newValue });
         return { assignedTo: value, supportStaff: null };
       });
+    } else if (col.key === 'source') {
+      if (value === oldValue) return;
+      save(lead, col, async () => {
+        await crmService.updateLeadSource(lead.id, value);
+        log(lead, 'DATA_MODIFY', 'Source changed', `${oldValue} to ${value}`, { fieldChanged: 'source', oldValue, newValue: value });
+        return { source: value };
+      });
     } else if (col.key === 'support') {
       if (value.toLowerCase() === (lead.supportStaff || '').toLowerCase()) return;
       save(lead, col, async () => {
@@ -495,9 +503,10 @@ export default function LeadsSheet() {
   const choicesOf = (key: string, l: Lead): PickOption[] =>
     key === 'support'
       ? staffChoices(supportChoices(support, l), 'Not assigned')
+      : key === 'source' ? LEAD_SOURCES.map((s) => ({ value: s, label: s }))
       : key === 'status' ? CANONICAL_LEAD_STATUSES.map((s) => ({ value: s.value, label: s.label })) : key === 'owner' ? ownerChoices : callChoices;
   const chosenOf = (key: string, l: Lead) =>
-    key === 'support' ? findStaff(support, l.supportStaff)?.login || l.supportStaff || '' : key === 'status' ? statusOf(l) : key === 'owner' ? staff.find((s) => s.login.toLowerCase() === (l.assignedTo || '').toLowerCase())?.login || l.assignedTo || '' : callOf(l);
+    key === 'support' ? findStaff(support, l.supportStaff)?.login || l.supportStaff || '' : key === 'source' ? leadSourceOf(l) : key === 'status' ? statusOf(l) : key === 'owner' ? staff.find((s) => s.login.toLowerCase() === (l.assignedTo || '').toLowerCase())?.login || l.assignedTo || '' : callOf(l);
 
   const cellBody = (lead: Lead, c: SheetColumn, text: string, isSaving: boolean) => {
     if (c.key === 'name') {

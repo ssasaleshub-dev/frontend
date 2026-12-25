@@ -2,6 +2,7 @@ import { CANONICAL_LEAD_STATUSES, visaTypeLabel } from '../../config/constants';
 import { leadNo } from '../../utils/leadNumber';
 import { saveUserSetting } from '../../services/userSettings';
 import { getLeadSourceLabel } from '../../utils/formatUtils';
+import { leadSourceOf } from '../../utils/leadSource';
 import { toISTDateKey } from '../../utils/dateTimeUtils';
 import type { Lead } from '../../types';
 
@@ -55,8 +56,14 @@ export const FIELDS: FieldDef[] = [
     options: ['Work Visa', 'USA Visa', 'LLB', 'MBA', 'Other'].map((v) => ({ value: v, label: v })),
   },
   {
-    key: 'platform',
+    key: 'source',
     label: 'Source',
+    type: 'select',
+    get: leadSourceOf,
+  },
+  {
+    key: 'platform',
+    label: 'Platform',
     type: 'select',
     get: (l) => PLATFORM_NAMES[clean(l.platform).toUpperCase()] || clean(l.platform),
   },
