@@ -643,6 +643,20 @@ export default function StaffProfile() {
             {isAdmin ? (
               <>
                 <a
+                  href="#weekly-report"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate('/weekly-report');
+                  }}
+                  data-t="Opening Weekly Report…"
+                >
+                  <div>
+                    Weekly Report
+                    <small>Leads by source, Sunday to Saturday</small>
+                  </div>
+                  <span style={{ color: 'var(--blue)' }}>›</span>
+                </a>
+                <a
                   href="#attendance"
                   onClick={(e) => {
                     e.preventDefault();
@@ -656,46 +670,18 @@ export default function StaffProfile() {
                   </div>
                   <span style={{ color: 'var(--blue)' }}>›</span>
                 </a>
-                <a
-                  href="#staff"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate('/users');
-                  }}
-                  data-t="Opening Staff Management…"
-                >
-                  <div>
-                    Staff Management
-                    <small>Staff accounts &amp; permissions</small>
-                  </div>
-                  <span style={{ color: 'var(--blue)' }}>›</span>
-                </a>
-                <a
-                  href="#bio"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate('/biometrics');
-                  }}
-                  data-t="Opening Biometric Approvals…"
-                >
-                  <div>
-                    Biometric Approvals
-                    <small>Review staff office devices</small>
-                  </div>
-                  <span style={{ color: 'var(--blue)' }}>›</span>
-                </a>
                 {isSuperAdmin(user) && (
                   <a
-                    href="#notification-log"
+                    href="#staff"
                     onClick={(e) => {
                       e.preventDefault();
-                      navigate('/notification-log');
+                      navigate('/users');
                     }}
-                    data-t="Opening Notification Log…"
+                    data-t="Opening User Management…"
                   >
                     <div>
-                      Notification Log
-                      <small>Every alert the system has sent</small>
+                      User Management
+                      <small>Users, biometric approvals &amp; notification log</small>
                     </div>
                     <span style={{ color: 'var(--blue)' }}>›</span>
                   </a>

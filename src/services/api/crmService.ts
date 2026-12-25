@@ -155,10 +155,17 @@ export const crmService = {
   updateLeadQuality: (id: string | number, quality: string | null): Promise<any> =>
     axiosClient.patch(`/api/leads/${id}/quality`, { quality }),
 
+  /** Saves only the values given; an empty text takes a value off. */
+  updateLeadPersonal: (id: string | number, changed: { salutation?: string; address?: string; district?: string }): Promise<any> =>
+    axiosClient.patch(`/api/leads/${id}/personal`, changed),
+
   updateLeadSource: (id: string | number, source: string): Promise<any> => axiosClient.patch(`/api/leads/${id}/source`, { source }),
 
   /** Follow-ups 1 to 6; only the filled-in ones come back. */
   getFollowUps: (id: string | number): Promise<FollowUp[]> => axiosClient.get(`/api/leads/${id}/follow-ups`),
+
+  /** Admin only: the follow-ups of every lead that has any, by the lead's secret id. */
+  getAllFollowUps: (): Promise<Record<string, FollowUp[]>> => axiosClient.get('/api/leads/follow-ups'),
 
   /** Saves the given follow-ups and returns all of them; the ones not given stay as they are. */
   saveFollowUps: (id: string | number, changed: FollowUp[]): Promise<FollowUp[]> =>

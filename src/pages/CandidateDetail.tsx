@@ -76,8 +76,6 @@ import {
   LEAD_STATUSES,
   LEAD_STATUS_LIST,
   CANONICAL_LEAD_STATUSES,
-  AGE_BRACKETS,
-  EDUCATION_QUALIFICATIONS,
   LEAD_CATEGORIES,
   categoryOf,
   visaTypeLabel,
@@ -98,6 +96,9 @@ import { followUpsToMerge, followUpWhen, type FollowUp } from '../utils/followUp
 import LeadQualityPicker from '../components/leads/LeadQualityPicker';
 import { qualityOf, type LeadQuality } from '../utils/leadQuality';
 import LeadSourceSelect from '../components/leads/LeadSourceSelect';
+import AddressFields from '../components/leads/AddressFields';
+import SalutationSelect from '../components/leads/SalutationSelect';
+import { nameWithSalutation } from '../utils/salutation';
 import { leadSourceOf, type LeadSource } from '../utils/leadSource';
 import { encryptLeadId, decryptLeadId } from '../utils/leadIdCrypto';
 import { pickListedLeads, type LeadListState } from '../utils/leadListState';
@@ -338,6 +339,33 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
       showAlert({ title: 'Source not changed', message: err?.message || 'Could not save. Please try again.' });
     } finally {
       setSavingSource(false);
+    }
+  };
+
+  const [savingSalutation, setSavingSalutation] = useState<boolean>(false);
+  const handleSalutationChange = async (next: string) => {
+    if (!lead || savingSalutation) return;
+    const old = lead.salutation || '';
+    if (old === next) return;
+    setSavingSalutation(true);
+    try {
+      await crmService.updateLeadPersonal(lead.id, { salutation: next });
+      setLead((prev) => (prev && prev.id === lead.id ? { ...prev, salutation: next || null } : prev));
+      leadActivityService.logActivity(lead.id, {
+        userName: currentUser?.login || currentUser?.firstName || 'Counselor',
+        userRole: currentUser?.authorities?.[0],
+        actionType: 'DATA_MODIFY',
+        title: 'Salutation changed',
+        description: `${old || 'Not set'} to ${next || 'Not set'}`,
+        fieldChanged: 'salutation',
+        oldValue: old || 'Not set',
+        newValue: next || 'Not set',
+      });
+      window.dispatchEvent(new CustomEvent('crm-data-updated'));
+    } catch (err: any) {
+      showAlert({ title: 'Salutation not changed', message: err?.message || 'Could not save. Please try again.' });
+    } finally {
+      setSavingSalutation(false);
     }
   };
 
@@ -797,10 +825,12 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
       phoneNumber: candidateData.phoneNumber || '',
       email: candidateData.email || '',
       city: candidateData.city || candidateData.location || '',
+      address: candidateData.address || '',
+      district: candidateData.district || '',
       visaType: candidateData.visaType || '',
       closingDate: effectiveClosing ? effectiveClosing.substring(0, 10) : '',
-      age: candidateData.age || AGE_BRACKETS[0],
-      educationalQualification: candidateData.educationalQualification || EDUCATION_QUALIFICATIONS[2],
+      age: candidateData.age,
+      educationalQualification: candidateData.educationalQualification,
       areYouWorking: candidateData.areYouWorking || 'yes',
       areYouInterested: candidateData.areYouInterested || 'yes',
       leadConfirm: candidateData.leadConfirm || 'Confirmed',
@@ -1329,6 +1359,10 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
     if (editFormData.city !== undefined && editFormData.city !== (lead.city || lead.location)) {
       changes.push(`Location: "${lead.city || lead.location || 'None'}" → "${editFormData.city}"`);
     }
+    const addressChanged = (editFormData.address || '').trim() !== (lead.address || '') || (editFormData.district || '') !== (lead.district || '');
+    if (addressChanged) {
+      changes.push(`Address: "${[lead.address, lead.district].filter(Boolean).join(', ') || 'None'}" → "${[editFormData.address?.trim(), editFormData.district].filter(Boolean).join(', ') || 'None'}"`);
+    }
     if (editFormData.visaType && editFormData.visaType !== lead.visaType) {
       changes.push(`Visa Type: "${lead.visaType}" → "${editFormData.visaType}"`);
     }
@@ -1397,6 +1431,13 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
             location: editFormData.city || lead.city || lead.location,
             email: editFormData.email || lead.email,
           } as any),
+      });
+    }
+
+    if (addressChanged) {
+      tasks.push({
+        label: 'Address and district',
+        run: () => crmService.updateLeadPersonal(lead.id, { address: (editFormData.address || '').trim(), district: editFormData.district || '' }),
       });
     }
 
@@ -1678,6 +1719,18 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
         await crmService.updateLeadQuality(keep.id, quality);
       }
 
+      const personal: { salutation?: string; address?: string; district?: string } = {};
+      if (!keep.salutation && dup.salutation) personal.salutation = dup.salutation;
+      // Address and district belong together
+      if (!keep.address && !keep.district) {
+        if (dup.address) personal.address = dup.address;
+        if (dup.district) personal.district = dup.district;
+      }
+      if (Object.keys(personal).length > 0) {
+        step = 'copy the salutation and address';
+        await crmService.updateLeadPersonal(keep.id, personal);
+      }
+
       step = 'copy the follow-ups';
       const [keepFollowUps, dupFollowUps] = await Promise.all([crmService.getFollowUps(keep.id), crmService.getFollowUps(dup.id)]);
       const moved = followUpsToMerge(keepFollowUps, dupFollowUps);
@@ -1696,7 +1749,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
 
       setLead((prev) =>
         prev
-          ? { ...prev, notes, leadQuality: quality, ...money, ...(contact.email && { email: contact.email }), ...(contact.location && { city: contact.location, location: contact.location }) }
+          ? { ...prev, notes, leadQuality: quality, ...money, ...personal, ...(contact.email && { email: contact.email }), ...(contact.location && { city: contact.location, location: contact.location }) }
           : prev
       );
       setFollowUps(mergedFollowUps);
@@ -2046,10 +2099,12 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
       phoneNumber: lead.phoneNumber || '',
       email: lead.email || '',
       city: lead.city || lead.location || '',
+      address: lead.address || '',
+      district: lead.district || '',
       visaType: lead.visaType || 'WORK_VISA',
       closingDate: (lead.closingDate || (lead as any).purchaseTimeline || '').substring(0, 10),
-      age: lead.age || AGE_BRACKETS[0],
-      educationalQualification: lead.educationalQualification || EDUCATION_QUALIFICATIONS[2],
+      age: lead.age,
+      educationalQualification: lead.educationalQualification,
       areYouWorking: lead.areYouWorking || 'yes',
       areYouInterested: lead.areYouInterested || 'yes',
       leadConfirm: lead.leadConfirm || 'Confirmed',
@@ -2110,6 +2165,8 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
           savingQuality={savingQuality}
           onSourceChange={handleSourceChange}
           savingSource={savingSource}
+          onSalutationChange={handleSalutationChange}
+          savingSalutation={savingSalutation}
           followUps={followUps}
           followUpsFailed={followUpsFailed}
           onRetryFollowUps={loadFollowUps}
@@ -2196,7 +2253,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
                 </div>
                 <div className="hi">
                   <h1>
-                    <span>{leadNo(lead) && `#${leadNo(lead)} · `}{lead.customerName || 'Candidate'}</span>
+                    <span>{leadNo(lead) && `#${leadNo(lead)} · `}{nameWithSalutation(lead, lead.customerName || 'Candidate')}</span>
                     <span className="tag">
                       {visaTypeLabel(lead.visaType)}
                     </span>
@@ -2734,6 +2791,10 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
                     </h3>
                     <div className="fields">
                       <div className="f">
+                        <label>Salutation</label>
+                        <SalutationSelect lead={lead} saving={savingSalutation} onChange={handleSalutationChange} />
+                      </div>
+                      <div className="f">
                         <label>Lead Name</label>
                         <span>{lead.customerName || '—'}</span>
                       </div>
@@ -2767,8 +2828,16 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
                         </span>
                       </div>
                       <div className="f">
+                        <label>Address</label>
+                        {lead.address ? <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([lead.address, lead.district].filter(Boolean).join(', '))}`} target="_blank" rel="noopener noreferrer" title="Open in Google Maps">{lead.address}</a> : <span>—</span>}
+                      </div>
+                      <div className="f">
                         <label>City / Location</label>
                         <span>{lead.city || lead.location || '—'}</span>
+                      </div>
+                      <div className="f">
+                        <label>District</label>
+                        <span>{lead.district || '—'}</span>
                       </div>
                       <div className="f">
                         <label>Responsible Person</label>
@@ -3227,18 +3296,11 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
                 />
               </div>
 
-              {/* City / Location */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-800">
-                  City / Location
-                </label>
-                <input
-                  type="text"
-                  value={editFormData.city || ''}
-                  onChange={(e) => setEditFormData({ ...editFormData, city: e.target.value })}
-                  className="w-full px-3 py-2 bg-white hover:border-slate-400 focus:bg-white border border-slate-300 rounded-md text-xs text-slate-800 shadow-2xs focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-all"
-                />
-              </div>
+              {/* Address, city and district */}
+              <AddressFields
+                value={{ address: editFormData.address || '', district: editFormData.district || '', city: editFormData.city || '' }}
+                onChange={(changed) => setEditFormData((prev) => ({ ...prev, ...changed }))}
+              />
 
               {/* Visa Type */}
               <div className="space-y-1.5">
@@ -3549,7 +3611,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
                 })()}
 
                 <p className="mt-3 text-center text-[12px] text-slate-400">
-                  Notes, and any missing email, city, budget or payment, are copied into the lead you keep. The other lead's activity history and reminders are deleted. This cannot be undone.
+                  Notes, and any missing email, city, address, budget or payment, are copied into the lead you keep. The other lead's activity history and reminders are deleted. This cannot be undone.
                 </p>
               </div>
 

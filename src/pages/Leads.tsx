@@ -13,14 +13,12 @@ import {
   AlertCircle,
   Eye,
   X,
-  Briefcase,
   GraduationCap,
   Download,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
   FileSpreadsheet,
-  Globe,
   Shield,
   UserCheck,
   Plus,
@@ -34,7 +32,6 @@ import {
   UserPlus,
   Clock,
   Calendar,
-  Sparkles,
   Mail,
   AlertTriangle,
 } from 'lucide-react';
@@ -76,12 +73,15 @@ import { Lead } from '../types';
 import { encryptLeadId } from '../utils/leadIdCrypto';
 import { leadNo, leadNoMatches } from '../utils/leadNumber';
 import { LEAD_SOURCES, leadSourceOf } from '../utils/leadSource';
+import { SALUTATIONS } from '../utils/salutation';
+import { toStaffList, type StaffPerson } from '../utils/staffList';
+import NewLeadExtraFields, { EMPTY_EXTRA, type NewLeadExtra } from '../components/leads/NewLeadExtraFields';
 import { LEAD_QUALITIES, qualityOf, QUALITY_TEXT, type LeadQuality } from '../utils/leadQuality';
 import { leadListState } from '../utils/leadListState';
 import { formatIndianDateTime, formatIndianDate, formatIndianTime, toISTDateKey } from '../utils/dateTimeUtils';
 import { formatCurrencyDisplay, getLeadSourceLabel } from '../utils/formatUtils';
 import { readSavedLeads } from '../services/savedLeads';
-import { addCallResult } from '../utils/remarks';
+import { addCallResult, buildRemarkEntry, sanitizeRemarkText } from '../utils/remarks';
 import { useOwnCallStatuses } from '../services/ownCallStatuses';
 import { CALL_RESULTS, lastCallResult, ownStatusValue, shownCallResult } from '../utils/callResult';
 import { formResponsesFromSheetRow } from '../utils/metaLead';
@@ -848,6 +848,7 @@ export default function Leads() {
 
   // Available staff for admin inline assignment (loaded dynamically from database)
   const [availableStaff, setAvailableStaff] = useState<Array<{ login: string; name?: string }>>([]);
+  const [responsibleChoices, setResponsibleChoices] = useState<StaffPerson[]>([]);
   const [assigningLeadId, setAssigningLeadId] = useState<number | string | null>(null);
 
   useEffect(() => {
@@ -855,6 +856,7 @@ export default function Leads() {
     adminService
       .getUsers(0, 100)
       .then((users) => {
+        setResponsibleChoices(toStaffList(users));
         const list = Array.isArray(users) ? users : (users as any)?.content || [];
         if (Array.isArray(list)) {
           setAvailableStaff(
@@ -889,13 +891,16 @@ export default function Leads() {
 
   const defaultVisaType: string = myCategories[0]?.type || 'WORK_VISA';
 
+  const [newLeadExtra, setNewLeadExtra] = useState<NewLeadExtra>(EMPTY_EXTRA);
   const [newLeadForm, setNewLeadForm] = useState<{
+    salutation: string;
     customerName: string;
     phoneNumber: string;
     email: string;
     visaType: string;
     source: string;
   }>({
+    salutation: '',
     customerName: '',
     phoneNumber: '',
     email: '',
@@ -1595,11 +1600,22 @@ export default function Leads() {
       if (!proceed) return;
     }
     setSubmitting(true);
+    const extra = newLeadExtra;
+    const score = sanitizeRemarkText(extra.score);
+    const notes = [
+      score && `CGPA: ${score}`,
+      extra.notes.trim() && buildRemarkEntry(extra.notes, currentUser?.firstName || currentUser?.login || 'Counselor'),
+    ]
+      .filter(Boolean)
+      .join(' | ');
+    // A lead that a staff member adds stays with that person; an admin may pick someone
+    const responsible = (isAdmin ? extra.assignedTo : currentUser?.login) || undefined;
     try {
       const newCustomer = await crmService.createCustomer({
         fullName: newLeadForm.customerName,
         phoneNumber: newLeadForm.phoneNumber,
         email: newLeadForm.email || undefined,
+        location: extra.city.trim() || undefined,
       });
 
       let newLead: Lead;
@@ -1611,7 +1627,8 @@ export default function Leads() {
           status: 'CREATED',
           isOrganic: true,
           visaType: newLeadForm.visaType,
-          assignedTo: !isAdmin && currentUser?.login ? currentUser.login : undefined,
+          assignedTo: responsible,
+          notes: notes || undefined,
           customer: { id: newCustomer.id },
         });
       } catch (leadErr) {
@@ -1622,31 +1639,48 @@ export default function Leads() {
         throw leadErr;
       }
 
-      try {
-        await crmService.createLeadPreference({
-          lead: { id: newLead.id },
+      // The lead itself is saved; a part that fails here is named, so it can be filled in on the lead page
+      const notSaved: string[] = [];
+      const savePart = async (label: string, save: () => Promise<any>) => {
+        try {
+          await save();
+        } catch {
+          notSaved.push(label);
+        }
+      };
+      await savePart('visa program, responsible person, education, age, budget, closing date and payment', () =>
+        crmService.upsertLeadPreference({ id: newLead.id } as Lead, {
           visaType: newLeadForm.visaType,
-          // A lead that a staff member adds stays with that person
-          assignedTo: !isAdmin && currentUser?.login ? currentUser.login : undefined,
-          educationalQualification: EDUCATION_QUALIFICATIONS[2],
-          age: AGE_BRACKETS[0],
-        });
-      } catch {
-        // Preference creation non-fatal fallback
+          assignedTo: responsible,
+          educationalQualification: extra.educationalQualification || undefined,
+          age: extra.age || undefined,
+          budgetRange: extra.budgetRange.trim() || undefined,
+          closingDate: extra.closingDate || undefined,
+          paymentStatus: extra.paymentStatus || undefined,
+          paymentDetails: extra.paymentDetails.trim() || undefined,
+        })
+      );
+      await savePart('source', () => crmService.updateLeadSource(newLead.id, newLeadForm.source));
+      if (newLeadForm.salutation || extra.address.trim() || extra.district) {
+        await savePart('salutation, address and district', () =>
+          crmService.updateLeadPersonal(newLead.id, { salutation: newLeadForm.salutation, address: extra.address.trim(), district: extra.district })
+        );
       }
-
-      try {
-        await crmService.updateLeadSource(newLead.id, newLeadForm.source);
-      } catch {
-        // The lead itself is saved; only the source has to be picked again
-        showAlert({ title: 'Source not saved', message: 'The lead was added, but its source could not be saved. Open the lead and pick it again.' });
+      if (extra.leadQuality) await savePart('lead quality', () => crmService.updateLeadQuality(newLead.id, extra.leadQuality));
+      if (notSaved.length > 0) {
+        showAlert({
+          title: 'Some details not saved',
+          message: `The lead was added, but these could not be saved: ${notSaved.join('; ')}. Open the lead and fill them in again.`,
+        });
       }
 
       setShowAddModal(false);
       if (searchParams.get('action') === 'create') {
         navigate('/leads', { replace: true });
       }
+      setNewLeadExtra(EMPTY_EXTRA);
       setNewLeadForm({
+        salutation: '',
         customerName: '',
         phoneNumber: '',
         email: '',
@@ -4471,38 +4505,23 @@ export default function Leads() {
             {modalTab === 'manual' && (
               <div className="p-6 pt-2 flex-1 min-h-0 overflow-y-auto overscroll-contain">
                 <form onSubmit={handleCreateLead} className="space-y-4">
-                  {/* Quick Presets matching LeadReminderModal / Apple HIG */}
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-[#1c1c1e] flex items-center gap-1.5">
-                      <Sparkles size={13} className="text-[#ff9500]" />
-                      <span>Quick Presets</span>
-                    </label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {formCategories.map((c) => ({
-                        label: c.label,
-                        visa: c.type as string,
-                        icon:
-                          c.type === 'WORK_VISA' ? <Briefcase size={12} /> : c.type === 'STUDY_VISA' ? <GraduationCap size={12} /> : <Globe size={12} />,
-                      })).map((preset) => (
-                        <button
-                          key={preset.visa}
-                          type="button"
-                          onClick={() => setNewLeadForm({ ...newLeadForm, visaType: preset.visa })}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all active:scale-95 cursor-pointer ${
-                            newLeadForm.visaType === preset.visa
-                              ? 'bg-[#007aff] text-white shadow-xs'
-                              : 'bg-[#f2f2f7] hover:bg-[#e5e5ea] text-[#1c1c1e]'
-                          }`}
-                        >
-                          {preset.icon}
-                          <span>{preset.label}</span>
-                        </button>
+                  {/* Salutation & Candidate Full Name */}
+                  <div className="flex gap-3">
+                  <div className="w-24 shrink-0 space-y-1.5">
+                    <label className="text-xs font-bold text-[#1c1c1e]">Salutation</label>
+                    <select
+                      aria-label="Salutation"
+                      value={newLeadForm.salutation}
+                      onChange={(e) => setNewLeadForm({ ...newLeadForm, salutation: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 hover:border-slate-400 focus:border-blue-500 rounded-md text-xs text-slate-800 shadow-2xs transition-all cursor-pointer font-medium"
+                    >
+                      <option value="">Select</option>
+                      {SALUTATIONS.map((s) => (
+                        <option key={s} value={s}>{s}</option>
                       ))}
-                    </div>
+                    </select>
                   </div>
-
-                  {/* Candidate Full Name */}
-                  <div className="space-y-1.5">
+                  <div className="flex-1 min-w-0 space-y-1.5">
                     <label className="text-xs font-bold text-[#1c1c1e]">
                       Candidate Full Name <span className="text-[#ff3b30]">*</span>
                     </label>
@@ -4514,6 +4533,7 @@ export default function Leads() {
                       onChange={(e) => setNewLeadForm({ ...newLeadForm, customerName: e.target.value })}
                       className="w-full px-3 py-2 bg-white border border-slate-300 hover:border-slate-400 focus:border-blue-500 rounded-md text-xs text-slate-800 shadow-2xs transition-all"
                     />
+                  </div>
                   </div>
 
                   {/* Contact Fields Row */}
@@ -4575,7 +4595,7 @@ export default function Leads() {
                     </div>
                   )}
 
-                  {/* Visa Program & Intake Timestamp */}
+                  {/* Visa Program & Source */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {/* Visa Program */}
                     <div className="space-y-1.5">
@@ -4611,19 +4631,13 @@ export default function Leads() {
                         ))}
                       </select>
                     </div>
-
-                    {/* Date and Time of Intake */}
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-[#1c1c1e] flex items-center gap-1.5">
-                        <Clock size={13} className="text-[#007aff]" />
-                        <span>Intake Timestamp</span>
-                      </label>
-                      <div className="h-[34px] px-3 flex items-center justify-between rounded-md border border-slate-200 bg-slate-50 text-xs text-slate-700">
-                        <span className="font-medium">{formatIndianDate(new Date())}</span>
-                        <span className="text-slate-400 font-normal">{formatIndianTime(new Date())}</span>
-                      </div>
-                    </div>
                   </div>
+
+                  <NewLeadExtraFields
+                    value={newLeadExtra}
+                    staff={isAdmin ? responsibleChoices : null}
+                    onChange={(changed) => setNewLeadExtra((prev) => ({ ...prev, ...changed }))}
+                  />
 
                   {/* Submit Button */}
                   <div className="pt-2">
@@ -4637,23 +4651,6 @@ export default function Leads() {
                     </button>
                   </div>
                 </form>
-
-                {/* Footer bar matching LeadReminderModal / legacy UI */}
-                <div className="flex items-center justify-between pt-4 mt-4 border-t border-black/[0.06] text-xs text-[#8e8e93]">
-                  <span>Organic Candidate Lead</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAddModal(false);
-                      if (searchParams.get('action') === 'create' || searchParams.get('action') === 'import') {
-                        navigate('/leads', { replace: true });
-                      }
-                    }}
-                    className="px-4 py-1.5 rounded-xl bg-black/[0.06] hover:bg-black/[0.1] text-xs font-semibold text-[#1c1c1e] transition-colors cursor-pointer"
-                  >
-                    Done
-                  </button>
-                </div>
               </div>
             )}
 

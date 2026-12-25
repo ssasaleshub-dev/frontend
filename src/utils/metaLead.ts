@@ -175,3 +175,11 @@ export function getInstagramDmRecipientId(lead?: Record<string, any> | null): st
   }
   return '';
 }
+
+// For the export: the notes without the long system text of Meta leads ("Captured via Meta Lead Ads Webhook | Page ID ...")
+export const cleanNote = (note?: string) =>
+  String(note || '')
+    .split('|')
+    .map((p) => p.trim())
+    .filter((p) => p && !/^captured via/i.test(p) && !/^page id/i.test(p) && !/^campaign:/i.test(p) && !/^form id/i.test(p))
+    .join(' · ');

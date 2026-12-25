@@ -20,10 +20,9 @@ import {
   User,
   CheckCircle2,
   Bell,
-  Fingerprint,
-  ScrollText,
   BarChart3,
   Radio,
+  CalendarRange,
   FileBarChart2,
   Blocks,
   Columns3,
@@ -319,6 +318,13 @@ export default function Layout() {
           exact: false,
         },
         {
+          id: 'weekly-report',
+          label: 'Weekly Report',
+          icon: CalendarRange,
+          to: '/weekly-report',
+          exact: false,
+        },
+        {
           id: 'reports',
           label: 'Executive Reports',
           icon: FileBarChart2,
@@ -339,24 +345,10 @@ export default function Layout() {
           to: '/import',
           exact: false,
         },
-        {
-          id: 'users',
-          label: 'User Management',
-          icon: UserCog,
-          to: '/users',
-          exact: false,
-        },
-        {
-          id: 'biometrics',
-          label: 'Biometric Approvals',
-          icon: Fingerprint,
-          to: '/biometrics',
-          exact: false,
-        },
       ]
       : []),
     ...(isSuperAdmin(user)
-      ? [{ id: 'notification-log', label: 'Notification Log', icon: ScrollText, to: '/notification-log', exact: false }]
+      ? [{ id: 'users', label: 'User Management', icon: UserCog, to: '/users', exact: false }]
       : []),
   ];
 
@@ -384,6 +376,7 @@ export default function Layout() {
     if (currentPath.startsWith('/board')) return { title: 'Lead Board' };
     if (currentPath.startsWith('/sheet')) return { title: 'Leads Sheet' };
     if (currentPath.startsWith('/meta-tracking')) return { title: 'Meta Tracking', subtitle: 'Leads and events sent to Meta' };
+    if (currentPath.startsWith('/weekly-report')) return { title: 'Weekly Report', subtitle: 'Leads by source, Sunday to Saturday' };
     if (currentPath.startsWith('/admin-leads')) return { title: 'Leads', subtitle: 'Who is responsible for each lead' };
     if (currentPath.startsWith('/campaigns')) return { title: 'Campaigns & Ads' };
     if (currentPath.startsWith('/customers')) return { title: 'Contacts' };
@@ -392,11 +385,9 @@ export default function Layout() {
     if (currentPath.startsWith('/profile')) return { title: 'Staff Profile' };
     if (currentPath.startsWith('/import')) return { title: 'Data Ingestion', subtitle: 'Import Meta ads export spreadsheets & raw lead data' };
     if (currentPath.startsWith('/chat')) return { title: 'Team Chat' };
-    if (currentPath.startsWith('/notification-log')) return { title: 'Notification Log' };
     if (currentPath.startsWith('/notifications')) return { title: 'Notifications' };
-    if (currentPath.startsWith('/users')) return { title: 'Team & Permissions', subtitle: 'Manage counselor assignments, roles, and access permissions' };
+    if (currentPath.startsWith('/users')) return { title: 'User Management', subtitle: 'Users, devices, notifications and tones' };
     if (currentPath.startsWith('/reports')) return { title: 'Executive Reports & Analytics' };
-    if (currentPath.startsWith('/biometrics')) return { title: 'Biometric Approvals' };
     if (currentPath.startsWith('/integrations')) return { title: 'Integrations Hub' };
     return { title: 'SSA SalesHub CRM', subtitle: 'Work & Study Visa Consultancy' };
   };
@@ -667,33 +658,23 @@ export default function Layout() {
                         My Profile
                       </button>
                       {isAdmin && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => { navigate('/attendance'); setUserMenuOpen(false); }}
-                            className="w-full px-4 py-2.5 text-left text-xs font-medium text-[#1c1c1e] hover:bg-[#f2f2f7] flex items-center gap-2.5 transition-colors"
-                          >
-                            <Clock size={14} className="text-[#8e8e93]" />
-                            Staff Attendance
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => { navigate('/users'); setUserMenuOpen(false); }}
-                            className="w-full px-4 py-2.5 text-left text-xs font-medium text-[#1c1c1e] hover:bg-[#f2f2f7] flex items-center gap-2.5 transition-colors"
-                          >
-                            <UserCog size={14} className="text-[#8e8e93]" />
-                            User Management
-                          </button>
-                        </>
+                        <button
+                          type="button"
+                          onClick={() => { navigate('/attendance'); setUserMenuOpen(false); }}
+                          className="w-full px-4 py-2.5 text-left text-xs font-medium text-[#1c1c1e] hover:bg-[#f2f2f7] flex items-center gap-2.5 transition-colors"
+                        >
+                          <Clock size={14} className="text-[#8e8e93]" />
+                          Staff Attendance
+                        </button>
                       )}
                       {isSuperAdmin(user) && (
                         <button
                           type="button"
-                          onClick={() => { navigate('/notification-log'); setUserMenuOpen(false); }}
+                          onClick={() => { navigate('/users'); setUserMenuOpen(false); }}
                           className="w-full px-4 py-2.5 text-left text-xs font-medium text-[#1c1c1e] hover:bg-[#f2f2f7] flex items-center gap-2.5 transition-colors"
                         >
-                          <ScrollText size={14} className="text-[#8e8e93]" />
-                          Notification Log
+                          <UserCog size={14} className="text-[#8e8e93]" />
+                          User Management
                         </button>
                       )}
                     </div>
@@ -724,6 +705,8 @@ export default function Layout() {
               ? 'p-0 max-w-full pb-0 md:pb-0 bg-[#f4f5f7]'
               : currentPath.startsWith('/sheet')
                 ? 'p-0 max-w-full'
+              : currentPath === '/admin-leads'
+                ? 'p-3.5 sm:p-5 max-w-full pb-20 md:pb-0'
               : currentPath === '/leads'
                 ? 'p-0 md:p-5 lg:p-6 max-w-[1440px] min-[1600px]:max-w-[1800px] min-[2200px]:max-w-[2300px] pb-20 md:pb-0 bg-[#f4f5f7]'
                 : currentPath.startsWith('/leads/')

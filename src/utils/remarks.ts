@@ -73,6 +73,14 @@ export function isFormNote(entry: RemarkEntry): boolean {
   return !entry.dated && /^(captured via|page id:|campaign:|cgpa\/percentage:)/i.test(entry.note.trim());
 }
 
+/** Only what people wrote on the lead, as on its Notes page: no form details, dates or authors. */
+export const writtenComment = (notes: string | undefined | null): string =>
+  parseRemarks(notes, '', '')
+    .filter((e) => !isFormNote(e) && (e.dated || !/^form id/i.test(e.note.trim())))
+    .map((e) => e.note.trim())
+    .filter(Boolean)
+    .join(' · ');
+
 /** Adds a call result to the stored notes, with its own date and author. */
 export function addCallResult(notes: string | undefined | null, savedAs: string, text: string, author: string): string {
   const entry = buildRemarkEntry(`[Call Outcome: ${savedAs}] ${text}`, author);

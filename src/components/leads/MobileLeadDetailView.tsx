@@ -3,6 +3,8 @@ import React, { useState, useRef } from 'react';
 import LeadOwnerField from './LeadOwnerField';
 import LeadSupportField from './LeadSupportField';
 import LeadSourceSelect from './LeadSourceSelect';
+import SalutationSelect from './SalutationSelect';
+import { nameWithSalutation } from '../../utils/salutation';
 import type { LeadSource } from '../../utils/leadSource';
 import { PLATFORMS } from '../../config/constants';
 import type { SupportPerson } from '../../utils/supportStaff';
@@ -48,6 +50,8 @@ export interface MobileLeadDetailViewProps {
   savingQuality: boolean;
   onSourceChange: (next: LeadSource) => void;
   savingSource: boolean;
+  onSalutationChange: (next: string) => void;
+  savingSalutation: boolean;
   followUps: FollowUp[] | null;
   followUpsFailed: boolean;
   onRetryFollowUps: () => void;
@@ -107,6 +111,8 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
   savingQuality,
   onSourceChange,
   savingSource,
+  onSalutationChange,
+  savingSalutation,
   followUps,
   followUpsFailed,
   onRetryFollowUps,
@@ -265,7 +271,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
           </div>
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <h1 id="nm">{leadNo(lead) && `#${leadNo(lead)} · `}{candidateName}</h1>
+              <h1 id="nm">{leadNo(lead) && `#${leadNo(lead)} · `}{nameWithSalutation(lead, candidateName)}</h1>
               <span className="tag" id="vs">
                 {visaLabel}
               </span>
@@ -387,6 +393,13 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
             </button>
           </h3>
           <div className="f">
+            <span className="l">Salutation</span>
+            <span className="v">
+              <SalutationSelect lead={lead} saving={savingSalutation} onChange={onSalutationChange} />
+            </span>
+          </div>
+
+          <div className="f">
             <span className="l">Name</span>
             <span className="v" id="fn">
               {candidateName}
@@ -439,10 +452,22 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
           )}
 
           <div className="f">
+            <span className="l">Address</span>
+            <span className="v">
+              {lead.address ? <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([lead.address, lead.district].filter(Boolean).join(', '))}`} target="_blank" rel="noopener noreferrer">{lead.address}</a> : '—'}
+            </span>
+          </div>
+
+          <div className="f">
             <span className="l">Location</span>
             <span className="v" id="fl">
               {lead.city || lead.location || '—'}
             </span>
+          </div>
+
+          <div className="f">
+            <span className="l">District</span>
+            <span className="v">{lead.district || '—'}</span>
           </div>
 
           <div className="f">

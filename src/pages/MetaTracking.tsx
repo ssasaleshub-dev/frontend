@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
 import axiosClient from '../services/api/axiosClient';
 import crmService from '../services/api/crmService';
+import { leadNo } from '../utils/leadNumber';
 import type { Lead } from '../types';
 
 interface CapiEvent {
@@ -51,6 +51,67 @@ const when = (iso?: string) => {
 // Stage groups for the numbers the client asked for
 const QUALIFIED_UP = ['QUALIFIED', 'COUNSELLING_COMPLETED', 'PROPOSAL_SENT', 'NEGOTIATION', 'CONVERTED', 'WON'];
 
+const EVENT_FETCH = 200;
+const EVENT_ROWS = 20;
+const CAMPAIGN_ROWS = 8;
+
+const CARD = 'overflow-hidden rounded-2xl border border-slate-200 bg-white';
+const HEAD_ROW = 'border-b border-slate-200 bg-slate-50 text-[12px] font-semibold text-slate-600';
+const MORE = 'w-full border-t border-slate-100 px-4 py-3 text-[13px] font-semibold text-[#007aff] hover:bg-slate-50 cursor-pointer';
+
+const num = (n: number) => n.toLocaleString('en-IN');
+const percent = (part: number, of: number) => {
+  if (!of || !part) return '0%';
+  const p = (part / of) * 100;
+  return p < 1 ? '<1%' : `${p < 10 ? Math.round(p * 10) / 10 : Math.round(p)}%`;
+};
+
+function CardHead({ title, note, children }: { title: string; note?: string; children?: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 md:px-5">
+      <div className="min-w-0">
+        <h2 className="text-[15px] font-semibold text-slate-900">{title}</h2>
+        {note && <p className="text-[13px] text-slate-500">{note}</p>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Bar({ part, of }: { part: number; of: number }) {
+  return (
+    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
+      <div className="h-full rounded-full bg-[#007aff]" style={{ width: of ? `${(part / of) * 100}%` : 0, minWidth: part ? 4 : 0 }} />
+    </div>
+  );
+}
+
+/** Zeros are kept quiet, so the numbers that matter stand out */
+function Count({ value }: { value: number }) {
+  return <span className={value ? 'font-medium text-slate-900' : 'text-slate-400'}>{num(value)}</span>;
+}
+
+function EventStatus({ event }: { event: CapiEvent }) {
+  const failed = event.status === 'FAILED';
+  const sent = event.status === 'SENT';
+  const error = event.last_error || event.lastError;
+  const retryAt = event.next_retry_at || event.nextRetryAt;
+  return (
+    <>
+      <span className="inline-flex items-center gap-1.5 text-slate-800">
+        <span className={`h-2 w-2 rounded-full ${sent ? 'bg-emerald-500' : failed ? 'bg-red-500' : 'bg-amber-500'}`} />
+        {sent ? 'Sent' : failed ? 'Failed' : 'Waiting'}
+        {failed && <span className="text-[12px] text-slate-500">{retryAt ? `tries again ${when(retryAt)}` : 'stopped trying'}</span>}
+      </span>
+      {error && (
+        <p className="mt-0.5 max-w-[320px] truncate text-[12px] text-slate-500" title={error}>
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
 export default function MetaTracking() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [events, setEvents] = useState<CapiEvent[]>([]);
@@ -60,13 +121,15 @@ export default function MetaTracking() {
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<'ALL' | 'SENT' | 'FAILED' | 'PENDING'>('ALL');
   const [toast, setToast] = useState('');
+  const [allCampaigns, setAllCampaigns] = useState(false);
+  const [eventLimit, setEventLimit] = useState(EVENT_ROWS);
 
   const load = useCallback(async () => {
     try {
       const [l, s, e]: any[] = await Promise.all([
         crmService.getDetailedLeads(),
         axiosClient.get('/api/admin/meta-capi/summary'),
-        axiosClient.get('/api/admin/meta-capi/events', { params: { limit: 200 } }),
+        axiosClient.get('/api/admin/meta-capi/events', { params: { limit: EVENT_FETCH } }),
       ]);
       setLeads((Array.isArray(l) ? l : l?.content || []) as Lead[]);
       setSummary(s);
@@ -82,7 +145,11 @@ export default function MetaTracking() {
   useEffect(() => {
     load();
     const t = setInterval(load, 60000);
-    return () => clearInterval(t);
+    window.addEventListener('app:pull-to-refresh', load);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('app:pull-to-refresh', load);
+    };
   }, [load]);
 
   useEffect(() => {
@@ -91,11 +158,7 @@ export default function MetaTracking() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const nameOfLead = useMemo(() => {
-    const m = new Map<number, string>();
-    for (const l of leads) m.set(Number(l.id), l.customerName || 'Lead ' + l.id);
-    return (id?: number) => (id != null ? m.get(Number(id)) || 'Lead ' + id : '—');
-  }, [leads]);
+  const leadOf = useMemo(() => new Map(leads.map((l) => [Number(l.id), l])), [leads]);
 
   const counts = useMemo(() => {
     const c = { total: leads.length, qualified: 0, counselling: 0, applications: 0, admissions: 0, visa: 0 };
@@ -174,198 +237,281 @@ export default function MetaTracking() {
     }
   };
 
-  const kpis: [string, number, string][] = [
-    ['Total leads', counts.total, 'text-slate-900'],
-    ['Qualified or further', counts.qualified, 'text-purple-600'],
-    ['Counselling done or further', counts.counselling, 'text-indigo-600'],
-    ['Applications started', counts.applications, 'text-amber-600'],
-    ['Admissions confirmed', counts.admissions, 'text-emerald-600'],
-    ['Visa success', counts.visa, 'text-emerald-700'],
+  const leadText = (e: CapiEvent) => {
+    const lead = leadOf.get(Number(e.lead_id ?? e.leadId));
+    if (!lead) return 'Lead no longer in the list';
+    const no = leadNo(lead);
+    return (
+      <>
+        {no && <span className="mr-1.5 font-normal tabular-nums text-slate-500">#{no}</span>}
+        {lead.customerName || 'No name'}
+      </>
+    );
+  };
+  const timeOf = (e: CapiEvent) => when(e.sent_at || e.sentAt || e.created_at || e.createdAt);
+  const retryButton = (e: CapiEvent) =>
+    e.status === 'FAILED' && (
+      <button type="button" disabled={busy} onClick={() => retryOne(e.id)} className="shrink-0 text-[13px] font-semibold text-[#007aff] disabled:opacity-40 cursor-pointer">
+        Retry
+      </button>
+    );
+
+  // How far the leads have come, one step after the other
+  const steps: { label: string; value: number }[] = [
+    { label: 'All leads', value: counts.total },
+    { label: 'Qualified', value: counts.qualified },
+    { label: 'Counselling done', value: counts.counselling },
+    { label: 'Application started', value: counts.applications },
+    { label: 'Admission confirmed', value: counts.admissions },
+    { label: 'Visa success', value: counts.visa },
   ];
 
-  return (
-    <div className="mx-auto max-w-[1300px] space-y-6 pb-20">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-[24px] font-bold tracking-tight text-slate-900">Meta Tracking</h1>
-          <p className="mt-1 text-[14px] text-slate-500">Your leads, and the stage changes sent back to Meta</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => load()}
-          className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 cursor-pointer"
-        >
-          <RefreshCw size={14} /> Refresh
-        </button>
-      </div>
+  const tabs = [
+    { key: 'ALL', label: 'All', count: (summary?.sent ?? 0) + (summary?.failed ?? 0) + (summary?.pending ?? 0) },
+    { key: 'SENT', label: 'Sent', count: summary?.sent ?? 0 },
+    { key: 'FAILED', label: 'Failed', count: summary?.failed ?? 0 },
+    { key: 'PENDING', label: 'Waiting', count: summary?.pending ?? 0 },
+  ] as const;
 
-      {summary && !summary.enabled && (
-        <p className="rounded-xl bg-amber-50 px-4 py-3 text-[13px] text-amber-800">
-          Sending to Meta is switched off, because the access token is not set on the server. Nothing is sent until it is added.
-        </p>
-      )}
-      {accounts.length > 0 && (
-        <p className="text-[13px] text-slate-500">
-          Connected Meta accounts: {accounts.map((a) => `${a.name} (${a.datasetId})`).join(', ')}
-        </p>
-      )}
-      {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-[13px] text-red-700">{error}</p>}
+  const lastSent = events.find((e) => e.status === 'SENT');
+  const campaigns = allCampaigns ? byCampaign : byCampaign.slice(0, CAMPAIGN_ROWS);
+  const eventRows = shownEvents.slice(0, eventLimit);
+
+  return (
+    <div className="mx-auto max-w-[1500px] space-y-4 pb-24">
+      {/* The top bar with the page name is hidden on phones */}
+      <h1 className="text-[22px] font-bold tracking-tight text-slate-900 md:hidden">Meta Tracking</h1>
+
+      {error && <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-700">{error}</p>}
       {loading && <p className="py-10 text-center text-sm text-slate-500">Loading…</p>}
 
-      {!loading && (
+      {!loading && summary && (
         <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            {kpis.map(([label, value, tone]) => (
-              <div key={label} className="rounded-2xl border border-slate-200 p-3.5">
-                <p className="text-[12px] text-slate-500">{label}</p>
-                <p className={`mt-1 text-[26px] font-bold leading-none ${tone}`}>{value}</p>
+          {/* Is it working? */}
+          <section className={`${CARD} flex flex-col gap-4 p-4 md:flex-row md:items-center md:justify-between md:px-5`}>
+            <div className="min-w-0">
+              <p className="flex items-center gap-2 text-[15px] font-semibold text-slate-900">
+                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${summary.enabled ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                {summary.enabled ? 'Sending to Meta is on' : 'Sending to Meta is off'}
+              </p>
+              <p className="mt-1 text-[13px] text-slate-500">
+                {summary.enabled
+                  ? "When a lead's stage changes, Meta is told, so your ads can find more people like your good leads."
+                  : 'The access token is not set on the server. Nothing is sent until it is added.'}
+              </p>
+              {accounts.length > 0 && (
+                <p className="mt-1 break-words text-[12px] text-slate-500">
+                  {accounts.map((a) => `${a.name} account, dataset ${a.datasetId}`).join(' · ')}
+                </p>
+              )}
+            </div>
+            <dl className="grid shrink-0 grid-cols-3 divide-x divide-slate-200 border-t border-slate-200 pt-3 text-center md:border-t-0 md:pt-0">
+              {[
+                { label: 'Sent', value: summary.sent, tone: 'text-slate-900' },
+                { label: 'Failed', value: summary.failed, tone: summary.failed ? 'text-red-600' : 'text-slate-900' },
+                { label: 'Waiting', value: summary.pending, tone: summary.pending ? 'text-amber-600' : 'text-slate-900' },
+              ].map((x) => (
+                <div key={x.label} className="px-3 md:min-w-24 md:px-5">
+                  <dd className={`text-[22px] font-bold leading-tight tabular-nums ${x.tone}`}>{num(x.value)}</dd>
+                  <dt className="text-[12px] text-slate-500">{x.label}</dt>
+                </div>
+              ))}
+            </dl>
+          </section>
+
+          {/* Lead journey */}
+          <section className={CARD}>
+            <CardHead title="Lead journey" note="How many leads reached each stage, or went further" />
+            <div className="grid grid-cols-2 gap-x-5 gap-y-5 p-4 md:grid-cols-3 md:px-5 xl:grid-cols-6">
+              {steps.map((s, i) => (
+                <div key={s.label} className="min-w-0">
+                  <p className="truncate text-[12px] font-medium text-slate-500">{s.label}</p>
+                  <p className="mt-0.5 flex items-baseline gap-1.5">
+                    <span className="text-[24px] font-bold leading-tight tabular-nums text-slate-900">{num(s.value)}</span>
+                    {i > 0 && <span className="text-[12px] tabular-nums text-slate-500">{percent(s.value, counts.total)}</span>}
+                  </p>
+                  <Bar part={s.value} of={counts.total} />
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-3">
+            {/* Campaigns */}
+            <section className={`${CARD} xl:col-span-2`}>
+              <CardHead title="Campaigns" note="Which campaign brings leads that move forward" />
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-left text-[13px]">
+                  <thead>
+                    <tr className={HEAD_ROW}>
+                      <th className="sticky left-0 z-10 bg-slate-50 px-4 py-2.5 md:px-5">Campaign</th>
+                      <th className="px-3 py-2.5 text-right">Leads</th>
+                      <th className="px-3 py-2.5 text-right">Qualified</th>
+                      <th className="px-3 py-2.5 text-right">Counselling</th>
+                      <th className="px-3 py-2.5 text-right">Applications</th>
+                      <th className="px-3 py-2.5 text-right">Admissions</th>
+                      <th className="px-4 py-2.5 text-right md:px-5">Visa</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {campaigns.map((r) => (
+                      <tr key={r.name}>
+                        <td className="sticky left-0 z-10 w-44 max-w-44 bg-white px-4 py-3 md:w-auto md:max-w-[320px] md:px-5">
+                          <p className="truncate font-medium text-slate-900" title={r.name}>
+                            {r.name}
+                          </p>
+                        </td>
+                        <td className="px-3 py-3 text-right font-semibold tabular-nums text-slate-900">{num(r.total)}</td>
+                        <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
+                          <Count value={r.qualified} />
+                          {r.qualified > 0 && <span className="ml-1.5 text-[12px] text-slate-500">{percent(r.qualified, r.total)}</span>}
+                        </td>
+                        {[r.counselling, r.applications, r.admissions].map((n, i) => (
+                          <td key={i} className="px-3 py-3 text-right tabular-nums">
+                            <Count value={n} />
+                          </td>
+                        ))}
+                        <td className="px-4 py-3 text-right tabular-nums md:px-5">
+                          <Count value={r.visa} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            ))}
+              {byCampaign.length === 0 && <p className="px-4 py-8 text-center text-[13px] text-slate-500">No leads yet.</p>}
+              {byCampaign.length > CAMPAIGN_ROWS && (
+                <button type="button" onClick={() => setAllCampaigns((v) => !v)} className={MORE}>
+                  {allCampaigns ? 'Show less' : `Show all ${byCampaign.length} campaigns`}
+                </button>
+              )}
+            </section>
+
+            {/* Sources */}
+            <section className={CARD}>
+              <CardHead title="Where leads come from" />
+              <ul className="divide-y divide-slate-100">
+                {bySource.map((r) => (
+                  <li key={r.name} className="px-4 py-3 md:px-5">
+                    <p className="flex items-baseline justify-between gap-3 text-[13px]">
+                      <span className="font-medium text-slate-900">{r.name}</span>
+                      <span className="tabular-nums text-slate-500">
+                        <span className="font-semibold text-slate-900">{num(r.total)}</span> · {percent(r.total, counts.total)}
+                      </span>
+                    </p>
+                    <Bar part={r.total} of={counts.total} />
+                    <p className="mt-1.5 text-[12px] text-slate-500">
+                      {num(r.qualified)} qualified · {num(r.won)} visa success
+                    </p>
+                  </li>
+                ))}
+              </ul>
+              {bySource.length === 0 && <p className="px-4 py-8 text-center text-[13px] text-slate-500">No leads yet.</p>}
+            </section>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {([
-              ['Events sent to Meta', summary?.sent ?? 0, 'text-emerald-600', 'SENT'],
-              ['Failed events', summary?.failed ?? 0, 'text-red-600', 'FAILED'],
-              ['Waiting to send', summary?.pending ?? 0, 'text-amber-600', 'PENDING'],
-            ] as const).map(([label, value, tone, key]) => (
-              <button
-                key={label}
-                type="button"
-                onClick={() => setFilter(filter === key ? 'ALL' : key)}
-                className={`rounded-2xl border p-3.5 text-left cursor-pointer ${filter === key ? 'border-slate-900 ring-1 ring-slate-900' : 'border-slate-200'}`}
-              >
-                <p className="text-[12px] text-slate-500">{label}</p>
-                <p className={`mt-1 text-[26px] font-bold leading-none ${tone}`}>{value}</p>
-              </button>
-            ))}
-          </div>
-
-          <section>
-            <h2 className="mb-2 text-[16px] font-semibold text-slate-900">Leads by source</h2>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[480px] text-left text-[13px]">
-                <thead>
-                  <tr className="border-b border-slate-200 text-[12px] font-semibold uppercase text-slate-500">
-                    <th className="py-2 pr-3">Source</th>
-                    <th className="py-2 pr-3 text-right">Leads</th>
-                    <th className="py-2 pr-3 text-right">Qualified or further</th>
-                    <th className="py-2 text-right">Visa success</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {bySource.map((r) => (
-                    <tr key={r.name}>
-                      <td className="py-2.5 pr-3 font-medium text-slate-900">{r.name}</td>
-                      <td className="py-2.5 pr-3 text-right font-semibold">{r.total}</td>
-                      <td className="py-2.5 pr-3 text-right text-purple-600">{r.qualified}</td>
-                      <td className="py-2.5 text-right text-emerald-600">{r.won}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section>
-            <h2 className="mb-2 text-[16px] font-semibold text-slate-900">Leads by campaign</h2>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left text-[13px]">
-                <thead>
-                  <tr className="border-b border-slate-200 text-[12px] font-semibold uppercase text-slate-500">
-                    <th className="py-2 pr-3">Campaign</th>
-                    <th className="py-2 pr-3 text-right">Leads</th>
-                    <th className="py-2 pr-3 text-right">Qualified</th>
-                    <th className="py-2 pr-3 text-right">Counselling</th>
-                    <th className="py-2 pr-3 text-right">Applications</th>
-                    <th className="py-2 pr-3 text-right">Admissions</th>
-                    <th className="py-2 text-right">Visa</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {byCampaign.map((r) => (
-                    <tr key={r.name}>
-                      <td className="max-w-[300px] py-2.5 pr-3 font-medium text-slate-900">{r.name}</td>
-                      <td className="py-2.5 pr-3 text-right font-semibold">{r.total}</td>
-                      <td className="py-2.5 pr-3 text-right">{r.qualified}</td>
-                      <td className="py-2.5 pr-3 text-right">{r.counselling}</td>
-                      <td className="py-2.5 pr-3 text-right">{r.applications}</td>
-                      <td className="py-2.5 pr-3 text-right">{r.admissions}</td>
-                      <td className="py-2.5 text-right text-emerald-600">{r.visa}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section>
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[16px] font-semibold text-slate-900">
-                Events sent to Meta <span className="font-normal text-slate-400">({shownEvents.length})</span>
-              </h2>
-              {(summary?.failed ?? 0) > 0 && (
+          {/* What was sent */}
+          <section className={CARD}>
+            <CardHead
+              title="Updates sent to Meta"
+              note={lastSent ? `Last sent ${when(lastSent.sent_at || lastSent.sentAt)}` : 'Nothing sent yet'}
+            >
+              {summary.failed > 0 && (
                 <button
                   type="button"
                   disabled={busy}
                   onClick={retryAll}
-                  className="h-9 rounded-xl bg-[#007aff] px-4 text-[13px] font-semibold text-white disabled:opacity-40 cursor-pointer"
+                  className="h-9 shrink-0 rounded-xl bg-[#007aff] px-4 text-[13px] font-semibold text-white disabled:opacity-40 cursor-pointer"
                 >
                   Retry all failed
                 </button>
               )}
+            </CardHead>
+            <div className="flex gap-2 overflow-x-auto px-4 py-3 md:px-5" style={{ scrollbarWidth: 'none' }}>
+              {tabs.map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  aria-pressed={filter === t.key}
+                  onClick={() => {
+                    setFilter(t.key);
+                    setEventLimit(EVENT_ROWS);
+                  }}
+                  className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold cursor-pointer ${
+                    filter === t.key ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700'
+                  }`}
+                >
+                  {t.label} <span className="font-normal tabular-nums opacity-70">{num(t.count)}</span>
+                </button>
+              ))}
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left text-[13px]">
+
+            {/* Computer: table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-left text-[13px]">
                 <thead>
-                  <tr className="border-b border-slate-200 text-[12px] font-semibold uppercase text-slate-500">
-                    <th className="py-2 pr-3">Lead</th>
-                    <th className="py-2 pr-3">Stage sent</th>
-                    <th className="py-2 pr-3">Account</th>
-                    <th className="py-2 pr-3">Status</th>
-                    <th className="py-2 pr-3">Tries</th>
-                    <th className="py-2 pr-3">When</th>
-                    <th className="py-2 pr-3">Next retry</th>
-                    <th className="py-2" />
+                  <tr className={`border-t ${HEAD_ROW}`}>
+                    <th className="px-5 py-2.5">Lead</th>
+                    <th className="px-3 py-2.5">Stage sent</th>
+                    <th className="px-3 py-2.5">Account</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5 text-right">Tries</th>
+                    <th className="px-3 py-2.5">When</th>
+                    <th className="px-5 py-2.5">
+                      <span className="sr-only">Retry</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {shownEvents.map((e) => {
-                    const err = e.last_error || e.lastError;
-                    return (
-                      <tr key={e.id} className="align-top">
-                        <td className="py-2.5 pr-3 font-medium text-slate-900">{nameOfLead(e.lead_id ?? e.leadId)}</td>
-                        <td className="py-2.5 pr-3">{e.event_name || e.eventName}</td>
-                        <td className="py-2.5 pr-3 text-slate-600">{accountOf(e)}</td>
-                        <td className="py-2.5 pr-3">
-                          <span className={`font-semibold ${e.status === 'SENT' ? 'text-emerald-600' : e.status === 'FAILED' ? 'text-red-600' : 'text-amber-600'}`}>
-                            {e.status === 'SENT' ? 'Sent' : e.status === 'FAILED' ? 'Failed' : 'Waiting'}
-                          </span>
-                          {err && <p className="mt-0.5 max-w-[320px] truncate text-[12px] text-slate-400" title={err}>{err}</p>}
-                        </td>
-                        <td className="py-2.5 pr-3">{e.attempts}</td>
-                        <td className="py-2.5 pr-3 text-slate-600">{when(e.sent_at || e.sentAt || e.created_at || e.createdAt)}</td>
-                        <td className="py-2.5 pr-3 text-slate-600">{e.status === 'FAILED' ? (e.next_retry_at || e.nextRetryAt ? when(e.next_retry_at || e.nextRetryAt) : 'Gave up') : '—'}</td>
-                        <td className="py-2.5 text-right">
-                          {e.status === 'FAILED' && (
-                            <button type="button" disabled={busy} onClick={() => retryOne(e.id)} className="text-[13px] font-semibold text-[#007aff] disabled:opacity-40 cursor-pointer">
-                              Retry
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {shownEvents.length === 0 && (
-                    <tr>
-                      <td colSpan={8} className="py-8 text-center text-slate-400">
-                        No events yet. They appear here when a lead's stage changes.
+                  {eventRows.map((e) => (
+                    <tr key={e.id} className="align-top">
+                      <td className="px-5 py-3 font-medium text-slate-900">{leadText(e)}</td>
+                      <td className="px-3 py-3 text-slate-800">{e.event_name || e.eventName}</td>
+                      <td className="px-3 py-3 text-slate-600">{accountOf(e)}</td>
+                      <td className="px-3 py-3">
+                        <EventStatus event={e} />
                       </td>
+                      <td className="px-3 py-3 text-right tabular-nums text-slate-600">{e.attempts}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-slate-600">{timeOf(e)}</td>
+                      <td className="px-5 py-3 text-right">{retryButton(e)}</td>
                     </tr>
-                  )}
+                  ))}
                 </tbody>
               </table>
             </div>
+
+            {/* Phone: list */}
+            <ul className="divide-y divide-slate-100 border-t border-slate-200 md:hidden">
+              {eventRows.map((e) => (
+                <li key={e.id} className="px-4 py-3 text-[13px]">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="min-w-0 break-words font-medium text-slate-900">{leadText(e)}</p>
+                    <span className="shrink-0 text-[12px] text-slate-500">{timeOf(e)}</span>
+                  </div>
+                  <div className="mt-1 flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="mb-0.5 text-slate-600">{e.event_name || e.eventName}</p>
+                      <EventStatus event={e} />
+                    </div>
+                    {retryButton(e)}
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            {shownEvents.length === 0 && (
+              <p className="border-t border-slate-100 px-4 py-10 text-center text-[13px] text-slate-500">
+                {filter === 'ALL' ? "Nothing here yet. Updates appear when a lead's stage changes." : 'None in the latest updates.'}
+              </p>
+            )}
+            {shownEvents.length > eventLimit && (
+              <button type="button" onClick={() => setEventLimit((n) => n + EVENT_ROWS)} className={MORE}>
+                Show more
+              </button>
+            )}
+            {shownEvents.length <= eventLimit && events.length >= EVENT_FETCH && (
+              <p className="border-t border-slate-100 px-4 py-3 text-center text-[12px] text-slate-500">Only the latest {EVENT_FETCH} updates are listed.</p>
+            )}
           </section>
         </>
       )}

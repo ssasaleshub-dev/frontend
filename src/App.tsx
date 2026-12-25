@@ -48,18 +48,17 @@ const Campaigns = lazyPage(() => import('./pages/Campaigns'));
 const Board = lazyPage(() => import('./pages/Board'));
 const LeadsSheet = lazyPage(() => import('./pages/LeadsSheet'));
 const AdminLeads = lazyPage(() => import('./pages/AdminLeads'));
+const WeeklyReport = lazyPage(() => import('./pages/WeeklyReport'));
 const MetaTracking = lazyPage(() => import('./pages/MetaTracking'));
 const ImportLeads = lazyPage(() => import('./pages/ImportLeads'));
 const Customers = lazyPage(() => import('./pages/Customers'));
 const Chat = lazyPage(() => import('./pages/Chat'));
-const Users = lazyPage(() => import('./pages/Users'));
+const UserAdmin = lazyPage(() => import('./pages/UserAdmin'));
 const CandidateDetail = lazyPage(() => import('./pages/CandidateDetail'));
 const CalendarPage = lazyPage(() => import('./pages/CalendarPage'));
 const AttendancePage = lazyPage(() => import('./pages/AttendancePage'));
 const AttendanceApprovePage = lazyPage(() => import('./pages/AttendanceApprovePage'));
 const StaffProfile = lazyPage(() => import('./pages/StaffProfile'));
-const BiometricApprovalsPage = lazyPage(() => import('./pages/BiometricApprovalsPage'));
-const NotificationLog = lazyPage(() => import('./pages/NotificationLog'));
 const ReportsPage = lazyPage(() => import('./pages/ReportsPage'));
 const NotificationsPage = lazyPage(() => import('./pages/NotificationsPage'));
 const Integrations = lazyPage(() => import('./pages/Integrations'));
@@ -461,6 +460,14 @@ export default function App() {
                 }
               />
               <Route
+                path="weekly-report"
+                element={
+                  <AdminRoute>
+                    <WeeklyReport />
+                  </AdminRoute>
+                }
+              />
+              <Route
                 path="meta-tracking"
                 element={
                   <AdminRoute>
@@ -492,8 +499,8 @@ export default function App() {
               <Route
                 path="users"
                 element={
-                  <AdminRoute>
-                    <Users />
+                  <AdminRoute superOnly>
+                    <UserAdmin />
                   </AdminRoute>
                 }
               />
@@ -505,22 +512,9 @@ export default function App() {
                   </AdminRoute>
                 }
               />
-              <Route
-                path="notification-log"
-                element={
-                  <AdminRoute superOnly>
-                    <NotificationLog />
-                  </AdminRoute>
-                }
-              />
-              <Route
-                path="biometrics"
-                element={
-                  <AdminRoute>
-                    <BiometricApprovalsPage />
-                  </AdminRoute>
-                }
-              />
+              {/* Old links: both are now tabs of the user management page */}
+              <Route path="notification-log" element={<Navigate to="/users?tab=notifications" replace />} />
+              <Route path="biometrics" element={<Navigate to="/users?tab=biometrics" replace />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

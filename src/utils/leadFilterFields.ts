@@ -2,6 +2,7 @@ import type { Lead } from '../types';
 import { PLATFORMS } from '../config/constants';
 import { leadNo } from './leadNumber';
 import { parseFormResponses } from './metaLead';
+import { writtenComment } from './remarks';
 
 export interface Choice {
   value: string;
@@ -12,7 +13,8 @@ export interface ExtraField {
   key: string;
   label: string;
   group: string;
-  type: 'text' | 'select' | 'date';
+  /** suggest = a text box that offers the texts found in the leads */
+  type: 'text' | 'select' | 'date' | 'suggest';
   get: (lead: Lead) => string;
 }
 
@@ -34,11 +36,12 @@ const answersOf = (l: Lead): string =>
 
 /** Every other field of a lead that can be filtered on the Leads page, in the order it is shown. */
 export const EXTRA_FIELDS: ExtraField[] = [
+  // No group: it stands with the main filters
+  { key: 'comment', label: 'Comment', group: '', type: 'suggest', get: (l) => writtenComment(l.notes).replace(/\s+/g, ' ') },
   { key: 'leadId', label: 'Lead ID', group: 'Contact', type: 'text', get: (l) => leadNo(l) },
   { key: 'phone', label: 'Phone', group: 'Contact', type: 'text', get: (l) => clean(l.phoneNumber) },
   { key: 'email', label: 'Email', group: 'Contact', type: 'text', get: (l) => clean(l.email) },
   { key: 'location', label: 'Location', group: 'Contact', type: 'text', get: (l) => clean(l.location) },
-  { key: 'comment', label: 'Comment', group: 'Contact', type: 'text', get: (l) => clean(l.notes) },
   { key: 'support', label: 'Support staff', group: 'Contact', type: 'select', get: (l) => clean(l.supportStaff) },
   { key: 'platform', label: 'Platform', group: 'Ad details', type: 'select', get: (l) => PLATFORMS[clean(l.platform).toUpperCase()]?.label || clean(l.platform) },
   {
@@ -72,8 +75,14 @@ const pretty = (v: string) => {
   return plain.charAt(0).toUpperCase() + plain.slice(1);
 };
 
+export interface SuggestChoice {
+  text: string;
+  count: number;
+}
+
 export interface AvailableField extends ExtraField {
   choices: Choice[];
+  suggestions: SuggestChoice[];
 }
 
 /** The fields that at least one lead has a value for, with the choices found in the leads. */
@@ -86,19 +95,25 @@ export function availableFields(leads: Lead[]): AvailableField[] {
       const v = field.get(lead);
       if (!v) continue;
       filled += 1;
-      if (field.type !== 'select') continue;
-      const k = same(v);
+      if (field.type !== 'select' && field.type !== 'suggest') continue;
+      const k = field.type === 'suggest' ? v.toLowerCase() : same(v);
       const row = found.get(k);
       if (row) row.n += 1;
       // Names of ads and forms stay exactly as they are in Meta
-      else found.set(k, { label: field.group === 'Ad details' ? v : pretty(v), n: 1 });
+      else found.set(k, { label: field.group === 'Ad details' || field.type === 'suggest' ? v : pretty(v), n: 1 });
     }
     if (!filled) continue;
+    if (field.type === 'suggest') {
+      // The most used first
+      const suggestions = [...found.values()].map((c) => ({ text: c.label, count: c.n })).sort((a, b) => b.count - a.count);
+      out.push({ ...field, choices: [], suggestions });
+      continue;
+    }
     const choices = [...found.entries()]
       .sort((a, b) => a[1].label.localeCompare(b[1].label, undefined, { numeric: true }))
       .map(([value, c]) => ({ value, label: `${c.label} (${c.n})` }));
     if (field.type === 'select' && filled < leads.length) choices.push({ value: NOT_FILLED, label: `Not filled (${leads.length - filled})` });
-    out.push({ ...field, choices });
+    out.push({ ...field, choices, suggestions: [] });
   }
   return out;
 }

@@ -7,6 +7,7 @@ import { formatIndianDate, toISTDateKey } from '../../utils/dateTimeUtils';
 import { NOT_FILLED, type AvailableField, type Choice } from '../../utils/leadFilterFields';
 import type { StaffPerson } from '../../utils/staffList';
 import DateField from '../DateField';
+import SuggestInput from './SuggestInput';
 
 /** 'ALL' or an empty text means: not filtered by this field. */
 export interface LeadFilters {
@@ -76,6 +77,8 @@ interface Props {
   sources: string[];
   campaigns: string[];
   months: Choice[];
+  /** Buttons that sit beside the search box */
+  actions?: React.ReactNode;
   /** The other fields that the leads have values for */
   extra: AvailableField[];
   count: number;
@@ -92,7 +95,7 @@ const Field: React.FC<{ label: string; wide?: boolean; children: React.ReactNode
 );
 
 /** One search box for all leads; pressing it opens every filter of the page in one panel. */
-const LeadSearchPanel: React.FC<Props> = ({ filters: f, onChange, staff, programs, sources, campaigns, months, extra, count }) => {
+const LeadSearchPanel: React.FC<Props> = ({ filters: f, onChange, staff, programs, sources, campaigns, months, extra, count, actions }) => {
   const [open, setOpen] = useState(false);
   const [phone, setPhone] = useState(false);
   const [custom, setCustom] = useState(false);
@@ -219,8 +222,11 @@ const LeadSearchPanel: React.FC<Props> = ({ filters: f, onChange, staff, program
         const [a = '', b = ''] = x.type === 'date' ? value.split('|') : [];
         return (
           <React.Fragment key={x.key}>
-            {x.group !== extra[i - 1]?.group && <h4 className="mt-2 border-t border-slate-200 pt-3 text-[13px] font-semibold text-slate-800 sm:col-span-2">{x.group}</h4>}
-            <Field label={x.label} wide={x.type === 'date'}>
+            {x.group && x.group !== extra[i - 1]?.group && <h4 className="mt-2 border-t border-slate-200 pt-3 text-[13px] font-semibold text-slate-800 sm:col-span-2">{x.group}</h4>}
+            <Field label={x.label} wide={x.type === 'date' || x.type === 'suggest'}>
+              {x.type === 'suggest' && (
+                <SuggestInput label={x.label} value={value} choices={x.suggestions} onChange={(v) => onChange(setMore(x.key, v))} className={fieldCls} />
+              )}
               {x.type === 'select' && (
                 <select aria-label={x.label} value={value} onChange={(e) => onChange(setMore(x.key, e.target.value))} className={fieldCls}>
                   <option value="">Any</option>
@@ -271,7 +277,8 @@ const LeadSearchPanel: React.FC<Props> = ({ filters: f, onChange, staff, program
     >
       {/* A press outside only closes the panel; it must not open the lead under it */}
       {open && !phone && <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />}
-      <div className={`relative max-w-[760px] ${open && !phone ? 'z-20' : ''}`}>
+      <div className="flex flex-wrap items-center gap-2">
+      <div className={`relative w-full md:w-auto md:min-w-[300px] md:flex-1 ${open && !phone ? 'z-20' : ''}`}>
         <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <input
           ref={input}
@@ -285,9 +292,10 @@ const LeadSearchPanel: React.FC<Props> = ({ filters: f, onChange, staff, program
           // On phones the box is for typing; the filters open from the button beside it
           onClick={() => window.innerWidth >= 768 && show()}
           onKeyDown={(e) => e.key === 'Enter' && setOpen(false)}
-          className="show-hint h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-20 text-[14px] text-slate-800 focus:outline-none focus:border-blue-500"
+          className="show-hint h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-40 md:h-10 text-[14px] text-slate-800 focus:outline-none focus:border-blue-500"
         />
         <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center">
+          <span className="pointer-events-none whitespace-nowrap px-1.5 text-[13px] text-slate-500">{count} shown</span>
           {f.search && (
             <button type="button" aria-label="Clear search" onClick={() => onChange({ search: '' })} className="grid h-9 w-9 cursor-pointer place-items-center text-slate-400">
               <X size={16} />
@@ -306,13 +314,16 @@ const LeadSearchPanel: React.FC<Props> = ({ filters: f, onChange, staff, program
         </div>
 
         {open && !phone && (
-          <div className="absolute left-0 right-0 top-full z-40 mt-1 flex max-h-[min(600px,70vh)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+          <div className="absolute left-0 top-full z-40 mt-1 flex w-full max-w-[760px] lg:min-w-[640px] max-h-[min(600px,70vh)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
             <div className="min-h-0 flex-1 overflow-y-auto p-4">{fields}</div>
             {footer}
           </div>
         )}
       </div>
+      {actions}
+      </div>
 
+      {chips.length > 0 && (
       <div className="flex flex-wrap items-center gap-1.5">
         {chips.map((c) => (
           <button
@@ -329,13 +340,11 @@ const LeadSearchPanel: React.FC<Props> = ({ filters: f, onChange, staff, program
             <X size={13} className="shrink-0" />
           </button>
         ))}
-        {isFiltered(f) && (
-          <button type="button" onClick={clear} className="h-8 cursor-pointer px-1.5 text-[13px] font-semibold text-[#007aff]">
-            Clear all
-          </button>
-        )}
-        <span className="ml-auto text-[13px] text-slate-500">{count} shown</span>
+        <button type="button" onClick={clear} className="h-8 cursor-pointer px-1.5 text-[13px] font-semibold text-[#007aff]">
+          Clear all
+        </button>
       </div>
+      )}
 
       {open &&
         phone &&

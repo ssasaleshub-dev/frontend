@@ -101,7 +101,7 @@ export default function ReminderToneManager() {
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-black/[0.06] overflow-hidden">
+    <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
       <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-black/[0.06]">
         <div>
           <h3 className="text-[17px] font-semibold text-[#1c1c1e]">Reminder tones</h3>

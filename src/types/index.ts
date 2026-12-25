@@ -22,6 +22,9 @@ export interface LeadDetailedDTO {
   createdTime?: string;          // ISO Date
   isOrganic?: boolean;
   platform?: 'IG' | 'FB' | 'WHATSAPP' | string;
+  salutation?: string | null;    // Mr, Mrs, Ms or Dr, see utils/salutation.ts
+  address?: string | null;
+  district?: string | null;      // One of utils/tamilNadu.ts
   source?: string | null;        // How the lead reached the office, see utils/leadSource.ts
   status?: 'CREATED' | 'CONTACTED' | 'QUALIFIED' | 'CONVERTED' | 'PROPOSAL_SENT' | 'NEGOTIATION' | 'WON' | 'LOST' | string;
   leadQuality?: 'Hot' | 'Warm' | 'Cold' | null; // Chosen by staff, never worked out by the app

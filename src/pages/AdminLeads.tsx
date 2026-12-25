@@ -9,9 +9,6 @@ import {
   MessageCircle,
   Phone,
   RefreshCw,
-  Shuffle,
-  UserCheck,
-  Users,
   X,
 } from 'lucide-react';
 import crmService from '../services/api/crmService';
@@ -28,14 +25,18 @@ import UserAvatar from '../components/UserAvatar';
 import PersonPicker from '../components/leads/PersonPicker';
 import LeadSupportField from '../components/leads/LeadSupportField';
 import { giveToSupport, supportChoices, supportResult, useSupportStaff } from '../utils/supportStaff';
+import { followUpWhen, type FollowUp } from '../utils/followUps';
 import LeadSearchPanel, { NO_FILTERS, type LeadFilters } from '../components/leads/LeadSearchPanel';
 import { availableFields, matchesExtra } from '../utils/leadFilterFields';
+import { cleanNote } from '../utils/metaLead';
+import { writtenComment } from '../utils/remarks';
 import { qualityOf } from '../utils/leadQuality';
 import { LEAD_SOURCES, leadSourceOf } from '../utils/leadSource';
 import { findStaff, toStaffList, type StaffPerson } from '../utils/staffList';
 
 const PAGE = 40;
-const COLS_KEY = 'ssa_admin_leads_cols_v1';
+const COLS_KEY = 'ssa_admin_leads_cols_v2';
+const OLD_COLS_KEY = 'ssa_admin_leads_cols_v1'; // from before the follow-up columns
 
 const COLUMNS = [
   { key: 'created', label: 'Created' },
@@ -45,15 +46,47 @@ const COLUMNS = [
   { key: 'comment', label: 'Comment' },
   { key: 'source', label: 'Source information' },
   { key: 'city', label: 'City' },
+  { key: 'f1', label: 'Follow-up 1' },
+  { key: 'f2', label: 'Follow-up 2' },
+  { key: 'f3', label: 'Follow-up 3' },
+  { key: 'f4', label: 'Follow-up 4' },
   { key: 'email', label: 'Email' },
 ] as const;
 type ColKey = (typeof COLUMNS)[number]['key'];
-const DEFAULT_COLS: ColKey[] = ['created', 'owner', 'stage', 'program', 'comment', 'source', 'city'];
+const FOLLOW_UP_COLS = [
+  { key: 'f1', step: 1 },
+  { key: 'f2', step: 2 },
+  { key: 'f3', step: 3 },
+  { key: 'f4', step: 4 },
+] as const;
+const DEFAULT_COLS: ColKey[] = ['created', 'owner', 'stage', 'program', 'comment', 'source', 'city', 'f1', 'f2', 'f3', 'f4'];
+
+// Column widths, dragged like in a spreadsheet
+type WidthKey = 'name' | ColKey;
+type Widths = Record<WidthKey, number>;
+const WIDTHS_KEY = 'ssa_admin_leads_widths_v1';
+const MIN_WIDTH = 60;
+const MAX_WIDTH = 800;
+const TICK_WIDTH = 32;
+const DEFAULT_WIDTHS: Widths = {
+  name: 215, created: 120, owner: 160, stage: 180, program: 100, comment: 140, source: 200, city: 110, f1: 150, f2: 150, f3: 150, f4: 150, email: 200,
+};
+const clampWidth = (w: number) => Math.round(Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, w)));
+
+/** The widths someone chose here before, or null: then the columns share the whole table. */
+const savedWidths = (): Widths | null => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(WIDTHS_KEY) || 'null');
+    if (!raw || typeof raw !== 'object') return null;
+    const all = { ...DEFAULT_WIDTHS };
+    for (const k of Object.keys(all) as WidthKey[]) if (Number(raw[k]) > 0) all[k] = clampWidth(Number(raw[k]));
+    return all;
+  } catch {
+    return null;
+  }
+};
 
 type SortKey = 'name' | 'created' | 'owner' | 'stage' | 'city';
-
-const ACTIVE_STAGES = ['CONTACTED', 'QUALIFIED', 'COUNSELLING_COMPLETED', 'PROPOSAL_SENT', 'NEGOTIATION'];
-const WON_STAGES = ['CONVERTED', 'WON'];
 
 const statusOf = (l: Lead) => (l.status || 'CREATED').toUpperCase();
 const stageLabel = (status?: string) => {
@@ -92,14 +125,6 @@ const waitingMinutes = (l: Lead) => {
 };
 const waitText = (min: number) => (min < 60 ? `${min}m` : min < 1440 ? `${Math.floor(min / 60)}h` : `${Math.floor(min / 1440)}d`);
 
-// Meta leads carry a long system note ("Captured via Meta Lead Ads Webhook | Page ID ..."); show only what a person wrote
-const cleanNote = (note?: string) =>
-  String(note || '')
-    .split('|')
-    .map((p) => p.trim())
-    .filter((p) => p && !/^captured via/i.test(p) && !/^page id/i.test(p) && !/^campaign:/i.test(p) && !/^form id/i.test(p))
-    .join(' · ');
-
 const csvCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 
 export default function AdminLeads() {
@@ -110,6 +135,8 @@ export default function AdminLeads() {
   const support = useSupportStaff();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // By the lead's secret id; null until they are read
+  const [followUps, setFollowUps] = useState<Record<string, FollowUp[]> | null>(null);
   const [updatedAt, setUpdatedAt] = useState<number>(0);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -118,8 +145,6 @@ export default function AdminLeads() {
   const patchFilters = useCallback((patch: Partial<LeadFilters>) => setFilters((f) => ({ ...f, ...patch })), []);
   const { stage, owner, month } = filters;
   const [showMonths, setShowMonths] = useState(false);
-  const [showCamps, setShowCamps] = useState(false);
-  const [campMonth, setCampMonth] = useState('ALL');
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'created', dir: 'desc' });
   const [shown, setShown] = useState(PAGE);
 
@@ -127,12 +152,14 @@ export default function AdminLeads() {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState('');
   const [showCols, setShowCols] = useState(false);
-  const [showShare, setShowShare] = useState(false);
-  const [shareWith, setShareWith] = useState<string[]>([]);
   const [cols, setCols] = useState<ColKey[]>(() => {
     try {
       const raw = JSON.parse(localStorage.getItem(COLS_KEY) || 'null');
-      if (Array.isArray(raw)) return raw.filter((k: string) => COLUMNS.some((c) => c.key === k)) as ColKey[];
+      const known = (list: string[]) => COLUMNS.map((c) => c.key).filter((k) => list.includes(k));
+      if (Array.isArray(raw)) return known(raw);
+      // Someone's own choice stays; the follow-ups are added to it once
+      const old = JSON.parse(localStorage.getItem(OLD_COLS_KEY) || 'null');
+      if (Array.isArray(old)) return known([...old, ...FOLLOW_UP_COLS.map((c) => c.key)]);
     } catch {
       /* use the default */
     }
@@ -142,6 +169,11 @@ export default function AdminLeads() {
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setRefreshing(true);
+    // Read apart from the leads, so a problem here never stops the list
+    crmService
+      .getAllFollowUps()
+      .then((all) => all && typeof all === 'object' && setFollowUps(all))
+      .catch(() => {});
     try {
       const data = await crmService.getDetailedLeads();
       const list: any[] = Array.isArray(data) ? data : (data as any)?.content || [];
@@ -181,6 +213,89 @@ export default function AdminLeads() {
     const t = setTimeout(() => setToast(''), 3500);
     return () => clearTimeout(t);
   }, [toast]);
+
+  const [widths, setWidths] = useState<Widths | null>(savedWidths);
+  const tableRef = useRef<HTMLTableElement | null>(null);
+  const stopDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopDrag.current?.(), []);
+
+  const saveWidths = (next: Widths | null) => {
+    setWidths(next);
+    try {
+      if (next) localStorage.setItem(WIDTHS_KEY, JSON.stringify(next));
+      else localStorage.removeItem(WIDTHS_KEY);
+    } catch {
+      /* not remembered, still works */
+    }
+  };
+
+  // What is on the screen now, so the other columns stay as they are when one is changed
+  const shownWidths = (): Widths => {
+    const now = { ...(widths || DEFAULT_WIDTHS) };
+    tableRef.current?.querySelectorAll<HTMLElement>('th[data-col]').forEach((th) => {
+      now[th.dataset.col as WidthKey] = Math.round(th.getBoundingClientRect().width);
+    });
+    return now;
+  };
+
+  const startResize = (e: React.PointerEvent, key: WidthKey) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    stopDrag.current?.();
+    const before = widths;
+    const start = shownWidths();
+    const startX = e.clientX;
+    let width = start[key];
+    setWidths(start);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    // The list can be long, so while dragging only the column itself is changed, not every row
+    const move = (ev: PointerEvent) => {
+      const table = tableRef.current;
+      const col = table?.querySelector<HTMLElement>(`col[data-col="${key}"]`);
+      if (!table || !col) return;
+      width = clampWidth(start[key] + ev.clientX - startX);
+      col.style.width = `${width}px`;
+      table.style.width = tableWidth({ ...start, [key]: width });
+    };
+    const stop = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      stopDrag.current = null;
+    };
+    const up = () => {
+      stop();
+      if (width === start[key]) setWidths(before);
+      else saveWidths({ ...start, [key]: width });
+    };
+    stopDrag.current = stop;
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+
+  // Double-click: as wide as the longest text in the column
+  const fitColumn = (key: WidthKey) => {
+    const cells = tableRef.current?.querySelectorAll<HTMLElement>(`[data-col="${key}"]:not(col)`);
+    if (!cells?.length) return;
+    const box = document.createElement('div');
+    box.className = 'text-[13px]';
+    box.style.cssText = 'position:absolute;visibility:hidden;left:-9999px;top:0;width:max-content;white-space:nowrap';
+    cells.forEach((cell) => {
+      const line = document.createElement('div');
+      line.className = cell.className;
+      line.innerHTML = cell.innerHTML;
+      box.appendChild(line);
+    });
+    document.body.appendChild(box);
+    const width = clampWidth(box.getBoundingClientRect().width + 4);
+    box.remove();
+    saveWidths({ ...shownWidths(), [key]: width });
+  };
 
   const saveCols = (next: ColKey[]) => {
     setCols(next);
@@ -243,25 +358,6 @@ export default function AdminLeads() {
     return [...m.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1));
   }, [leads]);
   const monthLabel = (k: string) => new Date(k + '-15T12:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
-
-  // Campaign report: one row per campaign, for all time or one month
-  const campaignRows = useMemo(() => {
-    const m = new Map<string, { name: string; total: number; fresh: number; active: number; won: number; unassigned: number; leads: Lead[] }>();
-    for (const l of leads) {
-      if (campMonth !== 'ALL' && toISTDateKey(whenOf(l)).slice(0, 7) !== campMonth) continue;
-      const name = l.campaignName || 'No campaign';
-      const r = m.get(name) || { name, total: 0, fresh: 0, active: 0, won: 0, unassigned: 0, leads: [] };
-      const st = statusOf(l);
-      r.total += 1;
-      if (st === 'CREATED') r.fresh += 1;
-      if (ACTIVE_STAGES.includes(st)) r.active += 1;
-      if (WON_STAGES.includes(st)) r.won += 1;
-      if (!l.assignedTo) r.unassigned += 1;
-      r.leads.push(l);
-      m.set(name, r);
-    }
-    return [...m.values()].sort((a, b) => b.total - a.total);
-  }, [leads, campMonth]);
 
   /* ------------------------------ filtering ------------------------------ */
 
@@ -433,26 +529,6 @@ export default function AdminLeads() {
     setSelected(new Set());
   };
 
-  // Share leads out evenly: round robin over the chosen people
-  const shareOut = async () => {
-    const pool = shareWith.length ? shareWith : [];
-    const items = selectedLeads.length ? selectedLeads : filtered.filter((l) => !l.assignedTo);
-    if (!pool.length || !items.length) return;
-    if (!window.confirm(`Share ${items.length} leads evenly between ${pool.length} ${pool.length === 1 ? 'person' : 'people'}?`)) return;
-    setBusy(true);
-    let ok = 0;
-    for (let i = 0; i < items.length; i += 5) {
-      const chunk = items.slice(i, i + 5);
-      const results = await Promise.all(chunk.map((l, j) => assignOne(l, pool[(i + j) % pool.length], true)));
-      ok += results.filter(Boolean).length;
-    }
-    setBusy(false);
-    setShowShare(false);
-    setShareWith([]);
-    setSelected(new Set());
-    setToast(`${ok} of ${items.length} leads shared`);
-  };
-
   const downloadCsv = (list: Lead[], name: string) => {
     const rows = list.map((l) => [
       toISTDateKey(whenOf(l)).slice(0, 7),
@@ -481,26 +557,6 @@ export default function AdminLeads() {
     a.click();
     URL.revokeObjectURL(url);
     setToast(`Exported ${rows.length} leads`);
-  };
-
-  const downloadCampaignReport = () => {
-    const head = ['Campaign', 'Month', 'Leads', 'Not worked', 'In progress', 'Won', 'Not assigned', 'Win %'];
-    const rows = campaignRows.map((r) => [r.name, campMonth === 'ALL' ? 'All months' : monthLabel(campMonth), r.total, r.fresh, r.active, r.won, r.unassigned, r.total ? Math.round((r.won / r.total) * 100) + '%' : '0%']);
-    const csv = [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `campaign-report-${campMonth === 'ALL' ? 'all' : campMonth}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-  const safeName = (n: string) => n.replace(/[^a-z0-9]+/gi, '_').slice(0, 50);
-  // Batch: one lead file per campaign (browsers may ask permission to download several files)
-  const downloadCampaignBatch = async () => {
-    for (const r of campaignRows) {
-      downloadCsv(r.leads, `campaign-${safeName(r.name)}-${campMonth === 'ALL' ? 'all' : campMonth}.csv`);
-      await new Promise((res) => setTimeout(res, 400));
-    }
   };
 
   const exportCsv = () => downloadCsv(selectedLeads.length ? selectedLeads : filtered, `leads-${month !== 'ALL' ? month : today}.csv`);
@@ -534,9 +590,6 @@ export default function AdminLeads() {
 
   /* ------------------------------ pieces ------------------------------ */
 
-  const selectCls =
-    'h-10 rounded-xl border border-slate-200 bg-white px-3 !py-0 !text-[13px] text-slate-800 focus:outline-none focus:border-blue-500';
-
   const ownerSelect = (lead: Lead) => (
     <PersonPicker
       label="Responsible person"
@@ -566,7 +619,7 @@ export default function AdminLeads() {
       value={statusOf(lead)}
       onClick={(e) => e.stopPropagation()}
       onChange={(e) => changeStage(lead, e.target.value)}
-      className="h-8 rounded-lg border border-slate-200 bg-white px-2 !py-0 !text-[13px] text-slate-800 focus:outline-none focus:border-blue-500"
+      className="h-8 w-full max-w-[200px] rounded-lg border border-slate-200 bg-white px-2 !py-0 !text-[13px] text-slate-800 focus:outline-none focus:border-blue-500"
     >
       {CANONICAL_LEAD_STATUSES.map((s) => (
         <option key={s.value} value={s.value}>
@@ -600,88 +653,27 @@ export default function AdminLeads() {
   );
 
   const has = (k: ColKey) => cols.includes(k);
+  const tableCols: WidthKey[] = ['name', ...COLUMNS.map((c) => c.key).filter(has)];
+  const tableWidth = (w: Widths) => `max(100%, ${tableCols.reduce((sum, k) => sum + w[k], TICK_WIDTH)}px)`;
+  const headCell = (key: WidthKey, label: string, sortKey?: SortKey) => (
+    <th key={key} data-col={key} className="relative overflow-hidden whitespace-nowrap py-3 pr-4">
+      {sortKey ? sortHead(sortKey, label) : <span className="block truncate">{label}</span>}
+      <span
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={`Resize ${label}`}
+        title="Drag to resize, double-click to fit"
+        onPointerDown={(e) => startResize(e, key)}
+        onDoubleClick={() => fitColumn(key)}
+        className="group/edge absolute right-0 top-0 flex h-full w-3 cursor-col-resize touch-none items-center justify-center"
+      >
+        <span className="h-4 w-px bg-slate-300 group-hover/edge:h-full group-hover/edge:w-0.5 group-hover/edge:bg-[#007aff]" />
+      </span>
+    </th>
+  );
 
   return (
-    <div className="mx-auto max-w-[1500px] space-y-5 pb-24">
-      {/* Title */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[13px] text-slate-500">
-          {updatedAt > 0 ? `Updated ${ago(new Date(updatedAt).toISOString())}` : "Who is responsible for each lead"}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => load()}
-            className="hidden h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 md:inline-flex cursor-pointer"
-          >
-            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} /> Refresh
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setShareWith([]);
-              setShowShare(true);
-            }}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-          >
-            <Shuffle size={14} /> Share out
-          </button>
-          <button
-            type="button"
-            onClick={exportCsv}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-          >
-            <Download size={14} /> Export
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowMonths(true)}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-          >
-            <Download size={14} /> Export by month
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowCamps(true)}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-          >
-            <Users size={14} /> Campaign report
-          </button>
-          <div className="relative hidden md:block">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowCols((s) => !s);
-              }}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-            >
-              <Columns3 size={14} /> Columns
-            </button>
-            {showCols && (
-              <>
-                <div className="fixed inset-0 z-30" onClick={() => setShowCols(false)} />
-                <div className="absolute right-0 z-40 mt-1 w-52 rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
-                  {COLUMNS.map((c) => (
-                    <label key={c.key} className="flex cursor-pointer items-center gap-2 px-3 py-2 text-[13px] text-slate-800 hover:bg-slate-50">
-                      <input
-                        type="checkbox"
-                        checked={has(c.key)}
-                        onChange={() => saveCols(has(c.key) ? cols.filter((k) => k !== c.key) : COLUMNS.map((x) => x.key).filter((k) => k === c.key || cols.includes(k)))}
-                      />
-                      {c.label}
-                    </label>
-                  ))}
-                  <button type="button" onClick={() => saveCols(DEFAULT_COLS)} className="w-full px-3 py-2 text-left text-[12px] font-medium text-slate-500 cursor-pointer">
-                    Reset columns
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-
+    <div className="space-y-3 pb-24">
       {/* Search and every filter, in one box */}
       <LeadSearchPanel
         filters={filters}
@@ -693,21 +685,81 @@ export default function AdminLeads() {
         months={months.map(([k, n]) => ({ value: k, label: `${monthLabel(k)} (${n})` }))}
         extra={extraFields}
         count={filtered.length}
+        actions={
+          <div className="flex w-full flex-wrap items-center gap-2 md:w-auto">
+            <button
+              type="button"
+              onClick={() => load()}
+              className="hidden h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 md:inline-flex cursor-pointer"
+            >
+              <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} /> Refresh
+            </button>
+            <button
+              type="button"
+              onClick={exportCsv}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              <Download size={14} /> Export
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowMonths(true)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              <Download size={14} /> Export by month
+            </button>
+            <div className="relative hidden md:block">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowCols((s) => !s);
+                }}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                <Columns3 size={14} /> Columns
+              </button>
+              {showCols && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setShowCols(false)} />
+                  <div className="absolute left-0 z-40 mt-1 w-52 rounded-xl lg:left-auto lg:right-0 border border-slate-200 bg-white py-1 shadow-lg">
+                    {COLUMNS.map((c) => (
+                      <label key={c.key} className="flex cursor-pointer items-center gap-2 px-3 py-2 text-[13px] text-slate-800 hover:bg-slate-50">
+                        <input
+                          type="checkbox"
+                          checked={has(c.key)}
+                          onChange={() => saveCols(has(c.key) ? cols.filter((k) => k !== c.key) : COLUMNS.map((x) => x.key).filter((k) => k === c.key || cols.includes(k)))}
+                        />
+                        {c.label}
+                      </label>
+                    ))}
+                    <button type="button" onClick={() => {
+                        saveCols(DEFAULT_COLS);
+                        saveWidths(null);
+                      }} className="w-full px-3 py-2 text-left text-[12px] font-medium text-slate-500 cursor-pointer">
+                      Reset columns
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        }
       />
 
       {/* Who is carrying how much */}
       {(workload.length > 0 || unassigned > 0) && (
-        <div className="rounded-2xl border border-slate-200 p-3.5">
-          <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-slate-800">
-            <Users size={15} /> Workload
-            <span className="font-normal text-slate-400">tap a person to see their leads</span>
+        <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 p-2.5 md:flex-row md:items-center md:gap-3">
+          <div className="flex shrink-0 items-baseline gap-2 px-1 md:block" title="Tap a person to see their leads">
+            <p className="text-[13px] font-semibold text-slate-800">Workload</p>
+            {updatedAt > 0 && <p className="text-[12px] text-slate-500">Updated {ago(new Date(updatedAt).toISOString())}</p>}
           </div>
-          <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none' }}>
+          <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
             {unassigned > 0 && (
               <button
                 type="button"
                 onClick={() => patchFilters({ owner: owner === 'NONE' ? 'ALL' : 'NONE' })}
-                className={`shrink-0 rounded-xl border px-3 py-2 text-left cursor-pointer ${owner === 'NONE' ? 'border-slate-900 bg-slate-50' : 'border-slate-200'}`}
+                className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3 py-2 text-left cursor-pointer ${owner === 'NONE' ? 'border-slate-900 bg-slate-50' : 'border-slate-200'}`}
               >
                 <p className="text-[13px] font-semibold text-red-600">Unassigned</p>
                 <p className="text-[12px] text-slate-500">{unassigned} leads</p>
@@ -722,14 +774,14 @@ export default function AdminLeads() {
                   key={w.login}
                   type="button"
                   onClick={() => patchFilters({ owner: active ? 'ALL' : w.login })}
-                  className={`w-44 shrink-0 rounded-xl border px-3 py-2 text-left cursor-pointer ${active ? 'border-slate-900 bg-slate-50' : 'border-slate-200'}`}
+                  className={`min-w-[250px] flex-1 rounded-xl border px-3 py-2 text-left cursor-pointer ${active ? 'border-slate-900 bg-slate-50' : 'border-slate-200'}`}
                 >
                   <p className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900">
                     <UserAvatar person={findStaff(staff, w.login)} name={nameOf(w.login)} />
                     <span className="truncate">{nameOf(w.login)}</span>
-                  </p>
-                  <p className="text-[12px] text-slate-500">
-                    {w.total} leads · <span className={w.fresh ? 'text-amber-600' : ''}>{w.fresh} not worked</span>
+                    <span className="ml-auto shrink-0 pl-2 text-[12px] font-normal text-slate-500">
+                      {w.total} leads · <span className={w.fresh ? 'text-amber-600' : ''}>{w.fresh} not worked</span>
+                    </span>
                   </p>
                   <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
                     <div className="h-full rounded-full bg-emerald-500" style={{ width: pct + '%' }} />
@@ -765,43 +817,48 @@ export default function AdminLeads() {
         <>
           {/* Wide screens: a full list */}
           <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white px-4 md:block">
-            <table className="w-full min-w-[1000px] border-collapse text-left text-[13px]">
+            <table ref={tableRef} className="table-fixed border-collapse text-left text-[13px] [&_td]:overflow-hidden" style={{ width: tableWidth(widths || DEFAULT_WIDTHS) }}>
+              <colgroup>
+                <col style={{ width: TICK_WIDTH }} />
+                {tableCols.map((k) => (
+                  <col key={k} data-col={k} style={{ width: (widths || DEFAULT_WIDTHS)[k] }} />
+                ))}
+                {/* Takes the space that is left over, so the other columns keep their width */}
+                {widths && <col />}
+              </colgroup>
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                   <th className="w-8 py-3 pr-2">
                     <input type="checkbox" aria-label="Select all shown" checked={allVisibleSelected} onChange={toggleAllVisible} />
                   </th>
-                  <th className="py-3 pr-4">{sortHead('name', 'Full name')}</th>
-                  {has('created') && <th className="py-3 pr-4">{sortHead('created', 'Created')}</th>}
-                  {has('owner') && <th className="py-3 pr-4">{sortHead('owner', 'Responsible Person')}</th>}
-                  {has('stage') && <th className="py-3 pr-4">{sortHead('stage', 'Stage')}</th>}
-                  {has('program') && <th className="py-3 pr-4">Program</th>}
-                  {has('comment') && <th className="py-3 pr-4">Comment</th>}
-                  {has('source') && <th className="py-3 pr-4">Source information</th>}
-                  {has('city') && <th className="py-3 pr-4">{sortHead('city', 'City')}</th>}
-                  {has('email') && <th className="py-3 pr-4">Email</th>}
+                  {headCell('name', 'Full name', 'name')}
+                  {COLUMNS.filter((c) => has(c.key)).map((c) =>
+                    headCell(c.key, c.label, c.key === 'created' || c.key === 'owner' || c.key === 'stage' || c.key === 'city' ? c.key : undefined)
+                  )}
+                  {widths && <th aria-hidden="true" />}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {visible.map((l) => {
                   const id = String(l.id);
                   const wait = waitingMinutes(l);
-                  const note = cleanNote(l.notes);
+                  const note = writtenComment(l.notes);
+                  const leadFollowUps = followUps?.[encryptLeadId(l.id as any)] || [];
                   return (
                     <tr key={id} onClick={() => open(l)} className={`cursor-pointer align-top hover:bg-slate-50 ${selected.has(id) ? 'bg-blue-50/40' : ''}`}>
                       <td className="py-3 pr-2" onClick={(e) => e.stopPropagation()}>
                         <input type="checkbox" aria-label={`Select ${l.customerName || 'lead'}`} checked={selected.has(id)} onChange={() => toggleOne(id)} />
                       </td>
-                      <td className="py-2.5 pr-4">
+                      <td data-col="name" className="py-2.5 pr-4">
                         <p className="font-semibold text-slate-900">{l.customerName || 'No name'}</p>
-                        <p className="mt-0.5 flex items-center gap-3 text-slate-500">
+                        <p className="mt-0.5 flex items-center gap-3 whitespace-nowrap text-slate-500">
                           {leadNo(l) && <span className="font-medium text-slate-700">{leadNo(l)}</span>}
                           <span>{l.phoneNumber}</span>
                           {contactButtons(l)}
                         </p>
                       </td>
                       {has('created') && (
-                        <td className="py-2.5 pr-4 text-slate-700" title={exact(whenOf(l))}>
+                        <td data-col="created" className="py-2.5 pr-4 text-slate-700" title={exact(whenOf(l))}>
                           {ago(whenOf(l))}
                           {wait >= 60 && (
                             <p className={`mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold ${wait >= 240 ? 'text-red-600' : 'text-amber-600'}`}>
@@ -811,7 +868,7 @@ export default function AdminLeads() {
                         </td>
                       )}
                       {has('owner') && (
-                        <td className="py-2.5 pr-4">
+                        <td data-col="owner" className="py-2.5 pr-4">
                           {ownerSelect(l)}
                           {supportSelect(l) && (
                             <div className="mt-1.5">
@@ -821,23 +878,37 @@ export default function AdminLeads() {
                           )}
                         </td>
                       )}
-                      {has('stage') && <td className="py-2.5 pr-4">{stageSelect(l)}</td>}
-                      {has('program') && <td className="py-2.5 pr-4 text-slate-700">{visaTypeLabel(l.visaType)}</td>}
+                      {has('stage') && <td data-col="stage" className="py-2.5 pr-4">{stageSelect(l)}</td>}
+                      {has('program') && <td data-col="program" className="py-2.5 pr-4 text-slate-700">{visaTypeLabel(l.visaType)}</td>}
                       {has('comment') && (
-                        <td className="max-w-[220px] py-2.5 pr-4 text-slate-600">
-                          <span className="line-clamp-2">{note || <span className="text-slate-300">—</span>}</span>
+                        <td data-col="comment" className="py-2.5 pr-4 text-slate-600">
+                          <span className="line-clamp-2 break-words">{note || <span className="text-slate-300">—</span>}</span>
                         </td>
                       )}
                       {has('source') && (
                         <td
-                          className="max-w-[260px] py-2.5 pr-4 text-slate-600"
+                          data-col="source"
+                          className="py-2.5 pr-4 text-slate-600"
                           title={[l.campaignName && `Campaign: ${l.campaignName}`, l.adSetName && `Ad set: ${l.adSetName}`, l.adName && `Ad: ${l.adName}`].filter(Boolean).join("\n")}
                         >
-                          {l.campaignName ? <span className="line-clamp-2">{l.campaignName}</span> : <span className="text-slate-300">—</span>}
+                          {l.campaignName ? <span className="line-clamp-2 break-words">{l.campaignName}</span> : <span className="text-slate-300">—</span>}
                         </td>
                       )}
-                      {has('city') && <td className="py-2.5 pr-4 text-slate-700">{l.city}</td>}
-                      {has('email') && <td className="max-w-[200px] truncate py-3 pr-4 text-slate-600">{l.email}</td>}
+                      {has('city') && <td data-col="city" className="break-words py-2.5 pr-4 text-slate-700">{l.city}</td>}
+                      {FOLLOW_UP_COLS.map((c) => {
+                        if (!has(c.key)) return null;
+                        const f = leadFollowUps.find((x) => x.step === c.step);
+                        const when = followUpWhen(f);
+                        return (
+                          <td key={c.key} data-col={c.key} className="py-2.5 pr-4 text-slate-700" title={[when, f?.feedback].filter(Boolean).join('\n')}>
+                            {when && <p className="truncate text-[12px] text-slate-500">{when}</p>}
+                            {f?.feedback && <p className="line-clamp-2 break-words">{f.feedback}</p>}
+                            {!f && followUps && <span className="text-slate-300">—</span>}
+                          </td>
+                        );
+                      })}
+                      {has('email') && <td data-col="email" className="truncate py-3 pr-4 text-slate-600">{l.email}</td>}
+                      {widths && <td aria-hidden="true" />}
                     </tr>
                   );
                 })}
@@ -849,7 +920,7 @@ export default function AdminLeads() {
           <div className="divide-y divide-slate-100 md:hidden">
             {visible.map((l) => {
               const wait = waitingMinutes(l);
-              const note = cleanNote(l.notes);
+              const note = writtenComment(l.notes);
               return (
                 <div key={String(l.id)} onClick={() => open(l)} className="py-3.5">
                   <div className="flex items-start justify-between gap-3">
@@ -924,16 +995,6 @@ export default function AdminLeads() {
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            onClick={() => {
-              setShareWith([]);
-              setShowShare(true);
-            }}
-            className="inline-flex h-9 items-center gap-1 rounded-lg bg-white/10 px-3 font-semibold cursor-pointer"
-          >
-            <UserCheck size={14} /> Share out
-          </button>
           <button type="button" onClick={exportCsv} className="inline-flex h-9 items-center gap-1 rounded-lg bg-white/10 px-3 font-semibold cursor-pointer">
             <Download size={14} /> Export
           </button>
@@ -941,116 +1002,6 @@ export default function AdminLeads() {
             <X size={16} />
           </button>
           {busy && <span className="text-slate-300">Working…</span>}
-        </div>
-      )}
-
-      {/* Share leads out evenly */}
-      {showShare && (
-        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 sm:items-center" onClick={() => setShowShare(false)}>
-          <div className="max-h-[85vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 sm:max-w-md sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
-            <h2 className="text-[18px] font-semibold text-slate-900">Share leads out</h2>
-            <p className="mt-1 text-[13px] text-slate-500">
-              {selectedLeads.length
-                ? `${selectedLeads.length} selected leads`
-                : `${filtered.filter((l) => !l.assignedTo).length} unassigned leads in the current list`}{' '}
-              will be shared evenly, one after another, between the people you tick.
-            </p>
-            <div className="mt-3 divide-y divide-slate-100">
-              {staff.map((s) => (
-                <label key={s.login} className="flex h-12 cursor-pointer items-center gap-3 text-[14px] text-slate-900">
-                  <input
-                    type="checkbox"
-                    checked={shareWith.includes(s.login)}
-                    onChange={() => setShareWith((w) => (w.includes(s.login) ? w.filter((x) => x !== s.login) : [...w, s.login]))}
-                  />
-                  <UserAvatar person={s} name={s.name} size={26} />
-                  {s.name}
-                </label>
-              ))}
-              {staff.length === 0 && <p className="py-4 text-[13px] text-slate-400">No staff found.</p>}
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setShowShare(false)} className="h-11 rounded-xl px-4 text-[14px] font-semibold text-slate-600 cursor-pointer">
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={busy || shareWith.length === 0}
-                onClick={shareOut}
-                className="h-11 rounded-xl bg-[#007aff] px-5 text-[14px] font-semibold text-white disabled:opacity-40 cursor-pointer"
-              >
-                Share out
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showCamps && (
-        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 sm:items-center" onClick={() => setShowCamps(false)}>
-          <div className="max-h-[88vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 sm:max-w-4xl sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[18px] font-semibold text-slate-900">Campaign report</h2>
-              <select aria-label="Month" value={campMonth} onChange={(e) => setCampMonth(e.target.value)} className={selectCls}>
-                <option value="ALL">All months</option>
-                {months.map(([k, n]) => (
-                  <option key={k} value={k}>
-                    {monthLabel(k)} ({n})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-[13px]">
-                <thead>
-                  <tr className="border-b border-slate-200 text-[12px] font-semibold uppercase text-slate-500">
-                    <th className="py-2 pr-3">Campaign</th>
-                    <th className="py-2 pr-3 text-right">Leads</th>
-                    <th className="py-2 pr-3 text-right">Not worked</th>
-                    <th className="py-2 pr-3 text-right">In progress</th>
-                    <th className="py-2 pr-3 text-right">Won</th>
-                    <th className="py-2 pr-3 text-right">Not assigned</th>
-                    <th className="py-2 pr-3 text-right">Win %</th>
-                    <th className="py-2" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {campaignRows.map((r) => (
-                    <tr key={r.name}>
-                      <td className="max-w-[260px] py-2.5 pr-3 font-medium text-slate-900">{r.name}</td>
-                      <td className="py-2.5 pr-3 text-right font-semibold">{r.total}</td>
-                      <td className="py-2.5 pr-3 text-right text-amber-600">{r.fresh}</td>
-                      <td className="py-2.5 pr-3 text-right text-indigo-600">{r.active}</td>
-                      <td className="py-2.5 pr-3 text-right text-emerald-600">{r.won}</td>
-                      <td className="py-2.5 pr-3 text-right text-red-600">{r.unassigned}</td>
-                      <td className="py-2.5 pr-3 text-right">{r.total ? Math.round((r.won / r.total) * 100) : 0}%</td>
-                      <td className="py-2.5 text-right">
-                        <button type="button" onClick={() => downloadCsv(r.leads, `campaign-${safeName(r.name)}-${campMonth === 'ALL' ? 'all' : campMonth}.csv`)} className="text-[13px] font-semibold text-[#007aff] cursor-pointer">
-                          Leads
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                  {campaignRows.length === 0 && (
-                    <tr>
-                      <td colSpan={8} className="py-6 text-center text-slate-400">No leads in this month.</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-            <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <button type="button" onClick={() => setShowCamps(false)} className="h-11 rounded-xl px-4 text-[14px] font-semibold text-slate-600 cursor-pointer">
-                Close
-              </button>
-              <button type="button" onClick={downloadCampaignBatch} disabled={!campaignRows.length} className="h-11 rounded-xl border border-slate-200 px-4 text-[14px] font-semibold text-slate-800 disabled:opacity-40 cursor-pointer">
-                Batch: one file per campaign
-              </button>
-              <button type="button" onClick={downloadCampaignReport} disabled={!campaignRows.length} className="h-11 rounded-xl bg-[#007aff] px-5 text-[14px] font-semibold text-white disabled:opacity-40 cursor-pointer">
-                Download report
-              </button>
-            </div>
-          </div>
         </div>
       )}
 

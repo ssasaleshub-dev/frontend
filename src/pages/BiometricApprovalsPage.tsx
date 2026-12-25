@@ -1,42 +1,20 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import {
-  Fingerprint,
-  CheckCircle2,
-  Lock,
-  Unlock,
-  AlertTriangle,
-  RefreshCw,
-  Search,
-  Copy,
-  Check,
-  Tablet,
-  User,
-  ShieldCheck,
-  ShieldAlert,
-  Clock,
-  ChevronRight,
-  Filter,
-  Loader2,
-  X,
-} from 'lucide-react';
-import { SkeletonBlock, SkeletonCircle } from '../components/common/SkeletonLoader';
-import { useAuth } from '../context/AuthContext';
+import { useState, useEffect, useMemo } from 'react';
+import { Loader2 } from 'lucide-react';
+import UserAvatar from '../components/UserAvatar';
+import { BTN, BTN_MAIN, FilterTabs, HEAD_ROW, PANEL, SearchBox, SectionHead, Status, Toast } from '../components/admin/ui';
 import { useAlert } from '../context/AlertContext';
-import { isAdmin as checkIsAdmin } from '../utils/rbac';
 import biometricService, { StaffBiometricCredential } from '../services/biometricService';
-import { formatIndianTime } from '../utils/dateTimeUtils';
+import { formatIndianDateTime } from '../utils/dateTimeUtils';
 
-export default function BiometricApprovalsPage() {
-  const { user } = useAuth();
+/** onChanged is called after a device was approved or revoked */
+export default function BiometricApprovalsPage({ onChanged }: { onChanged?: () => void }) {
   const { showAlert, showConfirm } = useAlert();
-  const isAdmin = checkIsAdmin(user);
 
   const [activeTab, setActiveTab] = useState<'PENDING' | 'ALL'>('PENDING');
   const [credentials, setCredentials] = useState<StaffBiometricCredential[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [actionLoadingId, setActionLoadingId] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string>('');
 
   const showToast = (msg: string) => {
@@ -76,17 +54,6 @@ export default function BiometricApprovalsPage() {
     return () => window.removeEventListener('app:pull-to-refresh', refresh);
   }, [activeTab]);
 
-  // Copy biometric key to clipboard
-  const handleCopyKey = async (keyStr: string) => {
-    try {
-      await navigator.clipboard.writeText(keyStr);
-      setCopiedKeyId(keyStr);
-      setTimeout(() => setCopiedKeyId(null), 2500);
-    } catch {
-      // fallback
-    }
-  };
-
   // Admin Approve & Lock Action
   const handleApproveAndLock = async (item: StaffBiometricCredential) => {
     if (!item.id) return;
@@ -111,6 +78,7 @@ export default function BiometricApprovalsPage() {
           .filter((c) => (activeTab === 'PENDING' ? c.status === 'PENDING_APPROVAL' : true))
       );
       loadData();
+      onChanged?.();
     } catch (err: any) {
       showAlert({
         title: 'Device Lock Error',
@@ -144,6 +112,7 @@ export default function BiometricApprovalsPage() {
           .filter((c) => (activeTab === 'PENDING' ? c.status === 'PENDING_APPROVAL' : true))
       );
       loadData();
+      onChanged?.();
     } catch (err: any) {
       showAlert({
         title: 'Revoke Error',
@@ -168,281 +137,136 @@ export default function BiometricApprovalsPage() {
     });
   }, [credentials, searchQuery]);
 
-  // Truncate key: BIO-KEY-8F42...129
-  const formatTruncatedKey = (key: string) => {
-    if (!key) return '-';
-    if (key.length <= 16) return key;
-    return `${key.slice(0, 12)}...${key.slice(-4)}`;
-  };
-
   const pendingCount = useMemo(() => {
     if (activeTab === 'PENDING') return credentials.length;
     return credentials.filter((c) => c.status === 'PENDING_APPROVAL').length;
   }, [credentials, activeTab]);
 
+  const tone = (item: StaffBiometricCredential) => {
+    if (item.status === 'PENDING_APPROVAL') return <Status tone="amber">Waiting for approval</Status>;
+    if (item.status === 'REVOKED') return <Status tone="grey">Revoked</Status>;
+    return item.status === 'LOCKED' || item.isLocked ? <Status tone="green">Approved</Status> : <Status tone="grey">{item.status}</Status>;
+  };
+
+  const action = (item: StaffBiometricCredential) => {
+    const busy = actionLoadingId === item.id;
+    const spin = busy && <Loader2 size={14} className="animate-spin" />;
+    if (item.status === 'PENDING_APPROVAL') {
+      return (
+        <button type="button" disabled={busy} onClick={() => handleApproveAndLock(item)} className={BTN_MAIN}>
+          {spin} Approve
+        </button>
+      );
+    }
+    if (item.status === 'REVOKED') {
+      return (
+        <button type="button" disabled={busy} onClick={() => handleApproveAndLock(item)} className={BTN}>
+          {spin} Approve again
+        </button>
+      );
+    }
+    return item.status === 'LOCKED' || item.isLocked ? (
+      <button type="button" disabled={busy} onClick={() => handleRevoke(item)} className={`${BTN} !text-red-600`}>
+        {spin} Revoke
+      </button>
+    ) : null;
+  };
+
+  const person = (item: StaffBiometricCredential) => (
+    <span className="flex min-w-0 items-center gap-3">
+      <UserAvatar name={item.userName || item.userId} size={34} />
+      <span className="min-w-0">
+        <span className="block truncate font-semibold text-slate-900">{item.userName || item.userId}</span>
+        <span className="block truncate text-[12px] text-slate-500">@{item.userId}</span>
+      </span>
+    </span>
+  );
+
   return (
-    <div className="space-y-5 max-w-7xl mx-auto pb-12">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed bottom-22 sm:bottom-6 right-6 z-50 bg-[#1d1d1f] text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-3 border border-white/10 animate-fade-in">
-          <CheckCircle2 size={18} className="text-[#34c759]" />
-          <span className="text-xs font-medium">{toastMessage}</span>
-        </div>
-      )}
+    <div className="space-y-4">
+      <Toast text={toastMessage} />
+      <SectionHead title="Biometric approvals" note="Approve the office device a staff member uses to check in with a fingerprint" />
 
-      {/* Header Banner */}
-      <div className="bg-white rounded-2xl border border-black/[0.06] p-5 shadow-xs">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold shrink-0 border border-emerald-100">
-              <Fingerprint size={24} />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg font-bold text-slate-900 tracking-tight">Biometric Approvals</h1>
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Review office tablet registrations and permanently lock counselor fingerprints to authorized office devices.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            title="Refresh"
-            onClick={loadData}
-            disabled={loading}
-            className="px-3.5 py-2 rounded-md bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-medium shadow-xs transition-colors flex items-center gap-1.5 self-end sm:self-auto"
-          >
-            <RefreshCw size={14} className={loading ? 'animate-spin text-slate-500' : 'text-slate-600'} />
-            <span>Refresh</span>
-          </button>
+      <div className={PANEL}>
+        <FilterTabs<'PENDING' | 'ALL'>
+          value={activeTab}
+          onChange={setActiveTab}
+          items={[
+            { value: 'PENDING', label: 'Waiting for approval', count: loading ? undefined : pendingCount },
+            { value: 'ALL', label: 'All devices' },
+          ]}
+        />
+        <div className="border-b border-slate-200 px-4 py-3">
+          <SearchBox label="Search by staff or device" value={searchQuery} onChange={setSearchQuery} />
         </div>
 
-        {/* Tab & Search Bar */}
-        <div className="mt-5 pt-4 border-t border-slate-100 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-          {/* Tabs */}
-          <div className="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200/80 self-start">
-            <button
-              type="button"
-              onClick={() => setActiveTab('PENDING')}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-2 ${
-                activeTab === 'PENDING'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Clock size={13} className={activeTab === 'PENDING' ? 'text-amber-600' : 'text-slate-400'} />
-              <span>Pending Approvals</span>
-              {pendingCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-500 text-white">
-                  {pendingCount}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('ALL')}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-2 ${
-                activeTab === 'ALL'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <ShieldCheck size={13} className={activeTab === 'ALL' ? 'text-emerald-600' : 'text-slate-400'} />
-              <span>All Registered Credentials</span>
-            </button>
-          </div>
-
-          {/* Search Box */}
-          <div className="relative w-full md:w-72">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search staff, device ID, key..."
-              className="w-full !pl-9.5 pr-8 py-1.5 h-[34px] rounded-md border border-slate-300 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 shadow-2xs"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-700 cursor-pointer"
-                title="Clear Search"
-              >
-                <X size={13} />
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Table Container */}
-      <div className="bg-white rounded-2xl border border-black/[0.06] overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+        {/* Computer: table */}
+        <div className="hidden overflow-x-auto md:block">
+          <table className="w-full min-w-[820px] text-[13px]">
             <thead>
-              <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
-                <th className="py-3 px-4">Staff Member</th>
-                <th className="py-3 px-4">Office Device Info</th>
-                <th className="py-3 px-4">Submitted At</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">Action</th>
+              <tr className={HEAD_ROW}>
+                <th className="px-4 py-2.5">Staff</th>
+                <th className="px-4 py-2.5">Device</th>
+                <th className="px-4 py-2.5">Asked on</th>
+                <th className="px-4 py-2.5">Status</th>
+                <th className="px-4 py-2.5">
+                  <span className="sr-only">Action</span>
+                </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
-              {loading ? (
-                Array.from({ length: 6 }).map((_, i) => (
-                  <tr key={i}>
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-2.5">
-                        <SkeletonCircle size={32} />
-                        <div className="space-y-1.5">
-                          <SkeletonBlock className="w-28 h-3.5 rounded" />
-                          <SkeletonBlock className="w-20 h-3 rounded" />
-                        </div>
-                      </div>
+            <tbody className="divide-y divide-slate-100">
+              {!loading &&
+                filteredCredentials.map((item) => (
+                  <tr key={item.id || item.biometricKeyId} className="hover:bg-slate-50">
+                    <td className="max-w-[240px] px-4 py-3">{person(item)}</td>
+                    <td className="max-w-[300px] px-4 py-3">
+                      <p className="truncate font-medium text-slate-900">{item.deviceName || 'Office device'}</p>
+                      <p className="truncate text-[12px] text-slate-500" title={item.deviceId}>
+                        {item.deviceId}
+                      </p>
                     </td>
-                    <td className="py-3.5 px-4">
-                      <div className="space-y-1.5">
-                        <SkeletonBlock className="w-36 h-3.5 rounded" />
-                        <SkeletonBlock className="w-24 h-3 rounded" />
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4"><SkeletonBlock className="w-28 h-3.5 rounded" /></td>
-                    <td className="py-3.5 px-4"><SkeletonBlock className="w-20 h-5 rounded-full" /></td>
-                    <td className="py-3.5 px-4 text-right"><SkeletonBlock className="w-20 h-7 rounded-md ml-auto" /></td>
+                    <td className="whitespace-nowrap px-4 py-3 text-slate-700">{formatIndianDateTime(item.createdAt, { fallback: '–' })}</td>
+                    <td className="px-4 py-3">{tone(item)}</td>
+                    <td className="px-4 py-3 text-right">{action(item)}</td>
                   </tr>
-                ))
-              ) : filteredCredentials.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-16 text-center">
-                    <div className="max-w-sm mx-auto flex flex-col items-center justify-center gap-2 text-slate-400">
-                      <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400 mb-1">
-                        <Fingerprint size={24} />
-                      </div>
-                      <p className="text-sm font-semibold text-slate-700">
-                        {activeTab === 'PENDING' ? 'No Pending Approvals' : 'No Biometric Credentials Found'}
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        {activeTab === 'PENDING'
-                          ? 'All office device fingerprint enrollments are currently locked and approved.'
-                          : 'No staff members have enrolled their biometric fingerprint on an office device yet.'}
-                      </p>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                filteredCredentials.map((item) => {
-                  const isLocked = item.status === 'LOCKED' || item.isLocked;
-                  const isPending = item.status === 'PENDING_APPROVAL';
-                  const isRevoked = item.status === 'REVOKED';
-                  const isOperating = actionLoadingId === item.id;
-
-                  return (
-                    <tr key={item.id || item.biometricKeyId} className="hover:bg-slate-50/60 transition-colors">
-                      {/* Staff Name & ID */}
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center font-bold text-xs shrink-0">
-                            {(item.userName?.[0] || item.userId?.[0] || 'U').toUpperCase()}
-                          </div>
-                          <div>
-                            <span className="font-semibold text-slate-900 block leading-tight">
-                              {item.userName || item.userId}
-                            </span>
-                            <span className="text-[11px] font-mono text-slate-500">@{item.userId}</span>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Device Name & Hardware ID */}
-                      <td className="py-3.5 px-4">
-                        <div className="flex flex-col gap-0.5">
-                          <div className="flex items-center gap-1.5 text-slate-800 font-medium">
-                            <Tablet size={13} className="text-slate-400 shrink-0" />
-                            <span>{item.deviceName || 'Office Device'}</span>
-                          </div>
-                          <span className="inline-block self-start font-mono text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded border border-slate-200">
-                            ID: {item.deviceId}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Submitted At (Asia/Kolkata timezone) */}
-                      <td className="py-3.5 px-4 text-slate-600 text-xs">
-                        {item.createdAt ? (
-                          formatIndianTime(item.createdAt, { includeSeconds: false, fallback: item.createdAt })
-                        ) : (
-                          <span className="text-slate-400">-</span>
-                        )}
-                      </td>
-
-                      {/* Status */}
-                      <td className="py-3.5 px-4 whitespace-nowrap text-xs">
-                        {isPending && (
-                          <span className="font-semibold text-amber-700">Pending approval</span>
-                        )}
-                        {isLocked && (
-                          <span className="font-semibold text-emerald-700">Locked</span>
-                        )}
-                        {isRevoked && (
-                          <span className="font-medium text-slate-500">Revoked</span>
-                        )}
-                      </td>
-
-                      {/* Actions */}
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          {isPending && (
-                            <button
-                              type="button"
-                              onClick={() => handleApproveAndLock(item)}
-                              disabled={isOperating}
-                              className="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition-all active:scale-95 flex items-center gap-1.5"
-                            >
-                              {isOperating ? (
-                                <Loader2 size={12} className="animate-spin" />
-                              ) : (
-                                <Lock size={12} />
-                              )}
-                              <span>Approve & Lock</span>
-                            </button>
-                          )}
-
-                          {isLocked && (
-                            <button
-                              type="button"
-                              onClick={() => handleRevoke(item)}
-                              disabled={isOperating}
-                              className="px-2.5 py-1.5 rounded-md bg-white border border-rose-300 hover:bg-rose-50 text-rose-600 text-xs font-medium transition-colors flex items-center gap-1"
-                            >
-                              {isOperating ? <Loader2 size={12} className="animate-spin" /> : <Unlock size={12} />}
-                              <span>Revoke</span>
-                            </button>
-                          )}
-
-                          {isRevoked && (
-                            <button
-                              type="button"
-                              onClick={() => handleApproveAndLock(item)}
-                              disabled={isOperating}
-                              className="px-2.5 py-1.5 rounded-md bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-medium transition-colors flex items-center gap-1"
-                            >
-                              {isOperating ? <Loader2 size={12} className="animate-spin" /> : <Lock size={12} />}
-                              <span>Re-Lock</span>
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
+                ))}
             </tbody>
           </table>
         </div>
+
+        {/* Phone: list */}
+        {!loading && (
+          <ul className="divide-y divide-slate-100 text-[13px] md:hidden">
+            {filteredCredentials.map((item) => (
+              <li key={item.id || item.biometricKeyId} className="space-y-2.5 px-4 py-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  {person(item)}
+                  {tone(item)}
+                </div>
+                <div className="flex items-end justify-between gap-3">
+                  <div className="min-w-0 text-[12px] text-slate-600">
+                    <p className="truncate font-medium text-slate-800">{item.deviceName || 'Office device'}</p>
+                    <p className="break-all">{item.deviceId}</p>
+                    <p>{formatIndianDateTime(item.createdAt, { fallback: '–' })}</p>
+                  </div>
+                  {action(item)}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {(loading || filteredCredentials.length === 0) && (
+          <p className="px-4 py-12 text-center text-[13px] text-slate-500">
+            {loading
+              ? 'Loading…'
+              : searchQuery.trim()
+                ? 'Nothing matches your search.'
+                : activeTab === 'PENDING'
+                  ? 'Nothing is waiting for approval.'
+                  : 'No staff member has set up a fingerprint on an office device yet.'}
+          </p>
+        )}
       </div>
     </div>
   );
