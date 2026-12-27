@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { Capacitor } from '@capacitor/core';
 import authService from '../services/api/authService';
+import axiosClient from '../services/api/axiosClient';
 import {
   Lock,
   User,
@@ -26,6 +28,15 @@ export default function Login() {
   const [loading, setLoading] = useState<boolean>(false);
   const { login } = useAuth();
   const navigate = useNavigate();
+
+  // While the person types: get the home page ready and, on the phone, open the connection to the server
+  useEffect(() => {
+    const t = setTimeout(() => {
+      import('./Dashboard').catch(() => {});
+      if (Capacitor.isNativePlatform()) axiosClient.get('/management/health').catch(() => {});
+    }, 300);
+    return () => clearTimeout(t);
+  }, []);
 
   // Forgot Password State & Modal
   const [showForgotModal, setShowForgotModal] = useState<boolean>(false);

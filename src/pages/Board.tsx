@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Columns3, Download, EyeOff, Filter, MessageCircle, MoreHorizontal, Phone, RefreshCw, Search, Settings2, Table2, X } from 'lucide-react';
 import adminService from '../services/api/adminService';
 import { toISTDateKey } from '../utils/dateTimeUtils';
@@ -145,7 +146,7 @@ export default function Board() {
   }, [canAssign]);
 
   useEffect(() => {
-    const t = setInterval(() => fetchLeads(), 60000);
+    const t = setInterval(() => fetchLeads(), Capacitor.isNativePlatform() ? 5 * 60000 : 60000);
     return () => clearInterval(t);
   }, [fetchLeads]);
 

@@ -2,11 +2,11 @@ import type { FollowUp } from '../../utils/followUps';
 import axiosClient from './axiosClient';
 import { API_ENDPOINTS } from '../../config/constants';
 import type { Lead, Customer, User } from '../../types';
-import { leadsDownloadStarted } from '../savedLeads';
+import { leadsDownloadStarted, rememberSeenLeads } from '../savedLeads';
 
 const DETAILED_LEADS_TTL_MS = 30000;
 /** The first page is small so a screen can draw at once; the rest is fetched right after, in one more request. */
-const FIRST_LEADS_PAGE = 20;
+export const FIRST_LEADS_PAGE = 20;
 type LeadsListener = (leads: Lead[]) => void;
 const detailedLeadsCache = new Map<
   string,
@@ -53,6 +53,15 @@ export function readLeadPreferenceField(lead: Record<string, any> | null | undef
   return lead[field] ?? lead[LEGACY_RESPONSE_KEYS[field]];
 }
 
+/** The home numbers, asked for before the home page is there. Used once, by the first page that needs them. */
+let earlyCounts: { at: number; token: string | null; answer: Promise<any> } | null = null;
+
+export function askHomeCountsEarly(): void {
+  const answer = axiosClient.get(API_ENDPOINTS.LEADS_ANALYTICS);
+  answer.catch(() => {}); // the page that uses it shows the problem
+  earlyCounts = { at: Date.now(), token: localStorage.getItem('id_token'), answer };
+}
+
 export const crmService = {
   /**
    * Updates the lead's preference record, or creates one if the lead has none yet.
@@ -72,6 +81,11 @@ export const crmService = {
 
   getLeadAnalytics: (visaType?: string): Promise<any> => {
     const params = visaType && visaType !== 'ALL' ? { visaType } : undefined;
+    if (!params && earlyCounts) {
+      const early = earlyCounts;
+      earlyCounts = null;
+      if (Date.now() - early.at < 10000 && early.token === localStorage.getItem('id_token')) return early.answer;
+    }
     return axiosClient.get(API_ENDPOINTS.LEADS_ANALYTICS, params ? { params } : undefined);
   },
 
@@ -82,6 +96,21 @@ export const crmService = {
     const res: any = await axiosClient.get(API_ENDPOINTS.LEADS_DETAILED, { params });
     return Array.isArray(res) ? res.slice(0, size) : res;
   },
+
+  /** One step of the list, newest first (the phone app loads the next step while scrolling). */
+  getLeadsStep: async (offset: number, limit: number = FIRST_LEADS_PAGE): Promise<Lead[]> => {
+    const res: any = await axiosClient.get(API_ENDPOINTS.LEADS_DETAILED, { params: { offset, limit } });
+    const leads: Lead[] = Array.isArray(res) ? res : [];
+    rememberSeenLeads(leads);
+    return leads;
+  },
+
+  /** Other leads with the same phone or email. A server that does not know this yet gives none. */
+  getDuplicateLeads: (id: string | number): Promise<Lead[]> =>
+    axiosClient.get(`${API_ENDPOINTS.LEADS_DETAILED}/${id}/duplicates`).then(
+      (res: any) => (Array.isArray(res) ? res : []),
+      () => []
+    ),
 
   /**
    * All leads for this person. The list arrives in two pages: `onPartial` is called with the first page

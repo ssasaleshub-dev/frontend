@@ -10,6 +10,7 @@ import AdminDashboardView from '../components/dashboard/AdminDashboardView';
 import StaffDashboardView from '../components/dashboard/StaffDashboardView';
 import { DashboardSkeleton } from '../components/common/SkeletonLoader';
 import crmService from '../services/api/crmService';
+import { firstPageHasData } from '../firstPage';
 import { readHomeCounts, readSavedLeads, rememberAnalytics, saveHomeCounts } from '../services/savedLeads';
 import { formatIndianDate, formatIndianTime, toISTDateKey } from '../utils/dateTimeUtils';
 import {
@@ -87,6 +88,7 @@ export default function Dashboard() {
         setError(err?.message || 'Could not load your numbers. Check your internet and tap Retry.');
       } finally {
         setLoading(false);
+        firstPageHasData();
       }
       return;
     }
@@ -99,6 +101,7 @@ export default function Dashboard() {
           setFirstLeads(firstPage);
           setAllLeads((now) => (now.length > firstPage.length ? now : firstPage));
           setLoading(false);
+          firstPageHasData();
         }),
       ]);
       // Until the new list is here, show the last one instead of an empty page

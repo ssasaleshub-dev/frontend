@@ -45,6 +45,7 @@ import fileService from '../services/api/fileService';
 import attendanceService, { StaffAttendanceRecord } from '../services/api/attendanceService';
 import { formatIndianTime } from '../utils/dateTimeUtils';
 import { Capacitor } from '@capacitor/core';
+import { afterFirstPage } from '../firstPage';
 import brandLogo from '../assets/brand-logo.jpg';
 
 export default function Layout() {
@@ -98,17 +99,22 @@ export default function Layout() {
 
   // Connect to Real-Time WebSocket Microservices (Team Chat on 8085, Notifications on 8086)
   useEffect(() => {
-    if (user) {
+    if (!user) return;
+    return afterFirstPage(() => {
       notificationWebSocket.connect(user);
       teamChatWebSocket.connect(user);
-    }
+    });
+  }, [user]);
+
+  // The reminder sound chosen by the admin: read once, not on every page
+  useEffect(() => {
+    if (!user) return;
+    return afterFirstPage(() => refreshReminderTone());
   }, [user]);
 
   // Global Real-Time Chat message listener for cross-page alerts & desktop notifications
   useEffect(() => {
     if (!user) return;
-
-    refreshReminderTone();
 
     const unsubscribe = teamChatWebSocket.onMessage((incomingMsg) => {
       // Don't notify the user about their own messages!
@@ -209,16 +215,19 @@ export default function Layout() {
       }
     };
 
-    fetchAttendance(false);
+    const cancel = afterFirstPage(() => fetchAttendance(false));
     const handleUpdate = () => fetchAttendance(true);
     window.addEventListener('ssa_attendance_updated', handleUpdate);
-    return () => window.removeEventListener('ssa_attendance_updated', handleUpdate);
+    return () => {
+      cancel();
+      window.removeEventListener('ssa_attendance_updated', handleUpdate);
+    };
   }, [user?.login || user?.id]);
 
   const currentPath = location.pathname;
 
   // Real navigation items matching actual application routes
-  const navItems = [
+  const allNavItems = [
     // Admin only: the Leads page with who is responsible for each lead, first in the menu
     ...(isAdmin
       ? [
@@ -352,6 +361,10 @@ export default function Layout() {
       : []),
   ];
 
+  // The Campaigns page is for the web only
+  const isAndroidApp = Capacitor.isNativePlatform();
+  const navItems = allNavItems.filter((item) => !(isAndroidApp && item.id === 'campaigns'));
+
   const HomeNavIcon: React.FC<{ size?: number; className?: string; strokeWidth?: number }> = ({ size = 20, className }) => (
     <img src="/icons/home.png" alt="Home" className={className || ''} style={{ width: size, height: size, objectFit: 'contain' }} />
   );
@@ -368,7 +381,7 @@ export default function Layout() {
     { id: 'chat', label: 'Chat', icon: MessageSquare, to: '/chat', exact: false },
     { id: 'calendar', label: 'Calendar', icon: Calendar, to: '/calendar', exact: false },
     { id: 'profile', label: 'Profile', icon: ProfileNavIcon as any, to: '/profile', exact: false },
-  ];
+  ].filter((item) => !(isAndroidApp && item.id === 'campaigns'));
 
   const getPageInfo = () => {
     if (currentPath === '/') return { title: 'Executive Overview' };

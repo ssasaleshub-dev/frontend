@@ -1,4 +1,5 @@
 import axiosClient from './axiosClient';
+import { askHomeCountsEarly } from './crmService';
 import { API_ENDPOINTS, STORAGE_KEYS } from '../../config/constants';
 import type { User } from '../../types';
 import { clearUserCaches } from '../../utils/userCache';
@@ -21,6 +22,8 @@ export const authService = {
     localStorage.setItem(STORAGE_KEYS.ID_TOKEN, token);
     localStorage.setItem('id_token', token);
 
+    // The home page needs these next: ask now instead of after the account has arrived
+    askHomeCountsEarly();
     const account = await axiosClient.get<User>(API_ENDPOINTS.ACCOUNT);
     if (!account) {
       throw new Error('Could not fetch user account from server.');

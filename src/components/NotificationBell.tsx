@@ -11,6 +11,7 @@ import {
   Award,
 } from 'lucide-react';
 import { AppleBellIcon } from './icons/BrandIcons';
+import { afterFirstPage } from '../firstPage';
 import { useAlert } from '../context/AlertContext';
 import playIPhoneNotificationSound from '../utils/appleSound';
 import reminderNotificationService, {
@@ -54,7 +55,7 @@ export default function NotificationBell() {
   };
 
   useEffect(() => {
-    loadNotifications();
+    const cancel = afterFirstPage(() => loadNotifications());
 
     const handleUpdate = () => {
       setNotifications(reminderNotificationService.getCachedNotifications());
@@ -62,6 +63,7 @@ export default function NotificationBell() {
 
     window.addEventListener('ssa_notifications_updated', handleUpdate);
     return () => {
+      cancel();
       window.removeEventListener('ssa_notifications_updated', handleUpdate);
     };
   }, []);

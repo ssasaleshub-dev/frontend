@@ -19,6 +19,19 @@ const MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
 const SAVE_DELAY_MS = 1500; // the page is drawn first, then the phone saves
 
 let memory: SavedLeads | null = null;
+/** Leads the phone has shown step by step, so a lead opens at once with what is already known. */
+const seen = new Map<string, Lead>();
+
+export function rememberSeenLeads(leads: Lead[]): void {
+  leads.forEach((l) => seen.set(String(l.id), l));
+}
+
+export function seenLead(id: string | number | null | undefined): Lead | null {
+  if (id === null || id === undefined) return null;
+  const inList = memory && memory.login === currentLogin() ? memory.leads.find((l) => String(l.id) === String(id)) : null;
+  return seen.get(String(id)) || inList || null;
+}
+
 let changes = 0; // goes up when a lead is changed here: the copy from before is then too old to show
 let saveTimer: number | undefined;
 
@@ -102,6 +115,20 @@ export function rememberAnalytics(analytics: LeadAnalytics): void {
 
 const HOME_COUNTS_KEY = 'ssa_home_counts';
 
+/** Android app: the first leads of the list, kept so the Leads page is never empty while the new ones load. */
+export function saveFirstLeads(leads: Lead[]): void {
+  const login = currentLogin();
+  if (login && onPhone()) withStore('readwrite', (store) => store.put({ login, at: Date.now(), leads: leads.slice(0, 20) }, 'first'));
+}
+
+export async function readFirstLeads(): Promise<Lead[]> {
+  const login = currentLogin();
+  if (!login || changes > 0 || !onPhone()) return [];
+  const saved = await withStore<SavedLeads>('readonly', (store) => store.get('first'));
+  const usable = saved && saved.login === login && login === currentLogin() && Array.isArray(saved.leads) && Date.now() - saved.at <= MAX_AGE_MS;
+  return usable ? saved.leads : [];
+}
+
 /** The numbers of the staff home page, kept so the next start shows them at once while new ones load. */
 export function saveHomeCounts(analytics: LeadAnalytics): void {
   const login = currentLogin();
@@ -127,6 +154,7 @@ export function readHomeCounts(): LeadAnalytics | null {
 export function savedLeadsOutdated(): void {
   changes += 1;
   memory = null;
+  seen.clear();
 }
 
 /** Sign-out: nothing may stay on the device. */

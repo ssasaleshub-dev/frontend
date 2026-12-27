@@ -40,7 +40,9 @@ import StatusCell from '../components/leads/StatusCell';
 import leadActivityService from '../services/api/leadActivityService';
 import { CustomizeView, useLeadsView, type ViewChoice } from '../components/leads/leadsView';
 import { LeadsMobileSkeleton, LeadsTableSkeleton, SkeletonBlock } from '../components/common/SkeletonLoader';
-import crmService, { readLeadPreferenceField } from '../services/api/crmService';
+import { Capacitor } from '@capacitor/core';
+import { firstPageHasData } from '../firstPage';
+import crmService, { FIRST_LEADS_PAGE, readLeadPreferenceField } from '../services/api/crmService';
 import adminService from '../services/api/adminService';
 import {
   USER_ROLES,
@@ -69,7 +71,7 @@ import {
 } from '../utils/rbac';
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
-import { Lead } from '../types';
+import { Lead, type LeadAnalytics } from '../types';
 import { encryptLeadId } from '../utils/leadIdCrypto';
 import { leadNo, leadNoMatches } from '../utils/leadNumber';
 import { LEAD_SOURCES, leadSourceOf } from '../utils/leadSource';
@@ -80,7 +82,7 @@ import { LEAD_QUALITIES, qualityOf, QUALITY_TEXT, type LeadQuality } from '../ut
 import { leadListState } from '../utils/leadListState';
 import { formatIndianDateTime, formatIndianDate, formatIndianTime, toISTDateKey } from '../utils/dateTimeUtils';
 import { formatCurrencyDisplay, getLeadSourceLabel } from '../utils/formatUtils';
-import { readSavedLeads } from '../services/savedLeads';
+import { readFirstLeads, readSavedLeads, saveFirstLeads } from '../services/savedLeads';
 import { addCallResult, buildRemarkEntry, sanitizeRemarkText } from '../utils/remarks';
 import { useOwnCallStatuses } from '../services/ownCallStatuses';
 import { CALL_RESULTS, lastCallResult, ownStatusValue, shownCallResult } from '../utils/callResult';
@@ -367,6 +369,9 @@ const FIXED_COLUMNS: TableColumnKey[] = ['candidateName', 'actions'];
 function onlyAvailable<T extends { value: string }>(options: T[], available: Set<string>, picked: string): T[] {
   return options.filter((o) => o.value === 'ALL' || o.value === picked || available.has(o.value));
 }
+
+/** The next leads are asked for from a few places back; the ones already here are left out. */
+const STEP_OVERLAP = 5;
 
 function toLeadRow(l: any): Lead {
   return {
@@ -928,34 +933,142 @@ export default function Leads() {
 
   const [submitting, setSubmitting] = useState<boolean>(false);
 
+  // ── Android app on a phone: the list loads step by step while scrolling ──
+  // Search, filters and sorting must look at every lead, so the rest is downloaded only when one is used.
+  const [phoneApp, setPhoneApp] = useState<boolean>(() => Capacitor.isNativePlatform() && window.innerWidth < 768);
+  useEffect(() => {
+    if (!phoneApp) return;
+    const onResize = () => window.innerWidth >= 768 && setPhoneApp(false);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [phoneApp]);
+  const [allLoaded, setAllLoaded] = useState<boolean>(!phoneApp);
+  const [serverCounts, setServerCounts] = useState<LeadAnalytics | null>(null);
+  const [stepFailed, setStepFailed] = useState<boolean>(false);
+  const needsAll =
+    !phoneApp ||
+    searchTerm.trim() !== '' ||
+    statusFilter !== 'ALL' ||
+    platformFilter !== 'ALL' ||
+    callResultFilter !== 'ALL' ||
+    visaTypeFilter !== 'ALL' ||
+    sortBy !== 'NEWEST' ||
+    dateRangeOn ||
+    showMobileFilterDrawer ||
+    showAddModal ||
+    Boolean(searchParams.get('id')) ||
+    Boolean((location.state as { searchName?: string } | null)?.searchName) ||
+    (Object.keys(DEFAULT_COLUMN_FILTERS) as Array<keyof ColumnFiltersState>).some((k) => columnFilters[k] !== DEFAULT_COLUMN_FILTERS[k]);
+  const needsAllRef = useRef(needsAll);
+  needsAllRef.current = needsAll;
+  const visibleRef = useRef(0);
+  visibleRef.current = mobileVisibleCount;
+  const loadedRef = useRef(0); // how many leads the server has sent, in its order
+  const loadRunRef = useRef(0); // a newer load makes the answer of an older one worthless
+  const loadingAllRef = useRef(false);
+  const loadingStepRef = useRef(false);
+
+  const fetchFirstStep = useCallback(async () => {
+    const run = ++loadRunRef.current;
+    loadingStepRef.current = true;
+    loadingAllRef.current = false;
+    setLoading(true);
+    setError(null);
+    setStepFailed(false);
+    // After a change, the part that is on the screen is read again
+    const size = Math.max(FIRST_LEADS_PAGE, Math.min(visibleRef.current + 10, 200));
+    let arrived = false;
+    readFirstLeads().then((saved) => {
+      if (saved.length && !arrived && run === loadRunRef.current) setRawLeads((now) => (now.length ? now : saved.map(toLeadRow)));
+    });
+    crmService
+      .getLeadAnalytics()
+      .then((counts) => counts && setServerCounts(counts))
+      .catch(() => {});
+    try {
+      const leads = await crmService.getLeadsStep(0, size);
+      arrived = true;
+      if (run !== loadRunRef.current) return;
+      saveFirstLeads(leads);
+      loadedRef.current = leads.length;
+      setRawLeads(leads.map(toLeadRow));
+      setAllLoaded(leads.length < size);
+    } catch (err: any) {
+      if (run === loadRunRef.current) setError(err?.message || 'Failed to load candidate leads');
+    } finally {
+      if (run === loadRunRef.current) {
+        loadingStepRef.current = false;
+        setLoading(false);
+      }
+      firstPageHasData();
+    }
+  }, []);
+
+  const fetchNextStep = useCallback(async () => {
+    if (loadingStepRef.current || loadingAllRef.current || loadedRef.current === 0) return;
+    const run = loadRunRef.current;
+    loadingStepRef.current = true;
+    setStepFailed(false);
+    try {
+      // Starts a few leads back: when somebody deletes a lead, the ones after it move up and would be missed
+      const from = Math.max(0, loadedRef.current - STEP_OVERLAP);
+      const size = FIRST_LEADS_PAGE + STEP_OVERLAP;
+      const leads = await crmService.getLeadsStep(from, size);
+      if (run !== loadRunRef.current) return;
+      loadedRef.current = from + leads.length;
+      setRawLeads((now) => {
+        const have = new Set(now.map((l) => String(l.id)));
+        return [...now, ...leads.filter((l) => !have.has(String(l.id))).map(toLeadRow)];
+      });
+      if (leads.length < size) setAllLoaded(true);
+    } catch {
+      if (run === loadRunRef.current) setStepFailed(true);
+    } finally {
+      if (run === loadRunRef.current) loadingStepRef.current = false;
+    }
+  }, []);
+
   const fetchLeads = useCallback(async (typeParam?: string) => {
+    if (!needsAllRef.current) return fetchFirstStep();
+    const run = ++loadRunRef.current;
+    loadingStepRef.current = false;
+    loadingAllRef.current = true;
     setLoading(true);
     setError(null);
     let downloaded = false;
     // Until the new list is here, show the last one instead of an empty page
     readSavedLeads().then((saved) => {
-      if (saved && !downloaded) setRawLeads((now) => (now.length ? now : saved.leads.map(toLeadRow)));
+      if (saved && !downloaded && run === loadRunRef.current) setRawLeads((now) => (now.length ? now : saved.leads.map(toLeadRow)));
     });
     try {
-      const activeParam = typeof typeParam === 'string' ? typeParam : visaTypeFilter;
+      const activeParam = phoneApp ? 'ALL' : typeof typeParam === 'string' ? typeParam : visaTypeFilter;
       const data = await crmService.getDetailedLeads(
         activeParam && activeParam !== 'ALL' ? activeParam : undefined,
         // The first page shows at once; the rest is added when it arrives
         (firstPage) => {
+          if (run !== loadRunRef.current) return;
           setRawLeads((now) => (now.length > firstPage.length ? now : firstPage.map(toLeadRow)));
           setLoading(false);
+          firstPageHasData();
         }
       );
       const list = Array.isArray(data) ? data : (data as any)?.content || [];
       downloaded = true;
+      if (run !== loadRunRef.current) return;
+      loadedRef.current = list.length;
       setRawLeads(list.map(toLeadRow));
+      // The list of one program only is not the whole list
+      if (!activeParam || activeParam === 'ALL') setAllLoaded(true);
     } catch (err: any) {
       downloaded = true;
-      setError(err?.message || 'Failed to load candidate leads');
+      if (run === loadRunRef.current) setError(err?.message || 'Failed to load candidate leads');
     } finally {
-      setLoading(false);
+      if (run === loadRunRef.current) {
+        loadingAllRef.current = false;
+        setLoading(false);
+      }
     }
-  }, [visaTypeFilter]);
+  }, [visaTypeFilter, fetchFirstStep, phoneApp]);
 
   const handleVisaTabChange = (vt: string) => {
     setVisaTypeFilter(vt);
@@ -976,6 +1089,12 @@ export default function Leads() {
       window.removeEventListener('app:pull-to-refresh', handleUpdate);
     };
   }, [fetchLeads]);
+
+  // A search or filter was started on the phone: now every lead is needed
+  useEffect(() => {
+    if (needsAll && !allLoaded && !loadingAllRef.current) fetchLeads('ALL');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsAll, allLoaded]);
 
   // Handle URL query lead inspect
   useEffect(() => {
@@ -1053,6 +1172,25 @@ export default function Leads() {
       { label: 'Lost', value: 'LOST', count: deskAndPlatformScopedLeads.filter(l => l.status === 'LOST').length },
     ];
   }, [deskAndPlatformScopedLeads]);
+
+  // While the phone has only a part of the list, the numbers on the buttons come from the server
+  const partOnly = phoneApp && !allLoaded;
+  const countsFromServer = partOnly && visaTypeFilter === 'ALL' && platformFilter === 'ALL' && !dateRangeOn;
+  const phoneTotal: number | string = countsFromServer ? serverCounts?.totalLeads ?? '…' : deskAndPlatformScopedLeads.length;
+  const phoneStages = useMemo(() => {
+    if (!countsFromServer || !serverCounts) return mobileStages;
+    const by = serverCounts.leadsByStatus || {};
+    return mobileStages.map((s) => ({
+      ...s,
+      count: s.value === 'CREATED' ? (by.CREATED || 0) + (by.NEW || 0) + (by.NEW_LEAD || 0) : by[s.value] || 0,
+    }));
+  }, [countsFromServer, serverCounts, mobileStages]);
+  const phoneProgramCount = (value: string): number | string => {
+    if (!countsFromServer) return value === 'ALL' ? dateScopedLeads.length : dateScopedLeads.filter((l) => categoryOf(l.visaType)?.type === value).length;
+    if (!serverCounts) return '…';
+    if (value === 'ALL') return serverCounts.totalLeads ?? '…';
+    return Object.entries(serverCounts.leadsByVisaType || {}).reduce((sum, [type, n]) => (categoryOf(type)?.type === value ? sum + Number(n) : sum), 0);
+  };
 
   // Cache resolved budget/payment metadata once per scoped lead list so typing in column filters stays instant
   const budgetMetaByLeadId = useMemo(() => {
@@ -1433,16 +1571,20 @@ export default function Leads() {
   // Phone list loads 10 more each time you scroll near the end
   useEffect(() => {
     const el = mobileSentinelRef.current;
-    if (!el || displayedMobileLeads.length >= filteredLeads.length) return;
+    const moreOnServer = partOnly && !needsAll;
+    if (!el || (displayedMobileLeads.length >= filteredLeads.length && !moreOnServer)) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0]?.isIntersecting) setMobileVisibleCount((prev) => prev + 10);
+        if (!entries[0]?.isIntersecting) return;
+        if (displayedMobileLeads.length < filteredLeads.length) setMobileVisibleCount((prev) => prev + 10);
+        // Near the end of what is here: get the next leads from the server
+        if (moreOnServer && filteredLeads.length - displayedMobileLeads.length <= 10) fetchNextStep();
       },
       { rootMargin: '300px' }
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [displayedMobileLeads.length, filteredLeads.length]);
+  }, [displayedMobileLeads.length, filteredLeads.length, rawLeads.length, partOnly, needsAll, loading, fetchNextStep]);
 
 
 
@@ -2592,7 +2734,7 @@ export default function Leads() {
           <div className="top">
             <div className="hd">
               <h1>
-                Candidates<span id="tot">{deskAndPlatformScopedLeads.length}</span>
+                Candidates<span id="tot">{phoneTotal}</span>
               </h1>
               <i></i>
               <button className="ib" aria-label="Open board" onClick={() => navigate('/board')}>
@@ -2641,7 +2783,7 @@ export default function Leads() {
                   onClick={() => setVisaTypeFilter(value)}
                 >
                   {label}
-                  <i>{value === 'ALL' ? dateScopedLeads.length : dateScopedLeads.filter((l) => categoryOf(l.visaType)?.type === value).length}</i>
+                  <i>{phoneProgramCount(value)}</i>
                 </button>
               ))}
               {noCategories && <span style={{ alignSelf: 'center', fontSize: 13, color: '#8e8e93', whiteSpace: 'nowrap' }}>No category given to you yet. Ask your admin.</span>}
@@ -2653,9 +2795,9 @@ export default function Leads() {
                 className={`tab ${statusFilter === 'ALL' ? 'on' : ''}`}
                 onClick={() => pickStage('ALL')}
               >
-                All<i>{deskAndPlatformScopedLeads.length}</i>
+                All<i>{phoneTotal}</i>
               </button>
-              {mobileStages.filter((s) => s.count > 0 || statusFilter === s.value).map((s) => (
+              {phoneStages.filter((s) => s.count > 0 || statusFilter === s.value).map((s) => (
                 <button
                   key={s.value}
                   className={`tab ${statusFilter === s.value ? 'on' : ''}`}
@@ -2678,7 +2820,7 @@ export default function Leads() {
                   className={`tab ${callResultFilter === o.value ? 'on' : ''}`}
                   onClick={() => setCallResultFilter(o.value)}
                 >
-                  {o.label}<i>{o.count}</i>
+                  {o.label}{!partOnly && <i>{o.count}</i>}
                 </button>
               ))}
             </div>
@@ -2688,7 +2830,7 @@ export default function Leads() {
           {/* Summary */}
           <div className="sum">
             <span id="sm">
-              Showing {displayedMobileLeads.length} of {filteredLeads.length} candidates
+              {partOnly && needsAll ? (error ? 'Not all leads are loaded' : 'Looking through all leads…') : `Showing ${displayedMobileLeads.length} of ${partOnly ? phoneTotal : filteredLeads.length} candidates`}
             </span>
             <button
               id="rs"
@@ -2720,10 +2862,18 @@ export default function Leads() {
           </div>
 
           {/* List Rows */}
+          {error && !loading && (
+            <div className="mx-4 mb-2 flex items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] text-rose-700" role="alert">
+              <span>{error}</span>
+              <button type="button" className="shrink-0 font-semibold underline" onClick={() => fetchLeads()}>
+                Retry
+              </button>
+            </div>
+          )}
           <div id="ls">
-            {loading && rawLeads.length === 0 ? (
+            {loading && (rawLeads.length === 0 || (partOnly && needsAll && displayedMobileLeads.length === 0)) ? (
               <LeadsMobileSkeleton count={8} />
-            ) : displayedMobileLeads.length === 0 ? (
+            ) : error && displayedMobileLeads.length === 0 ? null : displayedMobileLeads.length === 0 ? (
               <div className="em">
                 <b>No candidates found</b>
                 Try a different search or reset the filters.
@@ -2814,7 +2964,18 @@ export default function Leads() {
           </div>
 
           {/* Lazy loading: the next 10 leads load by themselves as you scroll */}
-          {displayedMobileLeads.length < filteredLeads.length && <div ref={mobileSentinelRef} className="h-10 w-full" aria-hidden="true" />}
+          {(displayedMobileLeads.length < filteredLeads.length || (partOnly && !needsAll && rawLeads.length > 0)) && (
+            <div ref={mobileSentinelRef} className="h-10 w-full flex items-center justify-center text-[13px] text-slate-500">
+              {partOnly && !needsAll && displayedMobileLeads.length >= filteredLeads.length &&
+                (stepFailed ? (
+                  <button type="button" className="h-10 px-4 font-medium text-[#007aff]" onClick={() => fetchNextStep()}>
+                    Could not load more. Tap to try again
+                  </button>
+                ) : (
+                  'Loading more leads…'
+                ))}
+            </div>
+          )}
 
           {/* Floating Action Button (New Lead) */}
           {!isSupport && (

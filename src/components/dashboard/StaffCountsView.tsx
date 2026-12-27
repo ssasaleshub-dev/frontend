@@ -5,6 +5,8 @@ import { LEAD_STATUSES } from '../../config/constants';
 import { formatIndianDate } from '../../utils/dateTimeUtils';
 import type { LeadAnalytics } from '../../types';
 import { notificationApiService } from '../../services/api/notificationService';
+import reminderNotificationService from '../../services/reminderNotificationService';
+import { afterFirstPage } from '../../firstPage';
 
 interface Props {
   currentUser: any;
@@ -84,8 +86,10 @@ export const StaffCountsView: React.FC<Props> = ({ currentUser, analytics, loadi
   const [unread, setUnread] = useState<number | null>(null);
   useEffect(() => {
     let alive = true;
-    notificationApiService
-      .getEvents()
+    const load = () => {
+    // The same download the reminders use, so the list is not fetched twice
+    reminderNotificationService
+      .fetchEvents()
       .then((events) => {
         if (!alive || !Array.isArray(events)) return;
         const today = todayKey();
@@ -98,8 +102,11 @@ export const StaffCountsView: React.FC<Props> = ({ currentUser, analytics, loadi
       .getUnreadCount()
       .then((r) => alive && setUnread(Number((r as any)?.count ?? 0)))
       .catch(() => {});
+    };
+    const cancel = afterFirstPage(load);
     return () => {
       alive = false;
+      cancel();
     };
   }, []);
 

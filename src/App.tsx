@@ -66,6 +66,11 @@ const PrivacyPolicy = lazyPage(() => import('./pages/PrivacyPolicy'));
 const DataDeletion = lazyPage(() => import('./pages/DataDeletion'));
 const TermsOfService = lazyPage(() => import('./pages/TermsOfService'));
 
+/** The Campaigns page is for the web only: the Android app has no menu for it, and an old link opens Home. */
+function CampaignsRoute() {
+  return Capacitor.isNativePlatform() ? <Navigate to="/" replace /> : <Campaigns />;
+}
+
 /** The attendance roster is for admins; staff have their attendance on the Profile page. */
 function AttendanceRoute() {
   const { user, loading } = useAuth();
@@ -475,7 +480,7 @@ export default function App() {
                   </AdminRoute>
                 }
               />
-              <Route path="campaigns" element={<Campaigns />} />
+              <Route path="campaigns" element={<CampaignsRoute />} />
               <Route path="leads/:id" element={<CandidateDetail />} />
               <Route path="candidates/:id" element={<CandidateDetail />} />
               <Route

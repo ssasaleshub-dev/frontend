@@ -5,6 +5,7 @@
  */
 
 import { Capacitor } from '@capacitor/core';
+import { afterFirstPage } from '../firstPage';
 import notificationApiService, {
   CalendarEventDTO,
   NotificationDTO,
@@ -145,8 +146,15 @@ class ReminderNotificationService {
   // --- CALENDAR EVENTS & REMINDERS (DYNAMIC API WITH FALLBACK & DEDUPLICATION) ---
   private inFlightFetchEvents: Promise<CalendarEventDTO[]> | null = null;
   private lastFetchEventsTime = 0;
+  private eventsOwner = ''; // whose reminders were read last: never reused for the next person on this device
 
   public async fetchEvents(params?: { month?: number; year?: number }, force = false): Promise<CalendarEventDTO[]> {
+    const login = this.getCurrentUserLogin() || '';
+    if (login !== this.eventsOwner) {
+      this.eventsOwner = login;
+      this.lastFetchEventsTime = 0;
+      this.inFlightFetchEvents = null;
+    }
     if (!force && !params && Date.now() - this.lastFetchEventsTime < 20000) {
       return this.getCachedEvents();
     }
@@ -1387,14 +1395,17 @@ class ReminderNotificationService {
     }, EVENTS_REFRESH_MS);
 
     // Initial snapshot load on startup: mark >10m old events as missed silently, then immediately trigger any due within window
-    setTimeout(async () => {
+    const firstLoad = async () => {
+      // On the sign-in page there is nothing to ask for yet
+      if (!localStorage.getItem('id_token') && !localStorage.getItem('ssa_id_token')) return;
       try {
         const events = await this.fetchEvents();
         this.fetchNotifications();
         this.markPastEventsNotified(events);
         this.checkDueReminders();
       } catch {}
-    }, 1200);
+    };
+    setTimeout(() => afterFirstPage(firstLoad), 1200);
   }
 
   public checkDueReminders() {

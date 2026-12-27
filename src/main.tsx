@@ -4,6 +4,9 @@ import './index.css'
 import './theme/appTheme'
 import App from './App'
 import { openWhenFirstPageIsReady } from './appStart'
+import { holdBackgroundWork } from './firstPage'
+import { askHomeCountsEarly } from './services/api/crmService'
+import { Capacitor } from '@capacitor/core'
 
 interface ErrorBoundaryProps {
   children: ReactNode
@@ -60,6 +63,10 @@ class RootErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState
 
 const container = document.getElementById('root')
 if (container) {
+  if (Capacitor.isNativePlatform() && localStorage.getItem('id_token')) {
+    holdBackgroundWork()
+    if (window.location.pathname === '/') askHomeCountsEarly()
+  }
   createRoot(container).render(
     <RootErrorBoundary>
       <App />

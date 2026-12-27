@@ -52,6 +52,8 @@ import {
   BrandLostIcon,
   BrandReminderIcon,
 } from '../components/icons/BrandIcons';
+import { Capacitor } from '@capacitor/core';
+import { seenLead } from '../services/savedLeads';
 import crmService, { readLeadPreferenceField } from '../services/api/crmService';
 import { CandidateDetailSkeleton, LeadListSkeleton } from '../components/common/SkeletonLoader';
 import LeadOwnerField from '../components/leads/LeadOwnerField';
@@ -103,6 +105,9 @@ import { leadSourceOf, type LeadSource } from '../utils/leadSource';
 import { encryptLeadId, decryptLeadId } from '../utils/leadIdCrypto';
 import { pickListedLeads, type LeadListState } from '../utils/leadListState';
 import DateField from '../components/DateField';
+
+/** The Android app on a phone: there is no list of other leads beside the lead, so the full list is not downloaded. */
+const isPhoneApp = () => Capacitor.isNativePlatform() && window.innerWidth < 768;
 
 type RelatedView = 'notes' | 'activity' | 'emails' | 'calls' | 'documents' | null;
 
@@ -1642,8 +1647,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
       return;
     }
 
-    crmService
-      .getDetailedLeads()
+    (isPhoneApp() ? crmService.getDuplicateLeads(lead.id) : crmService.getDetailedLeads())
       .then((all) => {
         if (Array.isArray(all)) {
           const matches = all.filter((o) => {
@@ -4277,6 +4281,7 @@ export default function CandidateDetail() {
     if (gap < 0 || gap + row.offsetHeight > box.clientHeight) box.scrollTop += gap - box.clientHeight / 3;
   }, [resolvedLeadId, listLoaded]);
   useEffect(() => {
+    if (isPhoneApp()) return;
     let alive = true;
     const load = () =>
       crmService
@@ -4391,7 +4396,7 @@ export default function CandidateDetail() {
       </div>
       <LeadPanel
         key={String(resolvedLeadId)}
-        seed={switcherLeads.find((l) => String(l.id) === String(resolvedLeadId)) || null}
+        seed={switcherLeads.find((l) => String(l.id) === String(resolvedLeadId)) || (isPhoneApp() ? seenLead(resolvedLeadId) : null)}
         desktopSlot={desktopSlot}
         availableStaff={availableStaff}
         support={support}

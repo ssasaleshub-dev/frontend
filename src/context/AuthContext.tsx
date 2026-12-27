@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, type ReactNode } from 'react';
 import authService from '../services/api/authService';
 import pushNotificationService from '../services/pushNotificationService';
+import { holdBackgroundWork } from '../firstPage';
 import type { User, AuthContextType } from '../types';
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -50,6 +51,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const login = async (username: string, password: string, rememberMe: boolean = true) => {
     hasFetchedRef.current = true;
     const data = await authService.login(username, password, rememberMe);
+    holdBackgroundWork();
     setToken(data.token);
     setUser(data.user);
     const storedFcm = pushNotificationService.getStoredToken();
