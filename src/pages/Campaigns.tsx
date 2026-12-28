@@ -17,7 +17,7 @@ import crmService from '../services/api/crmService';
 import { CampaignsSkeleton } from '../components/common/SkeletonLoader';
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
-import { isAdmin as checkIsAdmin, filterLeadsByUserRole } from '../utils/rbac';
+import { isAdmin as checkIsAdmin, filterLeadsByUserRole, isMarketing } from '../utils/rbac';
 import { Lead } from '../types';
 import {
   PLATFORMS,
@@ -311,6 +311,7 @@ const CAMPAIGN_STYLES = (
 export default function Campaigns() {
   const { user: currentUser } = useAuth();
   const isAdminUser = checkIsAdmin(currentUser);
+  const viewOnly = isMarketing(currentUser); // the marketing team does not open leads
   const { showAlert, showConfirm } = useAlert();
   const [programs, setPrograms] = useState<Record<number, string>>({});
   const [savingProgram, setSavingProgram] = useState(false);
@@ -712,12 +713,13 @@ export default function Campaigns() {
                   return (
                     <div
                       key={lead.id}
-                      role="button"
-                      tabIndex={0}
+                      role={viewOnly ? undefined : 'button'}
+                      tabIndex={viewOnly ? undefined : 0}
                       className="row"
-                      onClick={() => navigate(`/leads/${encryptLeadId(lead.id)}`)}
+                      style={viewOnly ? { cursor: 'default' } : undefined}
+                      onClick={() => !viewOnly && navigate(`/leads/${encryptLeadId(lead.id)}`)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') navigate(`/leads/${encryptLeadId(lead.id)}`);
+                        if (e.key === 'Enter' && !viewOnly) navigate(`/leads/${encryptLeadId(lead.id)}`);
                       }}
                     >
                       <div className="av">

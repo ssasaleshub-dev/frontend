@@ -6,14 +6,14 @@ import adminService from '../services/api/adminService';
 import { toISTDateKey } from '../utils/dateTimeUtils';
 import crmService from '../services/api/crmService';
 import { useAuth } from '../context/AuthContext';
-import { isAdmin, isSupportStaff } from '../utils/rbac';
+import { isAdmin, isMarketing, isSupportStaff } from '../utils/rbac';
 import { CANONICAL_LEAD_STATUSES } from '../config/constants';
 import { encryptLeadId } from '../utils/leadIdCrypto';
 import { leadNo } from '../utils/leadNumber';
 import type { Lead } from '../types';
 import UserAvatar from '../components/UserAvatar';
 import PersonPicker from '../components/leads/PersonPicker';
-import { findStaff, toStaffList, toStaffPerson, type StaffPerson } from '../utils/staffList';
+import { findStaff, toLeadPeople, toStaffList, toStaffPerson, type StaffPerson } from '../utils/staffList';
 import { canGiveToSupport, giveToSupport, supportChoices, supportResult, useSupportStaff } from '../utils/supportStaff';
 import FilterDrawer, { DEFAULT_FILTER_FIELDS } from '../components/board/FilterDrawer';
 import CustomizePanel from '../components/board/CustomizePanel';
@@ -132,18 +132,18 @@ export default function Board() {
 
   // Only admins may read the user list (it is where "Assign to" comes from); staff would get a 403
   const canAssign = isAdmin(user as any);
+  const viewOnly = isMarketing(user); // the marketing team looks at the leads and changes nothing
   const support = useSupportStaff();
   const canGive = support.length > 0 && !isSupportStaff(user);
   useEffect(() => {
-    if (!canAssign) {
+    if (!canAssign && !viewOnly) {
       setStaff([]);
       return;
     }
-    adminService
-      .getUsers(0, 200)
-      .then((u) => setStaff(toStaffList(u)))
+    (viewOnly ? crmService.getLeadPeople().then(toLeadPeople) : adminService.getUsers(0, 200).then(toStaffList))
+      .then(setStaff)
       .catch(() => setStaff([]));
-  }, [canAssign]);
+  }, [canAssign, viewOnly]);
 
   useEffect(() => {
     const t = setInterval(() => fetchLeads(), Capacitor.isNativePlatform() ? 5 * 60000 : 60000);
@@ -309,7 +309,9 @@ export default function Board() {
       return n;
     });
 
-  const openLead = (lead: Lead) => navigate(`/leads/${encryptLeadId(lead.id as any)}`);
+  const openLead = (lead: Lead) => {
+    if (!viewOnly) navigate(`/leads/${encryptLeadId(lead.id as any)}`);
+  };
 
   const digitsOf = (lead: Lead) => {
     const d = String(lead.phoneNumber || '').replace(/\D/g, '');
@@ -326,7 +328,7 @@ export default function Board() {
     return (
       <div
         key={id}
-        draggable={!isMobile}
+        draggable={!isMobile && !viewOnly}
         onDragStart={(e) => {
           e.dataTransfer.setData('text/plain', id);
           e.dataTransfer.effectAllowed = 'move';
@@ -338,13 +340,13 @@ export default function Board() {
         }}
         onClick={() => openLead(lead)}
         style={{ borderLeftColor: STAGE_COLORS[Math.max(0, prefs.stages.findIndex((x) => x.status === leadStatus(lead))) % STAGE_COLORS.length] }}
-        className={`relative cursor-pointer rounded-2xl border border-l-[5px] border-slate-200 bg-white p-3.5 shadow-[0_2px_8px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:shadow-[0_6px_16px_rgba(15,23,42,0.14)] ${
+        className={`relative ${viewOnly ? '' : 'cursor-pointer '}rounded-2xl border border-l-[5px] border-slate-200 bg-white p-3.5 shadow-[0_2px_8px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:shadow-[0_6px_16px_rgba(15,23,42,0.14)] ${
           draggingId === id ? 'opacity-40' : ''
         }`}
       >
         <div className="flex items-start justify-between gap-2">
           <p className="truncate text-[15px] font-bold text-slate-900">{lead.customerName || 'No name'}</p>
-          <button
+          {!viewOnly && <button
             type="button"
             aria-label="Move to another column"
             title="Move to…"
@@ -355,7 +357,7 @@ export default function Board() {
             className="-mr-1 -mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
           >
             <MoreHorizontal size={16} />
-          </button>
+          </button>}
         </div>
         {leadNo(lead) && <p className="text-[12px] font-medium text-slate-500">{leadNo(lead)}</p>}
         {lead.phoneNumber && <p className="mt-0.5 text-[13px] font-semibold tabular-nums text-[#0a6cff]">{lead.phoneNumber}</p>}
@@ -381,7 +383,7 @@ export default function Board() {
           )}
         </div>
         {lead.supportStaff && !isSupportStaff(user) && (
-          <p className="mt-1.5 truncate text-[12px] text-slate-600">Support staff: {findStaff(support, lead.supportStaff)?.name || lead.supportStaff}</p>
+          <p className="mt-1.5 truncate text-[12px] text-slate-600">Support staff: {findStaff(support, lead.supportStaff)?.name || nameOf(lead.supportStaff)}</p>
         )}
         <div className="mt-2 flex items-center justify-between text-[12px]" onClick={(e) => e.stopPropagation()}>
           <span className={`font-semibold ${leadStatus(lead) === 'CREATED' && waitMin(lead) >= 240 ? 'text-red-600' : leadStatus(lead) === 'CREATED' && waitMin(lead) >= 60 ? 'text-amber-600' : 'text-slate-400'}`}>
@@ -653,7 +655,7 @@ export default function Board() {
           </thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map((lead) => (
-              <tr key={String(lead.id)} onClick={() => openLead(lead)} className={`cursor-pointer hover:bg-slate-50 ${selected.has(String(lead.id)) ? 'bg-blue-50/50' : ''}`}>
+              <tr key={String(lead.id)} onClick={() => openLead(lead)} className={`${viewOnly ? '' : 'cursor-pointer '}hover:bg-slate-50 ${selected.has(String(lead.id)) ? 'bg-blue-50/50' : ''}`}>
                 <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                   <input type="checkbox" aria-label="Select lead" checked={selected.has(String(lead.id))} onChange={() => toggleSel(String(lead.id))} />
                 </td>
@@ -727,9 +729,9 @@ export default function Board() {
               <Phone size={16} /> Call
             </a>
           )}
-          <button type="button" aria-label="Move to another stage" onClick={() => setMoveSheetFor(id)} className="inline-flex h-10 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700 cursor-pointer">
+          {!viewOnly && <button type="button" aria-label="Move to another stage" onClick={() => setMoveSheetFor(id)} className="inline-flex h-10 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700 cursor-pointer">
             <MoreHorizontal size={18} />
-          </button>
+          </button>}
         </div>
       </div>
     );
@@ -881,7 +883,7 @@ export default function Board() {
         <FilterDrawer
           conditions={prefs.conditions}
           leads={leads}
-          login={login}
+          login={viewOnly ? '' : login}
           fields={prefs.filterFields && prefs.filterFields.length ? prefs.filterFields : DEFAULT_FILTER_FIELDS}
           savedViews={prefs.savedViews}
           resultCount={filtered.length}
@@ -902,7 +904,7 @@ export default function Board() {
           ['NEW', 'Not worked yet'],
           ['UNASSIGNED', 'Unassigned'],
           ['MINE', 'My leads'],
-        ] as const).map(([k, label]) => (
+        ] as const).filter(([k]) => !(viewOnly && k === 'MINE')).map(([k, label]) => (
           <button
             key={k}
             type="button"
@@ -939,13 +941,13 @@ export default function Board() {
       {selected.size > 0 && (
         <div className="fixed inset-x-0 bottom-20 z-[60] mx-auto flex w-fit max-w-[95vw] flex-wrap items-center gap-2 rounded-2xl bg-slate-900 px-4 py-3 text-[13px] text-white shadow-2xl sm:bottom-4">
           <span className="font-semibold">{selected.size} selected</span>
-          <select aria-label="Move selected to stage" value="" disabled={busy} onChange={(e) => e.target.value && bulk((id) => moveLead(id, e.target.value), 'moved')} className="h-9 rounded-lg border-0 bg-white/10 px-2 !py-0 !text-[13px] text-white">
+          {!viewOnly && <select aria-label="Move selected to stage" value="" disabled={busy} onChange={(e) => e.target.value && bulk((id) => moveLead(id, e.target.value), 'moved')} className="h-9 rounded-lg border-0 bg-white/10 px-2 !py-0 !text-[13px] text-white">
             <option value="" className="text-slate-900">Move to stage…</option>
             {prefs.stages.map((st) => (
               <option key={st.status} value={st.status} className="text-slate-900">{st.label}</option>
             ))}
-          </select>
-          {staff.length > 0 && (
+          </select>}
+          {staff.length > 0 && !viewOnly && (
             <PersonPicker
               label="Assign selected to"
               staff={staff}

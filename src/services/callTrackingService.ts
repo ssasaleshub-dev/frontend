@@ -9,6 +9,7 @@ import callLogsService, {
 } from './api/callLogsService';
 import authService from './api/authService';
 import { API_BASE_URL } from '../config/constants';
+import { isMarketingToken } from '../utils/rbac';
 
 export interface CallTrackingSettings {
   folderUri: string | null;
@@ -216,7 +217,7 @@ class CallTrackingService {
         if (!anchor) return;
         const href = anchor.getAttribute('href') || '';
         const phone = href.replace(/^tel:/i, '').trim();
-        if (phone) {
+        if (phone && !isMarketingToken(localStorage.getItem('id_token'))) {
           CallTrackingPlugin.setActiveLeadContext({ phoneNumber: phone }).catch(() => {});
         }
       },
@@ -359,6 +360,7 @@ class CallTrackingService {
 
   public async handleNativeCallEnded(raw: DetectedCallPayload): Promise<void> {
     if (!raw || !raw.deviceCallId) return;
+    if (isMarketingToken(localStorage.getItem('id_token'))) return; // the marketing team only looks at leads
     if (this.inFlightDeviceCalls.has(raw.deviceCallId) || this.isCallProcessed(raw.deviceCallId)) {
       return;
     }

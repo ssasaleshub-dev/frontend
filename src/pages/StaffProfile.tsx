@@ -5,7 +5,7 @@ import CallRecordingPlayer from '../components/calls/CallRecordingPlayer';
 import DotsLoader from '../components/common/DotsLoader';
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
-import { getDisplayName, getRoleBadgeInfo, isAdmin as checkIsAdmin, isSuperAdmin } from '../utils/rbac';
+import { getDisplayName, getRoleBadgeInfo, isAdmin as checkIsAdmin, isMarketing, isSuperAdmin } from '../utils/rbac';
 import attendanceService, { StaffAttendanceRecord } from '../services/api/attendanceService';
 import { useBiometricAttendance } from '../hooks/useBiometricAttendance';
 import { BiometricSuccessModal } from '../components/biometrics/BiometricSuccessModal';
@@ -612,7 +612,7 @@ export default function StaffProfile() {
               {([
                 ['personal', 'Personal Information'],
                 ...(!isAdmin ? [['attendance', 'Attendance']] : []),
-                ['calls', 'Call Tracking & Recordings'],
+                ...(!isMarketing(user) ? [['calls', 'Call Tracking & Recordings']] : []),
                 ['notifications', 'Notifications'],
                 ['appearance', 'Appearance'],
                 ...(isAdmin ? [['visibility', 'Lead visibility']] : []),
@@ -843,7 +843,7 @@ export default function StaffProfile() {
           </>
           )}
           {/* Section 1.8: Call Tracking & Recording Sync */}
-          {show('calls') && (
+          {show('calls') && !isMarketing(user) && (
           <>
           <section className="card sec">
             <div

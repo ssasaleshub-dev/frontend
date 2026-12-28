@@ -41,7 +41,7 @@ export const isSuperAdmin = (user: User | null | undefined): boolean => {
 export const isSupportStaff = (user: User | null | undefined): boolean =>
   Boolean(user?.authorities?.includes(USER_ROLES.SUPPORT_STAFF)) && !isAdmin(user);
 
-/** The digital marketing team: their own pages, no leads. */
+/** The digital marketing team: their own pages, where they look at all leads but change none. */
 export const isMarketing = (user: User | null | undefined): boolean =>
   Boolean(user?.authorities?.includes(USER_ROLES.MARKETING)) && !isAdmin(user);
 
@@ -66,7 +66,7 @@ export const getUserCategories = (user: User | null | undefined): LeadCategory[]
 export function filterLeadsByUserRole(leads: any[] = [], user: User | null | undefined = null): any[] {
   if (!Array.isArray(leads)) return [];
   // The server sends support staff only the leads given to them, of any category
-  if (isAdmin(user) || isSupportStaff(user)) return leads;
+  if (isAdmin(user) || isSupportStaff(user) || isMarketing(user)) return leads;
   const allowed = new Set(categoriesOfRoles(user?.authorities).map((c) => c.type));
   const login = (user?.login || '').trim().toLowerCase();
   return leads.filter((lead) => {

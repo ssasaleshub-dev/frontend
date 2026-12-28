@@ -346,7 +346,7 @@ export default function Users() {
     }
     if (has(u, USER_ROLES.SUPER_ADMIN)) return ['Super admin', 'All leads and all settings'];
     if (has(u, USER_ROLES.ADMIN)) return ['Admin', 'All leads'];
-    if (isMarketingUser(u)) return ['Marketing team', 'No leads'];
+    if (isMarketingUser(u)) return ['Marketing team', 'All leads, view only'];
     return ['Staff', categoriesOfRoles(u.authorities).map((c) => c.label).join(', ') || 'No category'];
   };
 

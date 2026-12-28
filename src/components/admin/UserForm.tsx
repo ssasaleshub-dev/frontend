@@ -10,7 +10,7 @@ const CATEGORY_ROLES: string[] = LEAD_CATEGORIES.map((c) => c.role);
 const ACCESS = [
   { key: 'staff', label: 'Staff', note: 'Works on the leads of the categories you tick' },
   { key: 'support', label: 'Support staff', note: 'Works only on leads given to them by one staff member' },
-  { key: 'marketing', label: 'Marketing team', note: 'Has its own pages and sees no leads' },
+  { key: 'marketing', label: 'Marketing team', note: 'Sees all leads and reports, but cannot change a lead' },
   { key: 'admin', label: 'Admin', note: 'Sees and manages all leads' },
 ] as const;
 

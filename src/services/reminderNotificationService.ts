@@ -394,7 +394,7 @@ class ReminderNotificationService {
 
   public async ensureLeadsRoleIndexLoaded(force = false): Promise<void> {
     const user = this.getCurrentUserObj();
-    if (!user || isAdmin(user) || isSupportStaff(user)) return;
+    if (!user || isAdmin(user) || isSupportStaff(user) || isMarketing(user)) return;
     if (!force && this.leadsById.size > 0 && Date.now() - this.lastLeadsIndexTime < 60000) {
       return;
     }
@@ -1387,7 +1387,7 @@ class ReminderNotificationService {
 
     setInterval(() => {
       const loggedIn = Boolean(localStorage.getItem('id_token') || localStorage.getItem('ssa_id_token'));
-      if (loggedIn && !isMarketing(this.getCurrentUserObj())) {
+      if (loggedIn) {
         this.fetchEvents(undefined, true)
           .then(() => this.checkDueReminders())
           .catch(() => {});
@@ -1398,10 +1398,9 @@ class ReminderNotificationService {
     const firstLoad = async () => {
       // On the sign-in page there is nothing to ask for yet
       if (!localStorage.getItem('id_token') && !localStorage.getItem('ssa_id_token')) return;
-      if (isMarketing(this.getCurrentUserObj())) return; // no reminders or notifications
       try {
         const events = await this.fetchEvents();
-        this.fetchNotifications();
+        if (!isMarketing(this.getCurrentUserObj())) this.fetchNotifications(); // they have only their own reminders
         this.markPastEventsNotified(events);
         this.checkDueReminders();
       } catch {}

@@ -32,7 +32,8 @@ import { cleanNote } from '../utils/metaLead';
 import { writtenComment } from '../utils/remarks';
 import { qualityOf } from '../utils/leadQuality';
 import { LEAD_SOURCES, leadSourceOf } from '../utils/leadSource';
-import { findStaff, toStaffList, type StaffPerson } from '../utils/staffList';
+import { findStaff, toLeadPeople, toStaffList, type StaffPerson } from '../utils/staffList';
+import { isMarketing } from '../utils/rbac';
 
 const PAGE = 40;
 const COLS_KEY = 'ssa_admin_leads_cols_v2';
@@ -115,6 +116,7 @@ const csvCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 export default function AdminLeads() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const viewOnly = isMarketing(user); // the marketing team looks at the leads and changes nothing
   const [leads, setLeads] = useState<Lead[]>([]);
   const [staff, setStaff] = useState<StaffPerson[]>([]);
   const support = useSupportStaff();
@@ -187,11 +189,10 @@ export default function AdminLeads() {
   }, [load]);
 
   useEffect(() => {
-    adminService
-      .getUsers(0, 200)
-      .then((users) => setStaff(toStaffList(users)))
+    (viewOnly ? crmService.getLeadPeople().then(toLeadPeople) : adminService.getUsers(0, 200).then(toStaffList))
+      .then(setStaff)
       .catch(() => setStaff([]));
-  }, []);
+  }, [viewOnly]);
 
   useEffect(() => {
     if (!toast) return;
@@ -514,6 +515,15 @@ export default function AdminLeads() {
     setSelected(new Set());
   };
 
+  // The marketing team's list also holds the support people; the filter offers only who is responsible for a lead
+  const responsible = useMemo(() => {
+    if (!viewOnly) return staff;
+    const owners = new Set(leads.map((l) => l.assignedTo?.trim().toLowerCase()));
+    return staff.filter((p) => owners.has(p.login.toLowerCase()));
+  }, [viewOnly, staff, leads]);
+
+  const withSupport = viewOnly ? leads.some((l) => l.supportStaff) : support.length > 0;
+
   const downloadCsv = (list: Lead[], name: string) => {
     const rows = list.map((l) => [
       toISTDateKey(whenOf(l)).slice(0, 7),
@@ -523,7 +533,7 @@ export default function AdminLeads() {
       l.email,
       exact(whenOf(l)),
       nameOf(l.assignedTo) || 'Unassigned',
-      ...(support.length ? [nameOf(l.supportStaff || '')] : []),
+      ...(withSupport ? [nameOf(l.supportStaff || '')] : []),
       stageLabel(l.status),
       visaTypeLabel(l.visaType),
       leadSourceOf(l),
@@ -533,7 +543,7 @@ export default function AdminLeads() {
       l.adName,
       l.city,
     ]);
-    const head = ['Month', 'Lead No', 'Name', 'Phone', 'Email', 'Created on', 'Responsible', ...(support.length ? ['Support staff'] : []), 'Stage', 'Program', 'Source', 'Comment', 'Campaign', 'Ad set', 'Ad', 'City'];
+    const head = ['Month', 'Lead No', 'Name', 'Phone', 'Email', 'Created on', 'Responsible', ...(withSupport ? ['Support staff'] : []), 'Stage', 'Program', 'Source', 'Comment', 'Campaign', 'Ad set', 'Ad', 'City'];
     const csv = [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
@@ -575,7 +585,16 @@ export default function AdminLeads() {
 
   /* ------------------------------ pieces ------------------------------ */
 
-  const ownerSelect = (lead: Lead) => (
+  const personText = (login: string) => (
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-[13px] text-slate-800">
+      <UserAvatar person={findStaff(staff, login)} name={nameOf(login)} />
+      <span className="truncate">{nameOf(login)}</span>
+    </span>
+  );
+
+  const ownerSelect = (lead: Lead) => {
+    if (viewOnly) return lead.assignedTo ? personText(lead.assignedTo) : <span className="text-[13px] text-slate-500">Unassigned</span>;
+    return (
     <PersonPicker
       label="Responsible person"
       staff={staff}
@@ -584,11 +603,13 @@ export default function AdminLeads() {
       onPick={(login) => assignOne(lead, login)}
       className="inline-flex h-8 w-full max-w-[180px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 text-[13px] text-slate-800 focus:outline-none focus:border-blue-500 cursor-pointer"
     />
-  );
+    );
+  };
 
   // Shown under the responsible person, only where there is somebody to pick
-  const supportSelect = (lead: Lead) =>
-    (lead.supportStaff || supportChoices(support, lead).length > 0) && (
+  const supportSelect = (lead: Lead) => {
+    if (viewOnly) return lead.supportStaff && personText(lead.supportStaff);
+    return (lead.supportStaff || supportChoices(support, lead).length > 0) && (
       <LeadSupportField
         lead={lead}
         support={support}
@@ -597,8 +618,11 @@ export default function AdminLeads() {
         className="inline-flex h-8 w-full max-w-[180px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 text-[13px] text-slate-800 focus:outline-none focus:border-blue-500 cursor-pointer"
       />
     );
+  };
 
-  const stageSelect = (lead: Lead) => (
+  const stageSelect = (lead: Lead) => {
+    if (viewOnly) return <span className="text-[13px] text-slate-800">{stageLabel(lead.status)}</span>;
+    return (
     <select
       aria-label="Stage"
       value={statusOf(lead)}
@@ -612,7 +636,8 @@ export default function AdminLeads() {
         </option>
       ))}
     </select>
-  );
+    );
+  };
 
   const contactButtons = (l: Lead) => {
     const d = String(l.phoneNumber || '').replace(/\D/g, '');
@@ -663,7 +688,7 @@ export default function AdminLeads() {
       <LeadSearchPanel
         filters={filters}
         onChange={patchFilters}
-        staff={staff}
+        staff={responsible}
         programs={programs}
         sources={[...LEAD_SOURCES]}
         campaigns={campaigns}
@@ -830,7 +855,7 @@ export default function AdminLeads() {
                   const note = writtenComment(l.notes);
                   const leadFollowUps = followUps?.[encryptLeadId(l.id as any)] || [];
                   return (
-                    <tr key={id} onClick={() => open(l)} className={`cursor-pointer align-top hover:bg-slate-50 ${selected.has(id) ? 'bg-blue-50/40' : ''}`}>
+                    <tr key={id} onClick={viewOnly ? undefined : () => open(l)} className={`${viewOnly ? '' : 'cursor-pointer '}align-top hover:bg-slate-50 ${selected.has(id) ? 'bg-blue-50/40' : ''}`}>
                       <td className="py-3 pr-2" onClick={(e) => e.stopPropagation()}>
                         <input type="checkbox" aria-label={`Select ${l.customerName || 'lead'}`} checked={selected.has(id)} onChange={() => toggleOne(id)} />
                       </td>
@@ -907,7 +932,7 @@ export default function AdminLeads() {
               const wait = waitingMinutes(l);
               const note = writtenComment(l.notes);
               return (
-                <div key={String(l.id)} onClick={() => open(l)} className="py-3.5">
+                <div key={String(l.id)} onClick={viewOnly ? undefined : () => open(l)} className="py-3.5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="truncate text-[14px] font-semibold text-slate-900">{l.customerName || 'No name'}</p>
@@ -946,7 +971,7 @@ export default function AdminLeads() {
       {selected.size > 0 && (
         <div className="fixed inset-x-0 bottom-4 z-[60] mx-auto flex w-fit max-w-[95vw] flex-wrap items-center gap-2 rounded-2xl bg-slate-900 px-4 py-3 text-[13px] text-white shadow-2xl">
           <span className="font-semibold">{selected.size} selected</span>
-          <PersonPicker
+          {!viewOnly && <PersonPicker
             label="Assign selected to"
             staff={staff}
             placeholder="Assign to…"
@@ -954,7 +979,7 @@ export default function AdminLeads() {
             disabled={busy}
             onPick={bulkAssign}
             className="inline-flex h-9 items-center gap-1 rounded-lg border-0 bg-white/10 px-2.5 text-[13px] text-white focus:outline-none cursor-pointer"
-          />
+          />}
           {support.length > 0 && (
             <PersonPicker
               label="Give selected to support staff"
@@ -966,7 +991,7 @@ export default function AdminLeads() {
               className="inline-flex h-9 items-center gap-1 rounded-lg border-0 bg-white/10 px-2.5 text-[13px] text-white focus:outline-none cursor-pointer"
             />
           )}
-          <select
+          {!viewOnly && <select
             aria-label="Move selected to stage"
             value=""
             disabled={busy}
@@ -979,7 +1004,7 @@ export default function AdminLeads() {
                 {s.label}
               </option>
             ))}
-          </select>
+          </select>}
           <button type="button" onClick={exportCsv} className="inline-flex h-9 items-center gap-1 rounded-lg bg-white/10 px-3 font-semibold cursor-pointer">
             <Download size={14} /> Export
           </button>

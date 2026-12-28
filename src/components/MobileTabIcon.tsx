@@ -33,6 +33,21 @@ export default function MobileTabIcon({ id, active, size = 26 }: { id: string; a
           <path d="M18 14.3c1.9.8 3.2 2.6 3.2 4.7" />
         </svg>
       );
+    case 'board':
+      return (
+        <svg {...common}>
+          <rect x="3.5" y="4" width="4.8" height="16" rx="1.6" fill={fill} />
+          <rect x="9.6" y="4" width="4.8" height="11" rx="1.6" fill={fill} />
+          <rect x="15.7" y="4" width="4.8" height="13.5" rx="1.6" fill={fill} />
+        </svg>
+      );
+    case 'weekly-report':
+      return (
+        <svg {...common}>
+          <rect x="4" y="3.5" width="16" height="17" rx="3" fill={fill} />
+          <path d="M8.5 16.5v-3M12 16.5v-8M15.5 16.5v-5" stroke={active ? CUT : 'currentColor'} />
+        </svg>
+      );
     case 'campaigns':
       return (
         <svg {...common}>

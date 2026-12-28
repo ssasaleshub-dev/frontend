@@ -40,7 +40,7 @@ import MobileTabIcon from './MobileTabIcon';
 import { refreshReminderTone } from '../utils/reminderTone';
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
-import { isAdmin as checkIsAdmin, isSuperAdmin, getRoleBadgeInfo, getDisplayName } from '../utils/rbac';
+import { isAdmin as checkIsAdmin, isMarketing, isSuperAdmin, getRoleBadgeInfo, getDisplayName } from '../utils/rbac';
 import fileService from '../services/api/fileService';
 import attendanceService, { StaffAttendanceRecord } from '../services/api/attendanceService';
 import { formatIndianTime } from '../utils/dateTimeUtils';
@@ -101,7 +101,7 @@ export default function Layout() {
   useEffect(() => {
     if (!user) return;
     return afterFirstPage(() => {
-      notificationWebSocket.connect(user);
+      if (!isMarketing(user)) notificationWebSocket.connect(user); // those are about leads
       teamChatWebSocket.connect(user);
     });
   }, [user]);
@@ -196,6 +196,7 @@ export default function Layout() {
   };
 
   const isAdmin = checkIsAdmin(user);
+  const marketing = isMarketing(user);
   const badgeInfo = getRoleBadgeInfo(user);
   const displayName = getDisplayName(user);
   const userInitial = (displayName?.[0] || 'S').toUpperCase();
@@ -361,9 +362,20 @@ export default function Layout() {
       : []),
   ];
 
+  // The marketing team has only these pages
+  const marketingNavItems = [
+    { id: 'leads', label: 'Leads', icon: ListChecks, to: '/admin-leads', exact: false },
+    { id: 'board', label: 'Board', icon: Columns3, to: '/board', exact: false },
+    { id: 'campaigns', label: 'Campaigns', icon: BarChart3, to: '/campaigns', exact: false },
+    { id: 'weekly-report', label: 'Weekly Report', icon: CalendarRange, to: '/weekly-report', exact: false },
+    { id: 'calendar', label: 'Calendar & Reminders', icon: Calendar, to: '/calendar', exact: false },
+    { id: 'chat', label: 'Team Chat', icon: MessageSquare, to: '/chat', exact: false },
+    { id: 'profile', label: 'My Profile', icon: User, to: '/profile', exact: false },
+  ];
+
   // The Campaigns page is for the web only
   const isAndroidApp = Capacitor.isNativePlatform();
-  const navItems = allNavItems.filter((item) => !(isAndroidApp && item.id === 'campaigns'));
+  const navItems = (marketing ? marketingNavItems : allNavItems).filter((item) => !(isAndroidApp && item.id === 'campaigns'));
 
   const HomeNavIcon: React.FC<{ size?: number; className?: string; strokeWidth?: number }> = ({ size = 20, className }) => (
     <img src="/icons/home.png" alt="Home" className={className || ''} style={{ width: size, height: size, objectFit: 'contain' }} />
@@ -374,14 +386,14 @@ export default function Layout() {
   );
 
   // Bottom nav items — core tabs for mobile thumb-zone (Notification bell is in top header)
-  const bottomNavItems = [
+  const bottomNavItems = (marketing ? marketingNavItems : [
     { id: 'dashboards', label: 'Home', icon: HomeNavIcon as any, to: '/', exact: true },
     { id: 'leads', label: 'Leads', icon: Users, to: '/leads', exact: false },
     { id: 'campaigns', label: 'Campaigns', icon: BarChart3, to: '/campaigns', exact: false },
     { id: 'chat', label: 'Chat', icon: MessageSquare, to: '/chat', exact: false },
     { id: 'calendar', label: 'Calendar', icon: Calendar, to: '/calendar', exact: false },
     { id: 'profile', label: 'Profile', icon: ProfileNavIcon as any, to: '/profile', exact: false },
-  ].filter((item) => !(isAndroidApp && item.id === 'campaigns'));
+  ]).filter((item) => !(isAndroidApp && item.id === 'campaigns'));
 
   const getPageInfo = () => {
     if (currentPath === '/') return { title: 'Executive Overview' };
@@ -423,9 +435,11 @@ export default function Layout() {
           <img src={brandLogo} alt="SSA Logo" className="w-8 h-8 rounded-xl object-cover shadow-xs border border-black/[0.06]" />
           <h1 className="font-bold text-sm tracking-tight text-slate-900 leading-tight">SSA SalesHub CRM</h1>
         </div>
-        <div className="flex items-center gap-1.5">
-          <NotificationBell />
-        </div>
+        {!marketing && (
+          <div className="flex items-center gap-1.5">
+            <NotificationBell />
+          </div>
+        )}
       </div>
 
       {/* Apple macOS Frosted Sidebar */}
@@ -612,9 +626,11 @@ export default function Layout() {
                 <Calendar size={17} strokeWidth={2} />
               </button>
 
-              <div className="hidden md:block">
-                <NotificationBell />
-              </div>
+              {!marketing && (
+                <div className="hidden md:block">
+                  <NotificationBell />
+                </div>
+              )}
             </div>
 
             {/* Header User Section - Click avatar for dropdown, logout inside */}

@@ -1,12 +1,11 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { AuthProvider } from './context/AuthContext';
 import { AlertProvider } from './context/AlertContext';
 import ProtectedRoute from './components/common/ProtectedRoute';
 import AppPageLoader from './components/common/AppPageLoader';
 import Layout from './components/Layout';
-import MarketingHome from './components/MarketingHome';
 import AdminRoute from './components/common/AdminRoute';
 import pushNotificationService from './services/pushNotificationService';
 import callTrackingService from './services/callTrackingService';
@@ -72,10 +71,13 @@ function CampaignsRoute() {
   return Capacitor.isNativePlatform() ? <Navigate to="/" replace /> : <Campaigns />;
 }
 
-/** The marketing team has its own pages; everybody else gets the CRM. */
+/** The marketing team opens only its own pages; any other address leads to its Leads page. */
+const MARKETING_PAGES = /^\/(admin-leads|board|campaigns|weekly-report|calendar|chat|profile|attendance\/verify)(\/|$)/;
+
 function Home() {
   const { user } = useAuth();
-  return isMarketing(user) ? <MarketingHome /> : <Layout />;
+  const { pathname } = useLocation();
+  return isMarketing(user) && !MARKETING_PAGES.test(pathname) ? <Navigate to="/admin-leads" replace /> : <Layout />;
 }
 
 /** The attendance roster is for admins; staff have their attendance on the Profile page. */
@@ -466,7 +468,7 @@ export default function App() {
               <Route
                 path="admin-leads"
                 element={
-                  <AdminRoute>
+                  <AdminRoute marketing>
                     <AdminLeads />
                   </AdminRoute>
                 }
@@ -474,7 +476,7 @@ export default function App() {
               <Route
                 path="weekly-report"
                 element={
-                  <AdminRoute>
+                  <AdminRoute marketing>
                     <WeeklyReport />
                   </AdminRoute>
                 }

@@ -179,6 +179,9 @@ export const crmService = {
   /** The support staff the signed-in user can give leads to. */
   getSupportStaff: (): Promise<User[]> => axiosClient.get('/api/support-staff'),
 
+  /** Names and photos of everyone who has a lead (admins and the marketing team). */
+  getLeadPeople: (): Promise<any[]> => axiosClient.get('/api/lead-people'),
+
   /** Gives leads to a support person; an empty login takes them back. */
   assignSupport: (leadIds: string[], login: string): Promise<{ updated: number; skipped: number }> =>
     axiosClient.patch('/api/leads/support', { leadIds, login }),
