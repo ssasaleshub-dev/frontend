@@ -22,7 +22,7 @@ import {
   categoryOf,
   USER_ROLES,
 } from '../config/constants';
-import { isAdmin, isSupportStaff, categoriesOfRoles, filterLeadsByUserRole } from '../utils/rbac';
+import { isAdmin, isMarketing, isSupportStaff, categoriesOfRoles, filterLeadsByUserRole } from '../utils/rbac';
 
 export type { CalendarEventDTO as CalendarEvent, NotificationDTO as NotificationItem, EventType, EventPriority, NotificationType };
 
@@ -1387,7 +1387,7 @@ class ReminderNotificationService {
 
     setInterval(() => {
       const loggedIn = Boolean(localStorage.getItem('id_token') || localStorage.getItem('ssa_id_token'));
-      if (loggedIn) {
+      if (loggedIn && !isMarketing(this.getCurrentUserObj())) {
         this.fetchEvents(undefined, true)
           .then(() => this.checkDueReminders())
           .catch(() => {});
@@ -1398,6 +1398,7 @@ class ReminderNotificationService {
     const firstLoad = async () => {
       // On the sign-in page there is nothing to ask for yet
       if (!localStorage.getItem('id_token') && !localStorage.getItem('ssa_id_token')) return;
+      if (isMarketing(this.getCurrentUserObj())) return; // no reminders or notifications
       try {
         const events = await this.fetchEvents();
         this.fetchNotifications();

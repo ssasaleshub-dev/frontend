@@ -1,11 +1,14 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
 import callLogsService, {
+  clientCallStatus,
   type CallDirection,
   type CallLogDTO,
   type CallStatus,
   type SyncCallLogPayload,
 } from './api/callLogsService';
+import authService from './api/authService';
+import { API_BASE_URL } from '../config/constants';
 
 export interface CallTrackingSettings {
   folderUri: string | null;
@@ -13,7 +16,11 @@ export interface CallTrackingSettings {
   hasPhonePermission: boolean;
   hasAudioPermission: boolean;
   hasCallLogPermission: boolean;
+  /** The call log still has to be allowed; never in an app version without it. */
+  needsCallLog?: boolean;
   listenerStarted: boolean;
+  /** The phone lets the call status popup open over other screens. */
+  canShowPopup?: boolean;
 }
 
 export interface DetectedCallPayload {
@@ -54,6 +61,7 @@ interface CallTrackingNativePlugin {
     hasPhonePermission: boolean;
     hasAudioPermission: boolean;
     hasCallLogPermission: boolean;
+    needsCallLog?: boolean;
   }>;
   pickRecordingFolder(): Promise<{ cancelled?: boolean; folderUri?: string; folderName?: string }>;
   clearRecordingFolder(): Promise<{ cleared: boolean }>;
@@ -63,6 +71,10 @@ interface CallTrackingNativePlugin {
   getPendingCallEnded(): Promise<DetectedCallPayload & { hasPending: boolean }>;
   acknowledgeCallEnded(): Promise<{ ok: boolean }>;
   checkRecentCallLog(): Promise<DetectedCallPayload & { found: boolean }>;
+  getRecentCalls(): Promise<{ calls: DetectedCallPayload[] }>;
+  setSession(opts: { token?: string; baseUrl?: string }): Promise<void>;
+  takeCall(opts: { deviceCallId: string }): Promise<{ ok: boolean }>;
+  openPopupSettings(): Promise<void>;
   findMatchingRecording(opts: {
     phoneNumber: string;
     startedAtMs: number;
@@ -117,6 +129,8 @@ class CallTrackingService {
   private processingQueue = false;
   private activeSessionLeadName: Map<string, string> = new Map();
   private inFlightDeviceCalls: Set<string> = new Set();
+  /** Recordings are read and uploaded one after the other; many at once can fill the phone's memory. */
+  private recordingWork: Promise<void> = Promise.resolve();
 
   public isAndroidNative(): boolean {
     return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
@@ -151,11 +165,23 @@ class CallTrackingService {
     hasPhonePermission: boolean;
     hasAudioPermission: boolean;
     hasCallLogPermission: boolean;
+    needsCallLog?: boolean;
   }> {
     if (!this.isAndroidNative()) {
       return { hasPhonePermission: false, hasAudioPermission: false, hasCallLogPermission: false };
     }
     return CallTrackingPlugin.requestCallPermissions();
+  }
+
+  /** The popup after a call also works while the app is closed, so the phone keeps the sign-in until sign-out. */
+  public syncSession(): void {
+    if (!this.isAndroidNative()) return;
+    const token = authService.getToken();
+    CallTrackingPlugin.setSession(token ? { token, baseUrl: API_BASE_URL } : {}).catch(() => {});
+  }
+
+  public async openPopupSettings(): Promise<void> {
+    if (this.isAndroidNative()) await CallTrackingPlugin.openPopupSettings();
   }
 
   public async pickRecordingFolder(): Promise<{ cancelled?: boolean; folderUri?: string; folderName?: string }> {
@@ -176,6 +202,7 @@ class CallTrackingService {
 
     window.addEventListener('online', () => {
       this.processOfflineQueues().catch(() => {});
+      this.checkPendingOrRecentCall().catch(() => {});
     });
 
     if (!this.isAndroidNative()) {
@@ -267,6 +294,13 @@ class CallTrackingService {
   private async checkPendingOrRecentCall(): Promise<void> {
     if (!this.isAndroidNative()) return;
     try {
+      // With the call log allowed, incoming calls and calls made while the app was closed are here too
+      if ((await CallTrackingPlugin.getSettings()).hasCallLogPermission) {
+        const { calls } = await CallTrackingPlugin.getRecentCalls();
+        for (const one of calls) await this.handleNativeCallEnded(one);
+        return;
+      }
+
       const pending = await CallTrackingPlugin.getPendingCallEnded();
       if (pending && pending.hasPending && pending.deviceCallId) {
         await CallTrackingPlugin.acknowledgeCallEnded().catch(() => {});
@@ -304,9 +338,7 @@ class CallTrackingService {
   }
 
   private deriveDefaultStatus(direction: CallDirection, durationSeconds: number): CallStatus {
-    if (durationSeconds > 0) return 'CONNECTED';
-    if (direction === 'MISSED') return 'MISSED';
-    return 'NOT_ANSWERED';
+    return clientCallStatus(direction) ?? (durationSeconds > 0 ? 'CONNECTED' : 'NOT_ANSWERED');
   }
 
   private getStoredLeadName(leadId?: string): string | undefined {
@@ -347,6 +379,23 @@ class CallTrackingService {
 
     this.inFlightDeviceCalls.add(raw.deviceCallId);
     try {
+      // A call found in the phone's call log may be a private one: keep it only when the number is a lead's
+      if (!raw.leadId && raw.deviceCallId.startsWith('android-call-')) {
+        try {
+          const found = await callLogsService.matchPhone(cleanPhone);
+          if (!found.matched) {
+            this.markCallProcessed(raw.deviceCallId);
+            return;
+          }
+          raw = { ...raw, leadId: found.leadId, leadName: found.leadName };
+        } catch {
+          return; // Server not reachable: asked again when the internet is back or the app is opened
+        }
+      }
+
+      // Not asked here when the popup outside the app already asked; the recording is still attached
+      const askHere = await CallTrackingPlugin.takeCall({ deviceCallId: raw.deviceCallId }).then((r) => r.ok, () => true);
+
       const detected: DetectedCallPayload = {
         ...raw,
         phoneNumber: cleanPhone,
@@ -403,12 +452,14 @@ class CallTrackingService {
         ? 'QUEUED_OFFLINE'
         : 'CHECKING';
 
-      this.dispatchPostCallModal({
-        callLog: syncedCallLog,
-        detected,
-        recordingState: initialRecordingState,
-        queuedOffline,
-      });
+      if (askHere) {
+        this.dispatchPostCallModal({
+          callLog: syncedCallLog,
+          detected,
+          recordingState: initialRecordingState,
+          queuedOffline,
+        });
+      }
 
       window.dispatchEvent(new CustomEvent('ssa-call-logs-updated', { detail: { leadId: detected.leadId } }));
 
@@ -422,11 +473,19 @@ class CallTrackingService {
     }
   }
 
-  public async scanAndUploadRecording(
-    callLogId: string | number,
-    detected: DetectedCallPayload
-  ): Promise<void> {
+  public scanAndUploadRecording(callLogId: string | number, detected: DetectedCallPayload): Promise<void> {
+    this.recordingWork = this.recordingWork.then(() => this.attachRecording(callLogId, detected)).catch(() => {});
+    return this.recordingWork;
+  }
+
+  private async attachRecording(callLogId: string | number, detected: DetectedCallPayload): Promise<void> {
     if (!this.isAndroidNative()) return;
+
+    // Nobody talked, so there is no recording; a search by time could find the one of another, private call
+    if (!detected.durationSeconds) {
+      this.dispatchRecordingStatus(detected.deviceCallId, 'NOT_FOUND');
+      return;
+    }
 
     try {
       // Give the system recorder a moment to finalize file flush if call just ended
@@ -586,7 +645,11 @@ class CallTrackingService {
         for (const item of callQueue) {
           try {
             const synced = await callLogsService.syncCallLog(item.payload);
-            if ((settings.hasAudioPermission || settings.folderUri) && synced?.id) {
+            // A form still open for this call saves to the server from now on
+            if (item.payload.deviceCallId) {
+              this.dispatchRecordingStatus(item.payload.deviceCallId, 'QUEUED_OFFLINE', undefined, synced);
+            }
+            if (item.payload.durationSeconds > 0 && (settings.hasAudioPermission || settings.folderUri) && synced?.id) {
               this.enqueueOfflineRecording({
                 callLogId: synced.id,
                 deviceCallId: item.payload.deviceCallId || `queued-${item.queuedAt}`,

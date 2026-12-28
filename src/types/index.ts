@@ -9,6 +9,8 @@ export interface User {
   langKey?: string;
   authorities?: string[];
   staffLogin?: string | null;    // Support staff only: the staff member they work under
+  /** Only in the list of the Users page. appVersion is missing for apps from before 1.0.81, which do not tell it. */
+  activity?: { lastActiveAt?: string | null; appSignedIn: boolean; appVersion?: string | null };
   createdBy?: string;
   createdDate?: string | null;
   lastModifiedBy?: string;

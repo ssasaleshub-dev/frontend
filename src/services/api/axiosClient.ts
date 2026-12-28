@@ -35,8 +35,8 @@ instance.interceptors.request.use((config) => {
 instance.interceptors.response.use(
   (response) => {
     const method = (response.config?.method || 'get').toLowerCase();
-    // Saving a setting does not change any lead
-    const leadsUntouched = /\/api\/user-settings/.test(response.config?.url || '');
+    // Saving a setting, telling who is active or asking about a phone number does not change any lead
+    const leadsUntouched = /\/api\/(user-settings|user-activity|call-logs\/match)/.test(response.config?.url || '');
     if (method !== 'get' && !leadsUntouched && typeof window !== 'undefined') {
       window.dispatchEvent(new Event('ssa-leads-stale'));
       if (/lead|customer|campaign/i.test(response.config?.url || '')) savedLeadsOutdated();

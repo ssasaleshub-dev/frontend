@@ -4,4 +4,17 @@
     <string name="title_activity_main">SSA CRM</string>
     <string name="package_name">com.ssasaleshub.crm</string>
     <string name="custom_url_scheme">com.ssasaleshub.crm</string>
+    <string name="call_title">Log Call Outcome</string>
+    <string name="call_close">Close</string>
+    <string name="call_outcome">Call Outcome</string>
+    <string name="call_connected">Connected</string>
+    <string name="call_not_answered">Not Answered</string>
+    <string name="call_busy">Busy</string>
+    <string name="call_switched_off">Switched Off</string>
+    <string name="call_voicemail">Voicemail</string>
+    <string name="call_missed">Missed</string>
+    <string name="call_notes">Call Notes (Optional)</string>
+    <string name="call_error">Could not save. Check the internet and try again, or open the SSA CRM app.</string>
+    <string name="call_skip">Skip</string>
+    <string name="call_save">Save Outcome</string>
 </resources>

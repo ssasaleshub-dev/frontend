@@ -1,4 +1,5 @@
 import type { FollowUp } from '../../utils/followUps';
+import { isMarketingToken } from '../../utils/rbac';
 import axiosClient from './axiosClient';
 import { API_ENDPOINTS } from '../../config/constants';
 import type { Lead, Customer, User } from '../../types';
@@ -57,9 +58,11 @@ export function readLeadPreferenceField(lead: Record<string, any> | null | undef
 let earlyCounts: { at: number; token: string | null; answer: Promise<any> } | null = null;
 
 export function askHomeCountsEarly(): void {
+  const token = localStorage.getItem('id_token');
+  if (isMarketingToken(token)) return; // no leads, so no counts
   const answer = axiosClient.get(API_ENDPOINTS.LEADS_ANALYTICS);
   answer.catch(() => {}); // the page that uses it shows the problem
-  earlyCounts = { at: Date.now(), token: localStorage.getItem('id_token'), answer };
+  earlyCounts = { at: Date.now(), token, answer };
 }
 
 export const crmService = {

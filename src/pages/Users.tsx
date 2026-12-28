@@ -10,7 +10,7 @@ import { useAlert } from '../context/AlertContext';
 import { USER_ROLES } from '../config/constants';
 import { categoriesOfRoles, isSuperAdmin } from '../utils/rbac';
 import { toStaffPerson } from '../utils/staffList';
-import { formatIndianDate, formatIndianDateTime } from '../utils/dateTimeUtils';
+import { formatIndianDate, formatIndianDateTime, timeAgo } from '../utils/dateTimeUtils';
 import type { User } from '../types';
 
 const PAGE_SIZE = 20;
@@ -22,16 +22,19 @@ const stamp = (iso?: string | null, by?: string) => (iso ? `${formatIndianDateTi
 
 const has = (u: User, role: string) => !!u.authorities?.includes(role);
 const isSupport = (u: User) => has(u, USER_ROLES.SUPPORT_STAFF);
+const isMarketingUser = (u: User) => has(u, USER_ROLES.MARKETING);
 const isAdminUser = (u: User) => has(u, USER_ROLES.ADMIN) || has(u, USER_ROLES.SUPER_ADMIN);
 const nameOf = (u: User) => `${u.firstName || ''} ${u.lastName || ''}`.trim();
+const versionOf = (u: User) => u.activity?.appVersion || '1.0.80 or older';
 
-type Group = 'ALL' | 'STAFF' | 'SUPPORT' | 'ADMIN' | 'INACTIVE';
+type Group = 'ALL' | 'STAFF' | 'SUPPORT' | 'MARKETING' | 'ADMIN' | 'INACTIVE';
 const inGroup = (u: User, group: Group) =>
   group === 'ALL' ||
   (group === 'INACTIVE' && !u.activated) ||
   (group === 'ADMIN' && isAdminUser(u)) ||
   (group === 'SUPPORT' && isSupport(u)) ||
-  (group === 'STAFF' && !isAdminUser(u) && !isSupport(u));
+  (group === 'MARKETING' && isMarketingUser(u)) ||
+  (group === 'STAFF' && !isAdminUser(u) && !isSupport(u) && !isMarketingUser(u));
 
 export default function Users() {
   const { user: currentUser } = useAuth();
@@ -48,7 +51,7 @@ export default function Users() {
   const [group, setGroup] = useState<Group>('ALL');
   const [search, setSearch] = useState('');
   // Newest first, until a column heading is pressed
-  const [sort, setSort] = useState<{ key: 'name' | 'added'; up: boolean } | null>(null);
+  const [sort, setSort] = useState<{ key: 'name' | 'active' | 'added'; up: boolean } | null>(null);
   const [viewingLogin, setViewingLogin] = useState<string | null>(null);
 
   // Modals state
@@ -190,7 +193,7 @@ export default function Users() {
     const roles = formData.authorities || [];
     if (roles.includes(USER_ROLES.SUPPORT_STAFF)) {
       if (!formData.staffLogin) errors.authorities = 'Pick the staff member they work under.';
-    } else if (!roles.includes(USER_ROLES.ADMIN) && categoriesOfRoles(roles).length === 0) {
+    } else if (!roles.includes(USER_ROLES.ADMIN) && !roles.includes(USER_ROLES.MARKETING) && categoriesOfRoles(roles).length === 0) {
       errors.authorities = 'Pick at least one category, or Admin.';
     }
 
@@ -343,14 +346,18 @@ export default function Users() {
     }
     if (has(u, USER_ROLES.SUPER_ADMIN)) return ['Super admin', 'All leads and all settings'];
     if (has(u, USER_ROLES.ADMIN)) return ['Admin', 'All leads'];
+    if (isMarketingUser(u)) return ['Marketing team', 'No leads'];
     return ['Staff', categoriesOfRoles(u.authorities).map((c) => c.label).join(', ') || 'No category'];
   };
+
+  // The person looking at this page is using the CRM now
+  const lastActive = (u: User) => (currentUser?.login === u.login ? new Date().toISOString() : u.activity?.lastActiveAt);
 
   const query = search.trim().toLowerCase().replace(/^@/, '');
   const matching = users.filter((u) => !query || [u.login, nameOf(u), u.email, ...accessOf(u)].some((x) => x?.toLowerCase().includes(query)));
   const listed = matching.filter((u) => inGroup(u, group));
   if (sort) {
-    const by = (u: User) => (sort.key === 'name' ? (nameOf(u) || u.login).toLowerCase() : u.createdDate || '');
+    const by = (u: User) => (sort.key === 'name' ? (nameOf(u) || u.login).toLowerCase() : (sort.key === 'active' ? lastActive(u) : u.createdDate) || '');
     listed.sort((a, b) => by(a).localeCompare(by(b)) * (sort.up ? 1 : -1));
   }
   const lastPage = Math.max(0, Math.ceil(listed.length / PAGE_SIZE) - 1);
@@ -362,13 +369,14 @@ export default function Users() {
       { value: 'ALL', label: 'All users' },
       { value: 'STAFF', label: 'Staff' },
       { value: 'SUPPORT', label: 'Support staff' },
+      { value: 'MARKETING', label: 'Marketing' },
       { value: 'ADMIN', label: 'Admins' },
       { value: 'INACTIVE', label: 'Inactive' },
     ];
     return all.map((g) => ({ ...g, count: users.filter((u) => inGroup(u, g.value)).length })).filter((g) => g.value !== 'INACTIVE' || g.count > 0);
   }, [users]);
 
-  const sortHead = (key: 'name' | 'added', label: string) => (
+  const sortHead = (key: 'name' | 'active' | 'added', label: string) => (
     <button
       type="button"
       onClick={() => setSort((s) => (s?.key === key ? { key, up: !s.up } : { key, up: key === 'name' }))}
@@ -463,16 +471,19 @@ export default function Users() {
         </div>
 
         {/* Computer: table */}
-        <div className="hidden overflow-x-auto md:block">
+        <div className="relative hidden overflow-x-auto md:block">
           <table className="w-full min-w-[860px] text-[13px]">
             <thead>
               <tr className={HEAD_ROW}>
                 <th className="px-4 py-2.5">{sortHead('name', 'User')}</th>
-                <th className="px-4 py-2.5">Email</th>
-                <th className="px-4 py-2.5">Access</th>
-                <th className="px-4 py-2.5">{sortHead('added', 'Added')}</th>
-                <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5">
+                <th className="px-3 py-2.5">Email</th>
+                <th className="px-3 py-2.5">Access</th>
+                <th className="px-3 py-2.5">Android app</th>
+                <th className="px-3 py-2.5">{sortHead('active', 'Last active')}</th>
+                {/* Only where there is room; also in the details of a user */}
+                <th className="hidden px-3 py-2.5 2xl:table-cell">{sortHead('added', 'Added')}</th>
+                <th className="px-3 py-2.5">Status</th>
+                <th className="px-3 py-2.5">
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
@@ -481,6 +492,7 @@ export default function Users() {
               {!loading &&
                 rows.map((u) => {
                   const [access, detail] = accessOf(u);
+                  const active = lastActive(u);
                   return (
                     <tr key={u.login} className="hover:bg-slate-50">
                       <td className="max-w-[260px] px-4 py-3">
@@ -488,7 +500,7 @@ export default function Users() {
                           {person(u, 34)}
                         </button>
                       </td>
-                      <td className="max-w-[240px] truncate px-4 py-3 text-slate-700">
+                      <td className="max-w-[200px] truncate px-3 py-3 text-slate-700" title={u.email}>
                         {u.email ? (
                           <a href={`mailto:${u.email}`} className="hover:underline">
                             {u.email}
@@ -497,17 +509,25 @@ export default function Users() {
                           <span className="text-slate-500">No email</span>
                         )}
                       </td>
-                      <td className="max-w-[280px] px-4 py-3">
+                      <td className="max-w-[200px] px-3 py-3">
                         <p className="font-medium text-slate-900">{access}</p>
                         <p className="truncate text-[12px] text-slate-500" title={detail}>
                           {detail}
                         </p>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-700">{u.createdDate ? formatIndianDate(u.createdDate) : '–'}</td>
-                      <td className="px-4 py-3">
+                      <td className="whitespace-nowrap px-3 py-3">
+                        {u.activity ? <Status tone={u.activity.appSignedIn ? 'green' : 'grey'}>{u.activity.appSignedIn ? 'Signed in' : 'Not signed in'}</Status> : '–'}
+                        {u.activity?.appSignedIn && <p className="pl-3.5 text-[12px] text-slate-500">Version {versionOf(u)}</p>}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3">
+                        <p className="text-slate-900 first-letter:uppercase">{active ? timeAgo(active) : '–'}</p>
+                        {active && <p className="text-[12px] text-slate-500">{formatIndianDateTime(active)}</p>}
+                      </td>
+                      <td className="hidden whitespace-nowrap px-3 py-3 text-slate-700 2xl:table-cell">{u.createdDate ? formatIndianDate(u.createdDate) : '–'}</td>
+                      <td className="px-3 py-3">
                         <Status tone={u.activated ? 'green' : 'grey'}>{u.activated ? 'Active' : 'Inactive'}</Status>
                       </td>
-                      <td className="px-4 py-3">{actions(u)}</td>
+                      <td className="px-3 py-3">{actions(u)}</td>
                     </tr>
                   );
                 })}
@@ -520,6 +540,7 @@ export default function Users() {
           <ul className="divide-y divide-slate-100 md:hidden">
             {rows.map((u) => {
               const [access, detail] = accessOf(u);
+              const active = lastActive(u);
               return (
                 <li key={u.login}>
                   <button type="button" onClick={() => setViewingLogin(u.login)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left cursor-pointer">
@@ -527,6 +548,9 @@ export default function Users() {
                       {person(u, 38)}
                       <span className="mt-1 block truncate pl-[50px] text-[12px] text-slate-600">
                         {access} · {detail}
+                      </span>
+                      <span className="mt-0.5 block truncate pl-[50px] text-[12px] text-slate-500">
+                        {[u.activity && `App: ${u.activity.appSignedIn ? versionOf(u) : 'not signed in'}`, active && `Active ${timeAgo(active)}`].filter(Boolean).join(' · ')}
                       </span>
                     </span>
                     <Status tone={u.activated ? 'green' : 'grey'}>{u.activated ? 'Active' : 'Inactive'}</Status>
@@ -589,6 +613,8 @@ export default function Users() {
                 ['Access', accessOf(viewing)[0]],
                 [isSupport(viewing) ? 'Works' : 'Leads', accessOf(viewing)[1]],
                 ...(helpers.length ? [['Support staff', helpers.map((h) => nameOf(h) || h.login).join(', ')]] : []),
+                ['Android app', viewing.activity ? (viewing.activity.appSignedIn ? `Signed in, version ${versionOf(viewing)}` : 'Not signed in') : '–'],
+                ['Last active', stamp(lastActive(viewing))],
                 ['Added', stamp(viewing.createdDate, viewing.createdBy)],
                 ['Last changed', stamp(viewing.lastModifiedDate, viewing.lastModifiedBy)],
               ] as [string, string][]

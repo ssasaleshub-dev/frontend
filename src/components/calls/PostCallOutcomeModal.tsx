@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { X, PhoneCall, PhoneIncoming, PhoneMissed, Clock, Mic, CheckCircle2, AlertCircle, FolderOpen } from 'lucide-react';
 import callLogsService, {
+  clientCallStatus,
   formatCallDuration,
-  isCallStatusOptionDisabled,
+  formatCallStatusLabel,
   type CallStatus,
 } from '../../services/api/callLogsService';
 import callTrackingService, { type PostCallModalEventDetail } from '../../services/callTrackingService';
 
+/** For calls staff made */
 const STATUS_OPTIONS: Array<{ value: CallStatus; label: string }> = [
   { value: 'CONNECTED', label: 'Connected' },
   { value: 'NOT_ANSWERED', label: 'Not Answered' },
@@ -15,49 +17,31 @@ const STATUS_OPTIONS: Array<{ value: CallStatus; label: string }> = [
   { value: 'VOICEMAIL', label: 'Voicemail' },
 ];
 
+/** Asks about one call after the other: a call that ends while a form is open waits, so nothing typed is lost. */
 export const PostCallOutcomeModal: React.FC = () => {
-  const [modalData, setModalData] = useState<PostCallModalEventDetail | null>(null);
-  const [status, setStatus] = useState<CallStatus>('CONNECTED');
-  const [notes, setNotes] = useState<string>('');
-  const [saving, setSaving] = useState<boolean>(false);
-  const [pickingFolder, setPickingFolder] = useState<boolean>(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [calls, setCalls] = useState<PostCallModalEventDetail[]>([]);
 
   useEffect(() => {
     const handleOpen = (e: Event) => {
       const detail = (e as CustomEvent<PostCallModalEventDetail>).detail;
-      if (!detail || !detail.detected) return;
-      setModalData(detail);
-      const effectiveDuration = detail.callLog?.durationSeconds ?? detail.detected.durationSeconds ?? 0;
-      const isOutgoing = detail.detected.direction === 'OUTGOING';
-      const initialStatus: CallStatus =
-        isOutgoing && effectiveDuration > 0
-          ? 'CONNECTED'
-          : isOutgoing && effectiveDuration <= 0 && detail.callLog?.status === 'CONNECTED'
-          ? 'NOT_ANSWERED'
-          : detail.callLog?.status ||
-            (detail.detected.durationSeconds > 0
-              ? 'CONNECTED'
-              : detail.detected.direction === 'MISSED'
-              ? 'MISSED'
-              : 'NOT_ANSWERED');
-      setStatus(initialStatus);
-      setNotes(detail.callLog?.notes || '');
-      setSaveError(null);
+      if (detail?.detected) setCalls((prev) => [...prev, detail]);
     };
 
     const handleRecordingUpdate = (e: Event) => {
       const d = (e as CustomEvent).detail;
       if (!d) return;
-      setModalData((prev) => {
-        if (!prev || prev.detected.deviceCallId !== d.deviceCallId) return prev;
-        return {
-          ...prev,
-          recordingState: d.recordingState,
-          recordingFileName: d.recordingFileName || prev.recordingFileName,
-          callLog: d.callLog || prev.callLog,
-        };
-      });
+      setCalls((prev) =>
+        prev.map((one) =>
+          one.detected.deviceCallId !== d.deviceCallId
+            ? one
+            : {
+                ...one,
+                recordingState: d.recordingState,
+                recordingFileName: d.recordingFileName || one.recordingFileName,
+                callLog: d.callLog || one.callLog,
+              }
+        )
+      );
     };
 
     window.addEventListener('ssa_post_call_modal', handleOpen);
@@ -68,11 +52,44 @@ export const PostCallOutcomeModal: React.FC = () => {
     };
   }, []);
 
-  if (!modalData) return null;
+  if (!calls.length) return null;
+  const id = calls[0].detected.deviceCallId;
+  return (
+    <CallOutcomeForm
+      key={id}
+      modalData={calls[0]}
+      setRecordingState={(recordingState) =>
+        setCalls((prev) => prev.map((one) => (one.detected.deviceCallId === id ? { ...one, recordingState } : one)))
+      }
+      close={() => setCalls((prev) => prev.filter((one) => one.detected.deviceCallId !== id))}
+    />
+  );
+};
 
+const CallOutcomeForm: React.FC<{
+  modalData: PostCallModalEventDetail;
+  setRecordingState: (state: PostCallModalEventDetail['recordingState']) => void;
+  close: () => void;
+}> = ({ modalData, setRecordingState, close }) => {
   const { detected, callLog, recordingState, recordingFileName, queuedOffline } = modalData;
   const effectiveDuration = callLog?.durationSeconds ?? detected.durationSeconds ?? 0;
+  const savedStatus = callLog?.status;
+  const onlyStatus = clientCallStatus(detected.direction);
+  const [status, setStatus] = useState<CallStatus>(
+    onlyStatus ??
+      (effectiveDuration > 0
+        ? 'CONNECTED'
+        : savedStatus && savedStatus !== 'CONNECTED'
+        ? savedStatus
+        : 'NOT_ANSWERED')
+  );
+  const [notes, setNotes] = useState<string>(callLog?.notes || '');
+  const [saving, setSaving] = useState<boolean>(false);
+  const [pickingFolder, setPickingFolder] = useState<boolean>(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
   const durationLabel = formatCallDuration(effectiveDuration);
+  const statusOptions = onlyStatus ? [{ value: onlyStatus, label: formatCallStatusLabel(onlyStatus) }] : STATUS_OPTIONS;
   const displayName = callLog?.leadName || detected.leadName || detected.phoneNumber || 'Unknown Number';
 
   const handleSave = async (e: React.FormEvent) => {
@@ -96,17 +113,13 @@ export const PostCallOutcomeModal: React.FC = () => {
         new CustomEvent('ssa-call-logs-updated', { detail: { leadId: callLog?.leadId || detected.leadId } })
       );
       window.dispatchEvent(new CustomEvent('crm-data-updated'));
-      setModalData(null);
+      close();
     } catch (err: any) {
-      if (detected.deviceCallId && (!navigator.onLine || err?.isServerDown)) {
-        callTrackingService.updateQueuedOfflineCall(detected.deviceCallId, {
-          status,
-          notes: notes.trim() || undefined,
-        });
-        setModalData(null);
-      } else {
-        setSaveError(err?.message || 'Failed to save call outcome.');
-      }
+      setSaveError(
+        err?.isServerDown
+          ? 'Could not save. Check the internet and try again.'
+          : err?.message || 'Failed to save call outcome.'
+      );
     } finally {
       setSaving(false);
     }
@@ -118,12 +131,12 @@ export const PostCallOutcomeModal: React.FC = () => {
       const res = await callTrackingService.pickRecordingFolder();
       if (!res?.cancelled && res?.folderUri) {
         if (callLog?.id) {
-          setModalData((prev) => (prev ? { ...prev, recordingState: 'CHECKING' } : prev));
+          setRecordingState('CHECKING');
           callTrackingService.scanAndUploadRecording(callLog.id, detected).catch(() => {});
         } else if (queuedOffline) {
-          setModalData((prev) => (prev ? { ...prev, recordingState: 'QUEUED_OFFLINE' } : prev));
+          setRecordingState('QUEUED_OFFLINE');
         } else {
-          setModalData((prev) => (prev ? { ...prev, recordingState: 'NOT_FOUND' } : prev));
+          setRecordingState('NOT_FOUND');
         }
       }
     } catch (err: any) {
@@ -143,7 +156,7 @@ export const PostCallOutcomeModal: React.FC = () => {
   return (
     <div
       className="fixed inset-0 z-[70] bg-slate-900/45 flex items-end sm:items-center justify-center sm:p-4"
-      onClick={() => setModalData(null)}
+      onClick={close}
     >
       <div
         className="bg-white w-full sm:max-w-md max-h-[88vh] rounded-t-xl sm:rounded-lg shadow-lg border-t sm:border border-slate-200 flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 sm:zoom-in-95 duration-200"
@@ -161,7 +174,7 @@ export const PostCallOutcomeModal: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={() => setModalData(null)}
+            onClick={close}
             className="p-1 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
             title="Dismiss"
           >
@@ -234,32 +247,20 @@ export const PostCallOutcomeModal: React.FC = () => {
               Call Outcome
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-              {STATUS_OPTIONS.map((opt) => {
-                const isDisabled = isCallStatusOptionDisabled(
-                  detected.direction,
-                  effectiveDuration,
-                  opt.value
-                );
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    disabled={isDisabled}
-                    onClick={() => {
-                      if (!isDisabled) setStatus(opt.value);
-                    }}
-                    className={`px-2.5 py-1.5 text-xs font-medium rounded-md border text-center transition-colors ${
-                      status === opt.value
-                        ? 'bg-blue-600 border-blue-600 text-white cursor-pointer'
-                        : isDisabled
-                        ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-60'
-                        : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
+              {statusOptions.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setStatus(opt.value)}
+                  className={`px-2.5 py-1.5 text-xs font-medium rounded-md border text-center transition-colors cursor-pointer ${
+                    status === opt.value
+                      ? 'bg-blue-600 border-blue-600 text-white'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -288,7 +289,7 @@ export const PostCallOutcomeModal: React.FC = () => {
         <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => setModalData(null)}
+            onClick={close}
             className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer"
           >
             Skip

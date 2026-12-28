@@ -86,19 +86,10 @@ export function formatCallStatusLabel(status?: CallStatus | null): string {
   return STATUS_LABELS[key] || key.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 }
 
-/**
- * For OUTGOING calls:
- * - duration > 0: only CONNECTED is selectable; all other statuses are disabled.
- * - duration === 0: CONNECTED is disabled; all other statuses are selectable.
- */
-export function isCallStatusOptionDisabled(
-  direction: CallDirection | string | undefined | null,
-  durationSeconds: number | undefined | null,
-  optionStatus: CallStatus
-): boolean {
-  if (direction !== 'OUTGOING') return false;
-  const duration = Number(durationSeconds) || 0;
-  return duration > 0 ? optionStatus !== 'CONNECTED' : optionStatus === 'CONNECTED';
+/** A call from the client has one outcome: missed when nobody picked up, connected when it was answered. */
+export function clientCallStatus(direction?: CallDirection | string | null): CallStatus | null {
+  if (direction === 'MISSED') return 'MISSED';
+  return direction === 'INCOMING' ? 'CONNECTED' : null;
 }
 
 function extractCallLogArray(res: unknown): CallLogDTO[] {
@@ -118,6 +109,10 @@ function isNotFoundError(err: any): boolean {
 }
 
 export const callLogsService = {
+  /** The lead with this number that this person can see, if any. Nothing is saved by this check. */
+  matchPhone: (phoneNumber: string): Promise<{ matched: boolean; leadId?: string; leadName?: string }> =>
+    axiosClient.post('/api/call-logs/match', { phoneNumber }),
+
   syncCallLog: (payload: SyncCallLogPayload): Promise<CallLogDTO> =>
     axiosClient.post('/api/call-logs/sync', payload),
 

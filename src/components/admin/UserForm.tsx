@@ -10,6 +10,7 @@ const CATEGORY_ROLES: string[] = LEAD_CATEGORIES.map((c) => c.role);
 const ACCESS = [
   { key: 'staff', label: 'Staff', note: 'Works on the leads of the categories you tick' },
   { key: 'support', label: 'Support staff', note: 'Works only on leads given to them by one staff member' },
+  { key: 'marketing', label: 'Marketing team', note: 'Has its own pages and sees no leads' },
   { key: 'admin', label: 'Admin', note: 'Sees and manages all leads' },
 ] as const;
 
@@ -52,14 +53,27 @@ export default function UserForm({
 }) {
   const [showPassword, setShowPassword] = useState(false);
   const roles = value.authorities || [];
-  const access = roles.includes(USER_ROLES.SUPPORT_STAFF) ? 'support' : roles.includes(USER_ROLES.ADMIN) ? 'admin' : 'staff';
+  const access = roles.includes(USER_ROLES.SUPPORT_STAFF)
+    ? 'support'
+    : roles.includes(USER_ROLES.ADMIN)
+      ? 'admin'
+      : roles.includes(USER_ROLES.MARKETING)
+        ? 'marketing'
+        : 'staff';
   const input = (bad?: string) => `h-10 w-full ${bad ? '!border-red-500' : ''}`;
 
   const pickAccess = (next: (typeof ACCESS)[number]['key']) => {
     if (next === access) return;
-    // Roles this form does not show are kept, except for support staff, who have only that one
-    const other = roles.filter((r) => !CATEGORY_ROLES.includes(r) && r !== USER_ROLES.ADMIN && r !== USER_ROLES.SUPPORT_STAFF);
-    onChange({ authorities: next === 'support' ? [USER_ROLES.SUPPORT_STAFF] : next === 'admin' ? [...other, USER_ROLES.ADMIN] : other });
+    // Roles this form does not show are kept, except for support staff and marketing, who have only that one
+    const shown: string[] = [...CATEGORY_ROLES, USER_ROLES.ADMIN, USER_ROLES.SUPPORT_STAFF, USER_ROLES.MARKETING];
+    const other = roles.filter((r) => !shown.includes(r));
+    const rolesOf = {
+      staff: other,
+      support: [USER_ROLES.SUPPORT_STAFF],
+      marketing: [USER_ROLES.MARKETING],
+      admin: [...other, USER_ROLES.ADMIN],
+    };
+    onChange({ authorities: rolesOf[next] });
   };
   const toggle = (role: string) => onChange({ authorities: roles.includes(role) ? roles.filter((r) => r !== role) : [...roles, role] });
 

@@ -117,11 +117,12 @@ export default function LeadsSheet() {
   }, [load]);
 
   useEffect(() => {
+    if (!admin) return; // The server gives the user list to admins only
     adminService
       .getUsers(0, 200)
       .then((u) => setStaff(toStaffList(u)))
       .catch(() => setStaff([]));
-  }, []);
+  }, [admin]);
 
   useEffect(() => {
     const reload = () => setWidths(readSheetWidths(login));

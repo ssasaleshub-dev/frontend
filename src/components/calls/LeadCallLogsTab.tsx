@@ -13,7 +13,6 @@ import callLogsService, {
   formatCallDuration,
   formatCallDirectionLabel,
   formatCallStatusLabel,
-  isCallStatusOptionDisabled,
   type CallLogDTO,
   type CallStatus,
 } from '../../services/api/callLogsService';
@@ -99,16 +98,8 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
 
   const startEdit = (log: CallLogDTO) => {
     if (!adminUser) return;
-    const isOutgoing = log.direction === 'OUTGOING';
-    const duration = Number(log.durationSeconds) || 0;
-    let initialStatus: CallStatus = log.status || 'CONNECTED';
-    if (isOutgoing && duration > 0) {
-      initialStatus = 'CONNECTED';
-    } else if (isOutgoing && duration <= 0 && initialStatus === 'CONNECTED') {
-      initialStatus = 'NOT_ANSWERED';
-    }
     setEditingId(log.id);
-    setEditStatus(initialStatus);
+    setEditStatus(log.status || 'CONNECTED');
     setEditNotes(log.notes || '');
   };
 
@@ -228,15 +219,7 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
                         className="px-2 py-1 text-xs bg-white border border-slate-300 rounded text-slate-800"
                       >
                         {EDIT_STATUS_OPTIONS.map((opt) => (
-                          <option
-                            key={opt.value}
-                            value={opt.value}
-                            disabled={isCallStatusOptionDisabled(
-                              log.direction,
-                              log.durationSeconds,
-                              opt.value
-                            )}
-                          >
+                          <option key={opt.value} value={opt.value}>
                             {opt.label}
                           </option>
                         ))}

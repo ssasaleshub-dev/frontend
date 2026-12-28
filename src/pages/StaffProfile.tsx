@@ -34,7 +34,7 @@ import { formatIndianTime, formatIndianDateTime } from '../utils/dateTimeUtils';
 
 export default function StaffProfile() {
   const { user, updateUserAvatar, updateUserProfile, logout } = useAuth();
-  const { showAlert } = useAlert();
+  const { showAlert, showConfirm } = useAlert();
   const navigate = useNavigate();
   const isAdmin = checkIsAdmin(user);
 
@@ -49,7 +49,7 @@ export default function StaffProfile() {
   // Edit Profile State
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [showPersonalInfo, setShowPersonalInfo] = useState(false);
-  const [showCallTracking, setShowCallTracking] = useState(false);
+  const [showCallTracking, setShowCallTracking] = useState(true);
   // Wide screens: left menu picks which section shows on the right
   const [section, setSection] = useState<string>('personal');
   const [isWide, setIsWide] = useState<boolean>(
@@ -114,8 +114,14 @@ export default function StaffProfile() {
   useEffect(() => {
     refreshCallTrackingState();
     const onUpdate = () => setOfflineQueues(callTrackingService.getOfflineQueueCounts());
+    // Back from the phone's settings
+    const onVisible = () => document.visibilityState === 'visible' && refreshCallTrackingState();
     window.addEventListener('ssa-call-logs-updated', onUpdate);
-    return () => window.removeEventListener('ssa-call-logs-updated', onUpdate);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('ssa-call-logs-updated', onUpdate);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   const handlePickRecordingFolder = async () => {
@@ -140,14 +146,25 @@ export default function StaffProfile() {
   };
 
   const handleRequestCallPermissions = async () => {
+    // Google Play asks for this notice before the call log permission
+    if ((await callTrackingService.getSettings()).needsCallLog) {
+      const agreed = await showConfirm({
+        title: 'Allow call tracking',
+        message:
+          'SSA CRM reads your call log when a call ends, also while the app is closed, to notice calls with your leads and ask you for the call status. Each new number is checked with the CRM server; only calls with leads are saved, with the call recording if one is found on the phone.',
+        confirmText: 'Agree',
+        cancelText: 'Not now',
+      });
+      if (!agreed) return;
+    }
     setRequestingCallPerms(true);
     try {
       const res = await callTrackingService.requestPermissions();
       await refreshCallTrackingState();
-      if (res.hasPhonePermission && res.hasAudioPermission) {
+      if (res.hasPhonePermission && res.hasAudioPermission && !res.needsCallLog) {
         showToast('Automatic call & recording detection enabled');
       } else if (res.hasPhonePermission) {
-        showToast('Call tracking enabled (select recording folder manually if needed)');
+        showToast(res.needsCallLog ? 'Allow Call logs in Android Settings to get incoming calls' : 'Call tracking enabled (select recording folder manually if needed)');
       } else {
         showAlert({
           title: 'Permissions Needed',
@@ -245,20 +262,7 @@ export default function StaffProfile() {
     window.addEventListener('ssa_attendance_updated', handleUpdate);
     window.addEventListener('app:pull-to-refresh', handleUpdate);
 
-    // Live background sync: check every 3s if not yet checked in, so phone approval updates immediately
-    const liveTimer = setInterval(() => {
-      attendanceService.getTodayAttendance(userId, true).then((rec) => {
-        if (rec && rec.checkInTime) {
-          setTodayRecord((prev) => {
-            if (!prev || !prev.checkInTime || prev.checkInTime !== rec.checkInTime) {
-              return rec;
-            }
-            return prev;
-          });
-        }
-      }).catch(() => {});
-    }, 3000);
-
+    // While a check-in waits for the phone, useBiometricAttendance asks the server itself and stops when it is done
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         loadAttendance(true);
@@ -272,7 +276,6 @@ export default function StaffProfile() {
       window.removeEventListener('app:pull-to-refresh', handleUpdate);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('focus', handleVisibility);
-      clearInterval(liveTimer);
     };
   }, [userId, isAdmin]);
 
@@ -865,14 +868,16 @@ export default function StaffProfile() {
                   <div style={{ minWidth: 0, flex: '1 1 200px' }}>
                     <b>Auto Call &amp; Recording Detection</b>
                     <small>
-                      {callSettings.hasPhonePermission && callSettings.hasAudioPermission
+                      {callSettings.hasPhonePermission && callSettings.hasAudioPermission && !callSettings.needsCallLog
                         ? 'Auto-detects calls & matches recordings by phone number'
+                        : callSettings.hasPhonePermission && callSettings.needsCallLog
+                        ? 'Allow Call logs to be asked about calls your leads make to you'
                         : callSettings.hasPhonePermission
                         ? 'Phone active · enable Audio access for auto-recording'
                         : 'Allow Phone & Audio access for automatic call & recording sync'}
                     </small>
                   </div>
-                  {callSettings.hasPhonePermission && callSettings.hasAudioPermission ? (
+                  {callSettings.hasPhonePermission && callSettings.hasAudioPermission && !callSettings.needsCallLog ? (
                     <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded">
                       Auto Active
                     </span>
@@ -888,6 +893,33 @@ export default function StaffProfile() {
                     </button>
                   )}
                 </div>
+
+                {callSettings.hasCallLogPermission && (
+                  <div className="row">
+                    <div style={{ minWidth: 0, flex: '1 1 200px' }}>
+                      <b>Popup After Call</b>
+                      <small>
+                        {callSettings.canShowPopup
+                          ? 'Opens by itself after a call with a lead. On Xiaomi, Oppo, Vivo and Realme also allow “Open new windows while running in the background”'
+                          : 'Allow “Display over other apps” to be asked right after the call. Without it you get a notification'}
+                      </small>
+                    </div>
+                    {callSettings.canShowPopup ? (
+                      <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded">
+                        Allowed
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="b"
+                        onClick={() => callTrackingService.openPopupSettings()}
+                        style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                      >
+                        Allow
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 <div className="row">
                   <div style={{ minWidth: 0, flex: '1 1 200px' }}>

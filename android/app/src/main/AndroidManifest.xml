@@ -30,6 +30,25 @@
 
         </activity>
 
+        <!-- CALL POPUP OFF: asks for the call status right after a call with a lead
+        <receiver
+            android:name="com.ssasaleshub.crm.CallEndReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.PHONE_STATE" />
+            </intent-filter>
+        </receiver>
+        <activity
+            android:name="com.ssasaleshub.crm.CallStatusActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/AppTheme.CallStatus"
+            android:windowSoftInputMode="adjustResize" />
+        -->
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -62,6 +81,10 @@
 
     <!-- SIM Call Tracking & Automatic Recording Detection Permissions -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- CALL POPUP OFF: calls from leads (needs the Call Log declaration in Play Console), and the popup opening by itself
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 

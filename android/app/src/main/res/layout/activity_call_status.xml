@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/call_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ScrollView
+        android:id="@+id/call_sheet"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="@drawable/call_sheet"
+        android:elevation="12dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/call_title"
+                        android:textColor="#0F172A"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/call_person"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="#64748B"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <ImageButton
+                    android:id="@+id/call_close"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="@null"
+                    android:contentDescription="@string/call_close"
+                    android:src="@drawable/call_close" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/call_box"
+                android:orientation="horizontal"
+                android:padding="12dp">
+
+                <TextView
+                    android:id="@+id/call_direction"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textColor="#1E293B"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/call_duration"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="#334155"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="@string/call_outcome"
+                android:textColor="#334155"
+                android:textSize="14sp" />
+
+            <LinearLayout style="@style/CallOptionRow">
+                <Button android:id="@+id/status_connected" style="@style/CallOption" android:text="@string/call_connected" />
+                <Button android:id="@+id/status_missed" style="@style/CallOption" android:text="@string/call_missed" />
+                <Button android:id="@+id/status_not_answered" style="@style/CallOption.End" android:text="@string/call_not_answered" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/call_more_options"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <LinearLayout style="@style/CallOptionRow">
+                    <Button android:id="@+id/status_busy" style="@style/CallOption" android:text="@string/call_busy" />
+                    <Button android:id="@+id/status_switched_off" style="@style/CallOption.End" android:text="@string/call_switched_off" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/CallOptionRow">
+                    <Button android:id="@+id/status_voicemail" style="@style/CallOption" android:text="@string/call_voicemail" />
+                    <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_marginStart="8dp" android:layout_weight="1" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:labelFor="@id/call_notes"
+                android:text="@string/call_notes"
+                android:textColor="#334155"
+                android:textSize="14sp" />
+
+            <EditText
+                android:id="@+id/call_notes"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/call_box_white"
+                android:gravity="top"
+                android:importantForAutofill="no"
+                android:inputType="textCapSentences|textMultiLine"
+                android:maxLength="4000"
+                android:maxLines="4"
+                android:minLines="2"
+                android:padding="12dp"
+                android:textColor="#0F172A"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/call_error"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/call_error"
+                android:textColor="#B91C1C"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:gravity="end"
+                android:orientation="horizontal">
+
+                <Button android:id="@+id/call_skip" style="@style/CallButton" android:text="@string/call_skip" />
+                <Button
+                    android:id="@+id/call_save"
+                    style="@style/CallButton"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/call_save"
+                    android:text="@string/call_save"
+                    android:textColor="#FFFFFF" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>

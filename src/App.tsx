@@ -6,13 +6,14 @@ import { AlertProvider } from './context/AlertContext';
 import ProtectedRoute from './components/common/ProtectedRoute';
 import AppPageLoader from './components/common/AppPageLoader';
 import Layout from './components/Layout';
+import MarketingHome from './components/MarketingHome';
 import AdminRoute from './components/common/AdminRoute';
 import pushNotificationService from './services/pushNotificationService';
 import callTrackingService from './services/callTrackingService';
 import PostCallOutcomeModal from './components/calls/PostCallOutcomeModal';
 import ReminderAlertModal from './components/ReminderAlertModal';
 import { useAuth } from './context/AuthContext';
-import { isAdmin as checkIsAdmin } from './utils/rbac';
+import { isAdmin as checkIsAdmin, isMarketing } from './utils/rbac';
 import { loadUserSettings, saveUserSetting, stopUserSettingsSync, userSettingsLoaded } from './services/userSettings';
 import { applyServerAppearance, hasLocalAppearance, persistAppearance, resetAppearanceLocal } from './theme/appTheme';
 import { hasLocalPrefs, importPrefs } from './components/board/boardEngine';
@@ -69,6 +70,12 @@ const TermsOfService = lazyPage(() => import('./pages/TermsOfService'));
 /** The Campaigns page is for the web only: the Android app has no menu for it, and an old link opens Home. */
 function CampaignsRoute() {
   return Capacitor.isNativePlatform() ? <Navigate to="/" replace /> : <Campaigns />;
+}
+
+/** The marketing team has its own pages; everybody else gets the CRM. */
+function Home() {
+  const { user } = useAuth();
+  return isMarketing(user) ? <MarketingHome /> : <Layout />;
 }
 
 /** The attendance roster is for admins; staff have their attendance on the Profile page. */
@@ -448,7 +455,7 @@ export default function App() {
               path="/"
               element={
                 <ProtectedRoute>
-                  <Layout />
+                  <Home />
                 </ProtectedRoute>
               }
             >

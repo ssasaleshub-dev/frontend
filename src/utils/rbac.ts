@@ -41,6 +41,19 @@ export const isSuperAdmin = (user: User | null | undefined): boolean => {
 export const isSupportStaff = (user: User | null | undefined): boolean =>
   Boolean(user?.authorities?.includes(USER_ROLES.SUPPORT_STAFF)) && !isAdmin(user);
 
+/** The digital marketing team: their own pages, no leads. */
+export const isMarketing = (user: User | null | undefined): boolean =>
+  Boolean(user?.authorities?.includes(USER_ROLES.MARKETING)) && !isAdmin(user);
+
+/** The same, right after signing in: the token is there before the account is. */
+export const isMarketingToken = (token: string | null): boolean => {
+  try {
+    return atob((token || '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/')).includes(USER_ROLES.MARKETING);
+  } catch {
+    return false;
+  }
+};
+
 /** Lead categories held by a list of roles, in the order shown everywhere. */
 export const categoriesOfRoles = (roles: readonly string[] | undefined): LeadCategory[] =>
   LEAD_CATEGORIES.filter((c) => roles?.includes(c.role));
@@ -92,6 +105,15 @@ export const getRoleBadgeInfo = (user: User | null | undefined): RoleBadgeInfo =
       displayText: 'Support Staff',
       badgeClass: 'text-[#1c1c1e] font-medium',
       deskTitle: 'Support Staff',
+    };
+  }
+  if (isMarketing(user)) {
+    return {
+      label: 'Marketing team',
+      emoji: '',
+      displayText: 'Marketing team',
+      badgeClass: 'text-[#1c1c1e] font-medium',
+      deskTitle: 'Marketing team',
     };
   }
   const labels = categoriesOfRoles(user?.authorities).map((c) => c.label);

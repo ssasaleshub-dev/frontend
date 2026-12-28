@@ -15,6 +15,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.CallLog;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.telephony.PhoneStateListener;
 import android.telephony.TelephonyCallback;
 import android.telephony.TelephonyManager;
@@ -23,6 +24,7 @@ import androidx.activity.result.ActivityResult;
 import androidx.annotation.RequiresApi;
 import androidx.core.content.ContextCompat;
 import androidx.documentfile.provider.DocumentFile;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -32,6 +34,7 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import com.getcapacitor.util.PermissionHelper;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.text.SimpleDateFormat;
@@ -47,22 +50,26 @@ import java.util.concurrent.Executors;
     name = "CallTrackingPlugin",
     permissions = {
         @Permission(strings = { Manifest.permission.READ_PHONE_STATE }, alias = "phoneState"),
+        @Permission(strings = { Manifest.permission.READ_CALL_LOG }, alias = "callLog"),
         @Permission(strings = { Manifest.permission.READ_MEDIA_AUDIO }, alias = "audioMedia"),
         @Permission(strings = { Manifest.permission.READ_EXTERNAL_STORAGE }, alias = "legacyStorage")
     }
 )
 public class CallTrackingPlugin extends Plugin {
 
-    private static final String PREFS_NAME = "ssa_call_tracking_prefs";
+    static final String PREFS_NAME = "ssa_call_tracking_prefs";
     private static final String KEY_FOLDER_URI = "recording_folder_uri";
     private static final String KEY_FOLDER_NAME = "recording_folder_name";
     private static final String KEY_LAST_PROCESSED_CALL_ID = "last_processed_call_id";
     private static final String KEY_PENDING_CALL_JSON = "pending_call_ended_json";
-    private static final String KEY_ACTIVE_LEAD_ID = "active_lead_id";
-    private static final String KEY_ACTIVE_LEAD_PHONE = "active_lead_phone";
-    private static final String KEY_ACTIVE_LEAD_STARTED_MS = "active_lead_started_ms";
+    static final String KEY_ACTIVE_LEAD_ID = "active_lead_id";
+    static final String KEY_ACTIVE_LEAD_PHONE = "active_lead_phone";
+    static final String KEY_ACTIVE_LEAD_STARTED_MS = "active_lead_started_ms";
+    static final String KEY_CALL_LOG_SINCE_MS = "call_log_since_ms";
 
     private static final long MAX_RECORDING_BYTES = 25L * 1024L * 1024L;
+    /** A call that starts later than this after staff tapped Call is another call. */
+    private static final long DIAL_WITHIN_MS = 5L * 60L * 1000L;
 
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -70,6 +77,7 @@ public class CallTrackingPlugin extends Plugin {
     private boolean listenerStarted = false;
     private int lastCallState = TelephonyManager.CALL_STATE_IDLE;
     private long activeCallStateStartMs = 0L;
+    private boolean activeCallIncoming = false;
 
     private TelephonyCallback telephonyCallback;
     @SuppressWarnings("deprecation")
@@ -94,7 +102,23 @@ public class CallTrackingPlugin extends Plugin {
     }
 
     private boolean hasCallLogPermission() {
-        return false;
+        return ContextCompat.checkSelfPermission(getContext(), Manifest.permission.READ_CALL_LOG)
+            == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** The call log still has to be allowed. Never asked for in an app version that has no READ_CALL_LOG in its manifest. */
+    private boolean needsCallLog() {
+        return !hasCallLogPermission() && PermissionHelper.hasDefinedPermission(getContext(), Manifest.permission.READ_CALL_LOG);
+    }
+
+    /** Calls made before the call log was allowed are never read. */
+    private long callLogSinceMs() {
+        long since = prefs().getLong(KEY_CALL_LOG_SINCE_MS, 0L);
+        if (since == 0L) {
+            since = System.currentTimeMillis();
+            prefs().edit().putLong(KEY_CALL_LOG_SINCE_MS, since).apply();
+        }
+        return since;
     }
 
     @PluginMethod
@@ -120,31 +144,61 @@ public class CallTrackingPlugin extends Plugin {
         ret.put("folderName", folderName);
         ret.put("hasPhonePermission", hasPhonePermission());
         ret.put("hasAudioPermission", hasAudioPermission());
-        ret.put("hasCallLogPermission", false);
+        ret.put("hasCallLogPermission", hasCallLogPermission());
+        ret.put("needsCallLog", needsCallLog());
+        ret.put("canShowPopup", Settings.canDrawOverlays(getContext()));
         ret.put("listenerStarted", listenerStarted);
         call.resolve(ret);
     }
 
+    /** The popup after a call works while the app is closed, so it needs the sign-in here too. No token: signed out. */
+    @PluginMethod
+    public void setSession(PluginCall call) {
+        CallPopup.saveSession(getContext(), call.getString("token"), call.getString("baseUrl"));
+        call.resolve();
+    }
+
+    /** The app asks for this call's status itself, unless the popup already did. */
+    @PluginMethod
+    public void takeCall(PluginCall call) {
+        String deviceCallId = call.getString("deviceCallId", "");
+        ioExecutor.execute(() -> call.resolve(new JSObject().put("ok", CallPopup.takeForApp(getContext(), deviceCallId))));
+    }
+
+    /** Opens the phone setting "Display over other apps" for this app. */
+    @PluginMethod
+    public void openPopupSettings(PluginCall call) {
+        Uri app = Uri.fromParts("package", getContext().getPackageName(), null);
+        try {
+            getActivity().startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, app));
+        } catch (Exception e) {
+            getActivity().startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app));
+        }
+        call.resolve();
+    }
+
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        CallPopup.appVisible = true;
+    }
+
+    @Override
+    protected void handleOnPause() {
+        super.handleOnPause();
+        CallPopup.appVisible = false;
+    }
+
     @PluginMethod
     public void requestCallPermissions(PluginCall call) {
-        boolean phoneOk = hasPhonePermission();
-        boolean audioOk = hasAudioPermission();
-        if (phoneOk && audioOk) {
-            startPhoneListenerInternal();
-            JSObject ret = new JSObject();
-            ret.put("hasPhonePermission", true);
-            ret.put("hasAudioPermission", true);
-            ret.put("hasCallLogPermission", false);
-            call.resolve(ret);
-            return;
-        }
-        String audioAlias = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? "audioMedia" : "legacyStorage";
-        if (!phoneOk && !audioOk) {
-            requestPermissionForAliases(new String[] { "phoneState", audioAlias }, call, "onPermissionsResult");
-        } else if (!phoneOk) {
-            requestPermissionForAlias("phoneState", call, "onPermissionsResult");
+        List<String> missing = new ArrayList<>();
+        if (!hasPhonePermission()) missing.add("phoneState");
+        if (needsCallLog()) missing.add("callLog");
+        if (!hasAudioPermission()) missing.add(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? "audioMedia" : "legacyStorage");
+        if (missing.isEmpty()) {
+            onPermissionsResult(call);
         } else {
-            requestPermissionForAlias(audioAlias, call, "onPermissionsResult");
+            requestPermissionForAliases(missing.toArray(new String[0]), call, "onPermissionsResult");
         }
     }
 
@@ -158,10 +212,14 @@ public class CallTrackingPlugin extends Plugin {
         if (phoneOk) {
             startPhoneListenerInternal();
         }
+        if (hasCallLogPermission()) {
+            callLogSinceMs();
+        }
         JSObject ret = new JSObject();
         ret.put("hasPhonePermission", phoneOk);
         ret.put("hasAudioPermission", audioOk);
-        ret.put("hasCallLogPermission", false);
+        ret.put("hasCallLogPermission", hasCallLogPermission());
+        ret.put("needsCallLog", needsCallLog());
         call.resolve(ret);
     }
 
@@ -309,13 +367,63 @@ public class CallTrackingPlugin extends Plugin {
     @PluginMethod
     public void checkRecentCallLog(PluginCall call) {
         ioExecutor.execute(() -> {
-            JSObject detected = queryLatestUnprocessedCall(false);
+            JSObject detected = queryLatestUnprocessedCall();
             if (detected == null) {
                 call.resolve(new JSObject().put("found", false));
                 return;
             }
             detected.put("found", true);
             call.resolve(detected);
+        });
+    }
+
+    /** Finished calls of the last day (oldest first), also the ones made or received while the app was closed. */
+    @PluginMethod
+    public void getRecentCalls(PluginCall call) {
+        ioExecutor.execute(() -> {
+            List<JSObject> found = new ArrayList<>();
+            if (hasCallLogPermission()) {
+                long now = System.currentTimeMillis();
+                long since = Math.max(callLogSinceMs(), now - 24L * 60L * 60L * 1000L);
+                SharedPreferences p = prefs();
+                String activeLeadId = p.getString(KEY_ACTIVE_LEAD_ID, null);
+                String activeLeadPhone = p.getString(KEY_ACTIVE_LEAD_PHONE, null);
+                long activeStartedMs = p.getLong(KEY_ACTIVE_LEAD_STARTED_MS, 0L);
+                String[] projection = new String[] {
+                    CallLog.Calls._ID,
+                    CallLog.Calls.NUMBER,
+                    CallLog.Calls.TYPE,
+                    CallLog.Calls.DATE,
+                    CallLog.Calls.DURATION
+                };
+                try (Cursor cursor = getContext().getContentResolver().query(
+                    CallLog.Calls.CONTENT_URI,
+                    projection,
+                    CallLog.Calls.DATE + " >= ?",
+                    new String[] { String.valueOf(since) },
+                    CallLog.Calls.DATE + " DESC"
+                )) {
+                    while (cursor != null && cursor.moveToNext() && found.size() < 50) {
+                        String number = cursor.getString(1);
+                        long dateMs = cursor.getLong(3);
+                        long durationSec = cursor.getLong(4);
+                        boolean fromApp = activeStartedMs > 0 && dateMs >= activeStartedMs - 60_000L && phonesMatch(number, activeLeadPhone);
+                        found.add(0, buildCallPayload(
+                            callId(cursor.getString(0), dateMs),
+                            fromApp ? activeLeadId : null,
+                            number,
+                            mapCallType(cursor.getInt(2)),
+                            durationSec,
+                            dateMs,
+                            dateMs + durationSec * 1000L
+                        ));
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            JSArray calls = new JSArray();
+            for (JSObject one : found) calls.put(one);
+            call.resolve(new JSObject().put("calls", calls));
         });
     }
 
@@ -613,6 +721,7 @@ public class CallTrackingPlugin extends Plugin {
         if (newState == TelephonyManager.CALL_STATE_OFFHOOK || newState == TelephonyManager.CALL_STATE_RINGING) {
             if (lastCallState == TelephonyManager.CALL_STATE_IDLE) {
                 activeCallStateStartMs = System.currentTimeMillis();
+                activeCallIncoming = newState == TelephonyManager.CALL_STATE_RINGING;
             }
             lastCallState = newState;
             return;
@@ -621,21 +730,41 @@ public class CallTrackingPlugin extends Plugin {
         if (newState == TelephonyManager.CALL_STATE_IDLE &&
             (lastCallState == TelephonyManager.CALL_STATE_OFFHOOK || lastCallState == TelephonyManager.CALL_STATE_RINGING)) {
             lastCallState = TelephonyManager.CALL_STATE_IDLE;
+            JSObject callFromApp = hasCallLogPermission() ? null : takeCallFromApp();
 
             // Delay slightly so Android writes the finished call entry to CallLog.Calls
-            mainHandler.postDelayed(() -> ioExecutor.execute(() -> {
-                JSObject payload = queryLatestUnprocessedCall(true);
+            Runnable look = () -> ioExecutor.execute(() -> {
+                // Behind another screen the popup asks, and the app looks again when it is opened
+                if (hasCallLogPermission() && !CallPopup.appVisible) return;
+                JSObject payload = callFromApp != null ? callFromApp : queryLatestUnprocessedCall();
                 if (payload != null) {
                     prefs().edit().putString(KEY_PENDING_CALL_JSON, payload.toString()).apply();
                     notifyListeners("callEnded", payload, true);
                 }
-            }), 1500L);
+            });
+            mainHandler.postDelayed(look, 1500L);
+            // Slow phones write it later. A call that was already asked about is not asked again
+            if (hasCallLogPermission()) mainHandler.postDelayed(look, 4500L);
         } else {
             lastCallState = newState;
         }
     }
 
-    private JSObject queryLatestUnprocessedCall(boolean fallbackToActiveContext) {
+    /** Without the call log only a call that staff start from the app is known. One tap on Call is one call: the next one may be private. */
+    private JSObject takeCallFromApp() {
+        SharedPreferences p = prefs();
+        String leadId = p.getString(KEY_ACTIVE_LEAD_ID, null);
+        String phone = p.getString(KEY_ACTIVE_LEAD_PHONE, null);
+        long tappedMs = p.getLong(KEY_ACTIVE_LEAD_STARTED_MS, 0L);
+        long startMs = activeCallStateStartMs;
+        if (activeCallIncoming || tappedMs == 0L || startMs - tappedMs > DIAL_WITHIN_MS || phone == null || phone.isBlank()) return null;
+
+        p.edit().remove(KEY_ACTIVE_LEAD_ID).remove(KEY_ACTIVE_LEAD_PHONE).remove(KEY_ACTIVE_LEAD_STARTED_MS).apply();
+        long endMs = System.currentTimeMillis();
+        return buildCallPayload("android-fallback-" + startMs, leadId, phone, "OUTGOING", Math.max(1L, (endMs - startMs) / 1000L), startMs, endMs);
+    }
+
+    private JSObject queryLatestUnprocessedCall() {
         long now = System.currentTimeMillis();
         SharedPreferences p = prefs();
         String lastProcessedId = p.getString(KEY_LAST_PROCESSED_CALL_ID, "");
@@ -673,9 +802,9 @@ public class CallTrackingPlugin extends Plugin {
 
                         long endedMs = dateMs + (durationSec * 1000L);
                         boolean recentEnough = (now - endedMs) <= 5L * 60L * 1000L || (now - dateMs) <= 5L * 60L * 1000L;
-                        String deviceCallId = "android-call-" + rowId;
+                        String deviceCallId = callId(rowId, dateMs);
 
-                        if (recentEnough && !deviceCallId.equals(lastProcessedId)) {
+                        if (recentEnough && dateMs >= callLogSinceMs() && !deviceCallId.equals(lastProcessedId)) {
                             String direction = mapCallType(type);
                             String matchedLeadId = null;
                             if (activeContextFresh && phonesMatch(number, activeLeadPhone)) {
@@ -693,17 +822,6 @@ public class CallTrackingPlugin extends Plugin {
                 if (cursor != null) {
                     cursor.close();
                 }
-            }
-        }
-
-        // Fallback if READ_CALL_LOG wasn't granted but we tracked an active outgoing lead call
-        if (fallbackToActiveContext && activeContextFresh && activeLeadPhone != null && !activeLeadPhone.isBlank()) {
-            long startMs = activeCallStateStartMs > 0 ? activeCallStateStartMs : activeLeadStartedMs;
-            long durationSec = Math.max(0L, (now - startMs) / 1000L);
-            String deviceCallId = "android-fallback-" + startMs;
-            if (!deviceCallId.equals(lastProcessedId)) {
-                p.edit().putString(KEY_LAST_PROCESSED_CALL_ID, deviceCallId).apply();
-                return buildCallPayload(deviceCallId, activeLeadId, activeLeadPhone, "OUTGOING", durationSec, startMs, now);
             }
         }
 
@@ -734,25 +852,30 @@ public class CallTrackingPlugin extends Plugin {
         return obj;
     }
 
-    private String mapCallType(int type) {
-        if (type == CallLog.Calls.INCOMING_TYPE) return "INCOMING";
-        if (type == CallLog.Calls.MISSED_TYPE || type == CallLog.Calls.REJECTED_TYPE) return "MISSED";
-        return "OUTGOING";
+    /** The phone's own row number starts again on a new or reset phone, so the start time is part of the id. */
+    static String callId(String rowId, long startedMs) {
+        return "android-call-" + rowId + "-" + startedMs;
     }
 
-    private String toIsoString(long ms) {
+    static String mapCallType(int type) {
+        if (type == CallLog.Calls.OUTGOING_TYPE) return "OUTGOING";
+        if (type == CallLog.Calls.INCOMING_TYPE || type == CallLog.Calls.ANSWERED_EXTERNALLY_TYPE) return "INCOMING";
+        return "MISSED";
+    }
+
+    static String toIsoString(long ms) {
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
         sdf.setTimeZone(TimeZone.getTimeZone("UTC"));
         return sdf.format(new Date(ms));
     }
 
-    private boolean phonesMatch(String a, String b) {
+    static boolean phonesMatch(String a, String b) {
         String da = normalizeLastDigits(a, 7);
         String db = normalizeLastDigits(b, 7);
         return da.length() >= 7 && db.length() >= 7 && da.equals(db);
     }
 
-    private String digitsOnly(String input) {
+    private static String digitsOnly(String input) {
         if (input == null) return "";
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < input.length(); i++) {
@@ -762,7 +885,7 @@ public class CallTrackingPlugin extends Plugin {
         return sb.toString();
     }
 
-    private String normalizeLastDigits(String input, int count) {
+    private static String normalizeLastDigits(String input, int count) {
         String d = digitsOnly(input);
         if (d.length() <= count) return d;
         return d.substring(d.length() - count);

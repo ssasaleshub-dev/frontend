@@ -1057,6 +1057,8 @@ html[data-mode="dark"] .app-sidebar .text-\[\#8e8e93\], html[data-mode="dark"] .
 
 /* Phones have no side panel, so the Tinted style colours the top bar instead */
 @media (max-width: 767px) {
+  /* Off-screen panel: its shadow showed as a grey shade on the left edge */
+  .app-sidebar { display: none; }
   html[data-sidebar="tinted"] .app-topbar {
     background:
       linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 60%),

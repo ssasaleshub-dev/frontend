@@ -12,6 +12,12 @@ export const API_ENV_CONFIG = {
   base: import.meta.env.VITE_API_BASE_URL,
 };
 
+/**
+ * The Android app talks to the website address (Cloudflare), which answers on IPv4 and IPv6. The server’s own
+ * address does not answer on IPv6, so phones that try IPv6 first waited a long time before anything loaded.
+ */
+export const APP_SERVER_URL = 'https://ssasaleshub.cloud/';
+
 export const API_BASE_URL: string = (() => {
   const browserBase = API_ENV_CONFIG.base;
 
@@ -23,11 +29,11 @@ export const API_BASE_URL: string = (() => {
     const target =
       APP_ENV === 'local' || APP_ENV === 'development'
         ? API_ENV_CONFIG.local
-        : API_ENV_CONFIG.prod;
+        : APP_SERVER_URL;
     if (target && !target.includes('localhost') && !target.includes('127.0.0.1')) {
       return target;
     }
-    return API_ENV_CONFIG.prod || 'https://srv2054834.hstgr.cloud/prod/';
+    return APP_SERVER_URL;
   }
 
   return '';
@@ -96,6 +102,7 @@ export const USER_ROLES = {
   ADMIN: 'ROLE_ADMIN',
   SUPER_ADMIN: 'ROLE_SUPER_ADMIN',
   SUPPORT_STAFF: 'ROLE_SUPPORT_STAFF',
+  MARKETING: 'ROLE_MARKETING',
   WORK_VISA_COUNSELOR: 'ROLE_WORK_VISA',
   STUDY_VISA_COUNSELOR: 'ROLE_STUDY_VISA',
   DOMESTIC_COLLEGE_ADMISSION: 'ROLE_DOMESTIC_COLLEGE_ADMISSION',

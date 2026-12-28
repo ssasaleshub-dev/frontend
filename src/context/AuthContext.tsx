@@ -1,6 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, useRef, type ReactNode } from 'react';
 import authService from '../services/api/authService';
 import pushNotificationService from '../services/pushNotificationService';
+import { signedOutOfApp, watchUserActivity } from '../services/userActivity';
+// CALL POPUP OFF
+// import callTrackingService from '../services/callTrackingService';
 import { holdBackgroundWork } from '../firstPage';
 import type { User, AuthContextType } from '../types';
 
@@ -11,6 +14,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [user, setUser] = useState<User | null>(() => authService.getUser());
   const [loading, setLoading] = useState<boolean>(false);
   const hasFetchedRef = useRef<boolean>(false);
+
+  // CALL POPUP OFF
+  // useEffect(() => callTrackingService.syncSession(), [token]);
+
+  useEffect(() => (token ? watchUserActivity() : undefined), [token]);
 
   useEffect(() => {
     if (token && !hasFetchedRef.current) {
@@ -66,6 +74,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     try {
       pushNotificationService.unregisterTokenOnLogout(user?.login);
     } catch {}
+    signedOutOfApp();
     authService.logout();
     hasFetchedRef.current = false;
     setToken(null);

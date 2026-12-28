@@ -7,6 +7,7 @@
  */
 
 import { Capacitor } from '@capacitor/core';
+import { APP_SERVER_URL } from '../../config/constants';
 import notificationBannerService from '../banner/notificationBannerService';
 import reminderNotificationService from '../reminderNotificationService';
 import { dispatchReminderAlertModal, isReminderNotificationType } from '../reminderAlertService';
@@ -45,7 +46,7 @@ class NotificationWebSocket {
     if (envUrl) {
       this.url = envUrl;
     } else if (Capacitor.isNativePlatform()) {
-      this.url = 'wss://srv2054834.hstgr.cloud/prod/ws/notifications';
+      this.url = `${APP_SERVER_URL.replace(/^http/, 'ws')}ws/notifications`;
     } else if (typeof window !== 'undefined') {
       const isHttps = window.location.protocol === 'https:';
       const wsProtocol = isHttps ? 'wss:' : 'ws:';

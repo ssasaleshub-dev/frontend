@@ -2803,7 +2803,7 @@ export default function Leads() {
                   className={`tab ${statusFilter === s.value ? 'on' : ''}`}
                   onClick={() => pickStage(s.value)}
                 >
-                  {s.label}<i>{s.count}</i>
+                  {s.label}<i>{s.count || (partOnly && needsAll ? '…' : 0)}</i>
                 </button>
               ))}
             </div>
@@ -2871,7 +2871,7 @@ export default function Leads() {
             </div>
           )}
           <div id="ls">
-            {loading && (rawLeads.length === 0 || (partOnly && needsAll && displayedMobileLeads.length === 0)) ? (
+            {(loading && rawLeads.length === 0) || (partOnly && needsAll && !error && displayedMobileLeads.length === 0) ? (
               <LeadsMobileSkeleton count={8} />
             ) : error && displayedMobileLeads.length === 0 ? null : displayedMobileLeads.length === 0 ? (
               <div className="em">

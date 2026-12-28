@@ -51,7 +51,7 @@ const UserAvatar: React.FC<{ person?: Partial<StaffPerson>; name: string; size?:
       <i
         aria-hidden="true"
         style={{ ...box, fontSize: size * 0.42 }}
-        className="grid shrink-0 place-items-center rounded-full bg-slate-900 font-bold not-italic text-white"
+        className="inline-flex shrink-0 items-center justify-center rounded-full bg-slate-900 font-bold not-italic text-white"
       >
         {initials(name)}
       </i>

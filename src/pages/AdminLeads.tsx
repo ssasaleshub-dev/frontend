@@ -19,7 +19,7 @@ import { CANONICAL_LEAD_STATUSES, visaTypeLabel } from '../config/constants';
 import { encryptLeadId } from '../utils/leadIdCrypto';
 import { leadNo } from '../utils/leadNumber';
 import { leadListState } from '../utils/leadListState';
-import { toISTDateKey } from '../utils/dateTimeUtils';
+import { timeAgo as ago, toISTDateKey } from '../utils/dateTimeUtils';
 import type { Lead } from '../types';
 import UserAvatar from '../components/UserAvatar';
 import PersonPicker from '../components/leads/PersonPicker';
@@ -94,21 +94,6 @@ const stageLabel = (status?: string) => {
   return CANONICAL_LEAD_STATUSES.find((x) => x.value === s)?.label || s;
 };
 const whenOf = (lead: Lead): string => lead.createdTime || (lead as any).createdAt || '';
-
-// "51 minutes ago", "3 hours ago", "2 days ago", then a plain date
-const ago = (iso: string) => {
-  const t = new Date(iso).getTime();
-  if (!iso || Number.isNaN(t)) return '';
-  const sec = Math.max(0, Math.round((Date.now() - t) / 1000));
-  if (sec < 60) return 'just now';
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min} minute${min === 1 ? '' : 's'} ago`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr} hour${hr === 1 ? '' : 's'} ago`;
-  const day = Math.floor(hr / 24);
-  if (day < 30) return `${day} day${day === 1 ? '' : 's'} ago`;
-  return new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-};
 
 const exact = (iso: string) => {
   const d = new Date(iso);

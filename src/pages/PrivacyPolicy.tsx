@@ -22,7 +22,7 @@ export default function PrivacyPolicy() {
             <h1 className="text-2xl sm:text-3xl font-bold">Privacy Policy for SSA CRM</h1>
           </div>
           <p className="text-slate-400 text-sm mt-2">
-            Effective Date: November 2, 2026 | Last Updated: November 2, 2026
+            Effective Date: November 2, 2026 | Last Updated: December 28, 2026
           </p>
         </div>
 
@@ -46,13 +46,18 @@ export default function PrivacyPolicy() {
                 <strong>Candidate & Lead Data:</strong> Information regarding client inquiries, visa applications, contact information, education, and consultation notes entered into the CRM by authorized staff.
               </li>
               <li>
-                <strong>Device & Usage Data:</strong> Device model, operating system version, and unique Firebase Cloud Messaging (FCM) device registration tokens used strictly for sending operational push alerts.
+                <strong>Device & Usage Data:</strong> Device model, operating system version, the installed app version, the date and time you last used SSA CRM, and unique Firebase Cloud Messaging (FCM) device registration tokens used strictly for sending operational push alerts. Your administrators can see your app version and when you last used SSA CRM.
               </li>
               <li>
                 <strong>App Permissions:</strong>
                 <ul className="list-circle pl-5 mt-1 space-y-1">
                   <li><strong>Notifications (POST_NOTIFICATIONS):</strong> Used to deliver timely calendar reminders, lead updates, and team alerts.</li>
                   <li><strong>Network Access (INTERNET / ACCESS_NETWORK_STATE):</strong> Required to synchronize CRM records securely with the central database.</li>
+                  {/* CALL POPUP OFF
+                  <li><strong>Phone and Call Log (READ_PHONE_STATE / READ_CALL_LOG, Android, optional):</strong> Used to notice calls between signed-in staff and leads, including calls made while the app is closed, and to ask for the call status. The call log is read when a call ends and when the app is opened. The phone number of each new call is checked with our server; only calls with a lead are saved (number, direction, time, duration, call status and notes). Other calls are not stored.</li>
+                  <li><strong>Display Over Other Apps (SYSTEM_ALERT_WINDOW, Android, optional):</strong> Used only to open the call status form right after a call with a lead. Without it the app shows a notification instead.</li>
+                  */}
+                  <li><strong>Audio Files (READ_MEDIA_AUDIO / READ_EXTERNAL_STORAGE, Android, optional):</strong> Used to find the phone&apos;s own recording of a call with a lead and attach it to that lead. The app does not record calls itself.</li>
                 </ul>
               </li>
             </ul>
