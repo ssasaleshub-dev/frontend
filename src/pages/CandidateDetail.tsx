@@ -7,6 +7,7 @@ import DocumentTypeSelect from '../components/common/DocumentTypeSelect';
 import LeadCallLogsTab from '../components/calls/LeadCallLogsTab';
 import callLogsService from '../services/api/callLogsService';
 import callTrackingService from '../services/callTrackingService';
+import { useCallTexts } from '../hooks/useCallTexts';
 import {
   ChevronLeft,
   ChevronDown,
@@ -162,6 +163,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
     draftsRef.current[String(resolvedLeadId)] = newNote;
   }, [newNote, resolvedLeadId, draftsRef]);
   const [notesHistory, setNotesHistory] = useState<RemarkEntry[]>([]);
+  const callTexts = useCallTexts(resolvedLeadId);
   const [activeSection, setActiveSection] = useState<'info' | 'followups' | 'payments' | 'eligibility' | 'form' | 'attribution' | 'notes' | 'activity' | 'emails' | 'calls' | 'documents' | 'lead-info'>(openViewRef.current || 'info');
   const [callLogsCount, setCallLogsCount] = useState<number>(0);
   const [copiedMetaId, setCopiedMetaId] = useState<string | null>(null);
@@ -2164,6 +2166,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
           myLogin={currentUser?.login}
           lead={lead}
           notesHistory={notesHistory}
+          callTexts={callTexts}
           activities={activities}
           availableStaff={availableStaff}
           support={support}
@@ -2452,7 +2455,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
                 }}
               >
                 <span>Notes</span>
-                <small>{notesHistory.filter((n) => !isFormNote(n)).length}</small>
+                <small>{notesHistory.filter((n) => !isFormNote(n)).length + callTexts.length}</small>
               </a>
               <a
                 className={activeSection === 'activity' ? 'on' : ''}
@@ -2608,7 +2611,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
                     </div>
                   </div>
                   <div className="px-5 py-1">
-                    <LeadNotes notes={notesHistory} onDelete={handleDeleteRemark} />
+                    <LeadNotes notes={notesHistory} calls={callTexts} onDelete={handleDeleteRemark} />
                   </div>
                 </section>
               ) : activeRelatedView === 'activity' ? (
@@ -3192,7 +3195,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
                   </div>
                 </div>
                 <div className="px-5 py-1">
-                  <LeadNotes notes={notesHistory} onDelete={handleDeleteRemark} />
+                  <LeadNotes notes={notesHistory} calls={callTexts} onDelete={handleDeleteRemark} />
                 </div>
               </section>
               )}
