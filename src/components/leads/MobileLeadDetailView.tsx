@@ -702,7 +702,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
             </div>
           </div>
           <div style={{ padding: '4px 18px' }}>
-            <LeadNotes notes={notesHistory} calls={callText.texts} onDelete={handleDeleteRemark} />
+            <LeadNotes notes={notesHistory} calls={callText} onDelete={handleDeleteRemark} />
           </div>
         </section>
       </div>

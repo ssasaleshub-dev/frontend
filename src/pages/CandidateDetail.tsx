@@ -2612,7 +2612,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
                     </div>
                   </div>
                   <div className="px-5 py-1">
-                    <LeadNotes notes={notesHistory} calls={callTexts} onDelete={handleDeleteRemark} />
+                    <LeadNotes notes={notesHistory} calls={callText} onDelete={handleDeleteRemark} />
                   </div>
                 </section>
               ) : activeRelatedView === 'activity' ? (
@@ -3197,7 +3197,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
                   </div>
                 </div>
                 <div className="px-5 py-1">
-                  <LeadNotes notes={notesHistory} calls={callTexts} onDelete={handleDeleteRemark} />
+                  <LeadNotes notes={notesHistory} calls={callText} onDelete={handleDeleteRemark} />
                 </div>
               </section>
               )}

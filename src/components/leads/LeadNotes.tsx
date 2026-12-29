@@ -1,30 +1,115 @@
 import React, { useState } from 'react';
-import { ChevronDown, Trash2 } from 'lucide-react';
-import type { CallText } from '../../hooks/useCallTexts';
+import { ChevronDown, Edit3, Trash2 } from 'lucide-react';
+import { useAlert } from '../../context/AlertContext';
+import type { CallText, CallTexts } from '../../hooks/useCallTexts';
 import { lastCallResult } from '../../utils/callResult';
 import { formatIndianDateTime } from '../../utils/dateTimeUtils';
 import { isFormNote, type RemarkEntry } from '../../utils/remarks';
 
 const CALL_TAG = /^\[call outcome:\s*([^\]]+)\]\s*/i;
 
-/** What was said in a recorded call. Long calls are folded. */
-function CallNote({ call }: { call: CallText }) {
+/** What was said in a recorded call. Long calls are folded. Can be corrected and deleted. */
+function CallNote({ call, onSave, onRemove }: { call: CallText; onSave: CallTexts['save']; onRemove: CallTexts['remove'] }) {
+  const { showConfirm } = useAlert();
   const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
   const { text } = call;
+
+  const save = async () => {
+    const written = (draft || '').trim();
+    if (!written) return;
+    setBusy(true);
+    const ok = written === text || (await onSave(call.callId, written));
+    setBusy(false);
+    setProblem(ok ? '' : 'Could not save. Try again.');
+    if (ok) setDraft(null);
+  };
+  const remove = async () => {
+    const confirmed = await showConfirm({
+      title: 'Delete Text',
+      message: 'Delete the text of this call? The recording stays.',
+      confirmText: 'Delete',
+      cancelText: 'Cancel',
+      isDestructive: true,
+    });
+    if (!confirmed) return;
+    setBusy(true);
+    const ok = await onRemove(call.callId);
+    setBusy(false);
+    setProblem(ok ? '' : 'Could not delete. Try again.');
+  };
   const long = text.length > 220 || text.split('\n').length > 4;
   return (
     <li className="py-3">
-      <div className="text-[13px] text-slate-600">
-        Call: <span className="font-semibold text-slate-800">What was said</span>
+      <div className="flex items-start gap-1">
+        <div className="min-w-0 flex-1 text-[13px] text-slate-600">
+          Call: <span className="font-semibold text-slate-800">What was said</span>
+        </div>
+        {draft === null && (
+          <>
+            <button
+              type="button"
+              onClick={() => { setProblem(''); setDraft(text); }}
+              disabled={busy}
+              aria-label="Edit call text"
+              title="Edit call text"
+              className="shrink-0 rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+            >
+              <Edit3 size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={remove}
+              disabled={busy}
+              aria-label="Delete call text"
+              title="Delete call text"
+              className="shrink-0 rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-red-600 cursor-pointer"
+            >
+              <Trash2 size={15} />
+            </button>
+          </>
+        )}
       </div>
+      {draft !== null ? (
+        <div className="mt-1.5">
+          <textarea
+            autoFocus
+            rows={Math.min(12, Math.max(4, draft.split('\n').length + 1))}
+            aria-label="Call text"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            className="w-full rounded border border-slate-300 bg-white px-2.5 py-2 text-[14px] leading-snug text-slate-900 focus:border-blue-500 focus:outline-none"
+          />
+          <div className="mt-1.5 flex justify-end gap-2">
+            <button type="button" onClick={() => { setProblem(''); setDraft(null); }} disabled={busy} className="px-3 py-1.5 text-[13px] text-slate-600 hover:text-slate-900 cursor-pointer">
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={save}
+              disabled={busy || !draft.trim()}
+              style={{ color: '#fff' }}
+              className="rounded bg-blue-600 px-3.5 py-1.5 text-[13px] font-medium text-white hover:bg-blue-700 cursor-pointer disabled:opacity-50"
+            >
+              {busy ? 'Saving...' : 'Save'}
+            </button>
+          </div>
+        </div>
+      ) : (
+      <>
       <div className={`text-[14px] leading-snug text-slate-900 whitespace-pre-wrap break-words ${long && !open ? 'line-clamp-4' : ''}`}>{text}</div>
       {long && (
         <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="mt-1 text-[13px] font-semibold text-blue-600 hover:underline cursor-pointer">
           {open ? 'Show less' : 'Show all'}
         </button>
       )}
+      </>
+      )}
+      {problem && <div role="alert" className="mt-1 text-[12px] text-red-600">{problem}</div>}
       <div className="mt-1 text-[12px] text-slate-500">
-        {[call.agentName, formatIndianDateTime(call.endedAt || ''), 'written by AI, may have mistakes'].filter(Boolean).join(' · ')}
+        {[call.agentName, formatIndianDateTime(call.endedAt || ''), call.edited ? 'written by AI, corrected' : 'written by AI, may have mistakes'].filter(Boolean).join(' · ')}
       </div>
     </li>
   );
@@ -34,8 +119,9 @@ function CallNote({ call }: { call: CallText }) {
 const LeadNotes: React.FC<{
   notes: RemarkEntry[];
   onDelete: (index: number) => void;
-  calls?: CallText[];
-}> = ({ notes, onDelete, calls = [] }) => {
+  calls?: CallTexts;
+}> = ({ notes, onDelete, calls: callText }) => {
+  const calls = callText?.texts || [];
   const [showForm, setShowForm] = useState(false);
   const written = notes.map((n, index) => ({ n, index })).filter(({ n }) => !isFormNote(n));
   const fromForm = notes.filter(isFormNote).reverse();
@@ -48,7 +134,7 @@ const LeadNotes: React.FC<{
     const at = older < 0 ? written.length : older;
     callsAt.set(at, [...(callsAt.get(at) || []), call]);
   }
-  const callTexts = (at: number) => callsAt.get(at)?.map((call) => <CallNote key={`call-${call.callId}`} call={call} />);
+  const callTexts = (at: number) => callsAt.get(at)?.map((call) => callText && <CallNote key={`call-${call.callId}`} call={call} onSave={callText.save} onRemove={callText.remove} />);
 
   return (
     <div>

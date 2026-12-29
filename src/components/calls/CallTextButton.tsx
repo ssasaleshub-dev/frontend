@@ -7,6 +7,7 @@ const SAYS: Partial<Record<CallTextState, string>> = {
   RETRY: 'Did not work, tried again by itself in some minutes',
   FAILED: 'Did not work',
   EMPTY: 'No speech found',
+  DELETED: 'Text was deleted',
   SKIPPED: 'No text: file type not supported, over 30 minutes or over 25 MB',
   DONE: 'Text is in Notes',
   OFF: 'Not switched on: the server has no Groq key',

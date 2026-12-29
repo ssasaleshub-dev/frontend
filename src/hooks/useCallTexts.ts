@@ -7,10 +7,12 @@ export interface CallText {
   endedAt?: string | null;
   agentName?: string | null;
   text: string;
+  /** Corrected by hand */
+  edited?: boolean;
 }
 
 /** From the server, and WRITING, OFF or ERROR after a press of the button. */
-export type CallTextState = 'NONE' | 'WAITING' | 'LIMIT' | 'RETRY' | 'DONE' | 'EMPTY' | 'SKIPPED' | 'FAILED' | 'WRITING' | 'OFF' | 'ERROR';
+export type CallTextState = 'NONE' | 'WAITING' | 'LIMIT' | 'RETRY' | 'DONE' | 'EMPTY' | 'DELETED' | 'SKIPPED' | 'FAILED' | 'WRITING' | 'OFF' | 'ERROR';
 
 export interface CallTexts {
   /** Newest first */
@@ -19,6 +21,9 @@ export interface CallTexts {
   states: Record<string, CallTextState>;
   /** Have this call written down now */
   ask: (callId: string | number) => void;
+  /** Correct a text by hand, or take it away. True when the server has done it. */
+  save: (callId: number, text: string) => Promise<boolean>;
+  remove: (callId: number) => Promise<boolean>;
 }
 
 const LOOK_OFTEN_MS = 5 * 60 * 1000;
@@ -107,5 +112,21 @@ export function useCallTexts(leadId?: string | number | null): CallTexts {
   }, [leadId]);
 
   const ask = useCallback((callId: string | number) => askNow.current(String(callId)), []);
-  return { texts, states, ask };
+
+  const save = useCallback(async (callId: number, text: string) => {
+    const res = await axiosClient.put<{ state?: CallTextState }>(`/api/leads/${leadId}/call-texts/${callId}`, { text }).catch(() => null);
+    if (res?.state !== 'DONE') return false;
+    setTexts((all) => all.map((c) => (c.callId === callId ? { ...c, text, edited: true } : c)));
+    return true;
+  }, [leadId]);
+
+  const remove = useCallback(async (callId: number) => {
+    const res = await axiosClient.delete<{ state?: CallTextState }>(`/api/leads/${leadId}/call-texts/${callId}`).catch(() => null);
+    if (res?.state !== 'DELETED') return false;
+    setTexts((all) => all.filter((c) => c.callId !== callId));
+    setStates((all) => ({ ...all, [callId]: 'DELETED' }));
+    return true;
+  }, [leadId]);
+
+  return { texts, states, ask, save, remove };
 }
