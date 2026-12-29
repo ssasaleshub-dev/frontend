@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Download, X } from 'lucide-react';
 import crmService from '../services/api/crmService';
 import { useAlert } from '../context/AlertContext';
-import { LEAD_CATEGORIES } from '../config/constants';
+import { CANONICAL_LEAD_STATUSES, LEAD_CATEGORIES, visaTypeLabel } from '../config/constants';
+import { lastCallResult } from '../utils/callResult';
+import { encryptLeadId } from '../utils/leadIdCrypto';
+import { leadListState } from '../utils/leadListState';
+import { leadNo } from '../utils/leadNumber';
 import { toISTDateKey } from '../utils/dateTimeUtils';
-import { REPORT_COLUMNS, dayText, leadDay, weekStartOf, weeklyReport, weeksOfMonth, type ReportWeek } from '../utils/weeklyReport';
+import { REPORT_COLUMNS, dayText, leadDay, leadsBehind, weekStartOf, weeklyReport, weeksOfMonth, type ReportKey, type ReportWeek } from '../utils/weeklyReport';
 import type { Lead } from '../types';
 
 const BUTTON =
@@ -50,8 +55,27 @@ function Select({ label, value, onChange, options }: { label: string; value: str
   );
 }
 
+/** One number of the table; tapping it shows its leads. */
+function Count({ n, label, onOpen }: { n: number; label: string; onOpen: () => void }) {
+  if (n === 0) return <span className="block px-2 py-3">0</span>;
+  return (
+    <button type="button" aria-label={`${n} leads: ${label}`} onClick={onOpen} className="block w-full px-2 py-3 text-[#007aff] hover:underline cursor-pointer">
+      {n}
+    </button>
+  );
+}
+
+/** "Lost · Not interested": the stage, and the last call when there is one. */
+const stageAndCall = (lead: Lead) => {
+  const status = (lead.status || 'CREATED').toUpperCase();
+  return [CANONICAL_LEAD_STATUSES.find((s) => s.value === status)?.label || status, lastCallResult(lead)?.label].filter(Boolean).join(' · ');
+};
+
 export default function WeeklyReport() {
   const { showAlert } = useAlert();
+  const navigate = useNavigate();
+  // The number that was tapped; no source means the grand total row
+  const [picked, setPicked] = useState<{ key: ReportKey; source?: string } | null>(null);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -101,6 +125,17 @@ export default function WeeklyReport() {
   const weeks = useMemo(() => weeksOfMonth(month, today), [month, today]);
   const week = weeks.find((w) => w.start === weekStart) || weeks[0];
   const report = useMemo(() => weeklyReport(leads, week, program), [leads, week, program]);
+
+  const pickedLeads = useMemo(
+    () => (picked ? leadsBehind(leads, week, program, picked.key, picked.source) : []),
+    [leads, week, program, picked]
+  );
+  useEffect(() => {
+    if (!picked) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setPicked(null);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [picked]);
 
   // On a phone the picked week can be outside the row; bring it into view without moving the page
   const weekRow = useRef<HTMLDivElement | null>(null);
@@ -237,11 +272,11 @@ export default function WeeklyReport() {
                     {REPORT_COLUMNS.map((c) => (
                       <td
                         key={c.key}
-                        className={`px-2 py-3 text-center tabular-nums ${
+                        className={`text-center tabular-nums ${
                           r.counts[c.key] === 0 ? 'text-slate-400' : c.key === 'total' ? 'font-semibold text-slate-900' : 'text-slate-800'
                         }`}
                       >
-                        {r.counts[c.key]}
+                        <Count n={r.counts[c.key]} label={`${c.label}, ${r.source}`} onOpen={() => setPicked({ key: c.key, source: r.source })} />
                       </td>
                     ))}
                   </tr>
@@ -253,8 +288,8 @@ export default function WeeklyReport() {
                     GRAND TOTAL
                   </th>
                   {REPORT_COLUMNS.map((c) => (
-                    <td key={c.key} className="px-2 py-3 text-center tabular-nums">
-                      {report.total[c.key]}
+                    <td key={c.key} className="text-center tabular-nums">
+                      <Count n={report.total[c.key]} label={`${c.label}, all sources`} onOpen={() => setPicked({ key: c.key })} />
                     </td>
                   ))}
                 </tr>
@@ -275,6 +310,52 @@ export default function WeeklyReport() {
           ))}
         </ul>
       </details>
+
+      {/* The leads behind the number that was tapped */}
+      {picked && (
+        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onClick={() => setPicked(null)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="report-leads-title"
+            className="flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white sm:max-w-lg sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+              <div className="min-w-0">
+                <h2 id="report-leads-title" className="text-[17px] font-semibold text-slate-900">
+                  {REPORT_COLUMNS.find((c) => c.key === picked.key)?.label} ({pickedLeads.length})
+                </h2>
+                <p className="text-[13px] text-slate-500">
+                  {picked.source || 'All sources'} · {shortDay(week.start)} – {shortDay(week.end)}
+                </p>
+              </div>
+              <button type="button" aria-label="Close" onClick={() => setPicked(null)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-600 cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+            <ul className="divide-y divide-slate-100 overflow-y-auto px-5 pb-[env(safe-area-inset-bottom)]">
+              {pickedLeads.map((l) => (
+                <li key={String(l.id)} className="flex items-start justify-between gap-3 py-3">
+                  <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/leads/${encryptLeadId(l.id as any)}`, { state: leadListState(pickedLeads, true) })}
+                      className="block max-w-full truncate text-left text-[14px] font-semibold text-[#007aff] hover:underline cursor-pointer"
+                    >
+                      {l.customerName || 'No name'}
+                    </button>
+                    <p className="mt-0.5 text-[13px] text-slate-500">{[leadNo(l), l.phoneNumber, l.city].filter(Boolean).join(' · ')}</p>
+                    <p className="mt-0.5 text-[13px] text-slate-700">{stageAndCall(l)}</p>
+                  </div>
+                  <span className="shrink-0 text-[12px] text-slate-500">{visaTypeLabel(l.visaType)}</span>
+                </li>
+              ))}
+              {pickedLeads.length === 0 && <li className="py-8 text-center text-[13px] text-slate-500">No leads now.</li>}
+            </ul>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

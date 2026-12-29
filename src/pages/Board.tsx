@@ -310,7 +310,7 @@ export default function Board() {
     });
 
   const openLead = (lead: Lead) => {
-    if (!viewOnly) navigate(`/leads/${encryptLeadId(lead.id as any)}`);
+    navigate(`/leads/${encryptLeadId(lead.id as any)}`);
   };
 
   const digitsOf = (lead: Lead) => {
@@ -340,7 +340,7 @@ export default function Board() {
         }}
         onClick={() => openLead(lead)}
         style={{ borderLeftColor: STAGE_COLORS[Math.max(0, prefs.stages.findIndex((x) => x.status === leadStatus(lead))) % STAGE_COLORS.length] }}
-        className={`relative ${viewOnly ? '' : 'cursor-pointer '}rounded-2xl border border-l-[5px] border-slate-200 bg-white p-3.5 shadow-[0_2px_8px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:shadow-[0_6px_16px_rgba(15,23,42,0.14)] ${
+        className={`relative cursor-pointer rounded-2xl border border-l-[5px] border-slate-200 bg-white p-3.5 shadow-[0_2px_8px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:shadow-[0_6px_16px_rgba(15,23,42,0.14)] ${
           draggingId === id ? 'opacity-40' : ''
         }`}
       >
@@ -382,8 +382,8 @@ export default function Board() {
             <span className="font-semibold text-rose-500">Not assigned</span>
           )}
         </div>
-        {lead.supportStaff && !isSupportStaff(user) && (
-          <p className="mt-1.5 truncate text-[12px] text-slate-600">Support staff: {findStaff(support, lead.supportStaff)?.name || nameOf(lead.supportStaff)}</p>
+        {lead.supportStaff && !isSupportStaff(user) && !viewOnly && (
+          <p className="mt-1.5 truncate text-[12px] text-slate-600">Support staff: {findStaff(support, lead.supportStaff)?.name || lead.supportStaff}</p>
         )}
         <div className="mt-2 flex items-center justify-between text-[12px]" onClick={(e) => e.stopPropagation()}>
           <span className={`font-semibold ${leadStatus(lead) === 'CREATED' && waitMin(lead) >= 240 ? 'text-red-600' : leadStatus(lead) === 'CREATED' && waitMin(lead) >= 60 ? 'text-amber-600' : 'text-slate-400'}`}>
@@ -655,7 +655,7 @@ export default function Board() {
           </thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map((lead) => (
-              <tr key={String(lead.id)} onClick={() => openLead(lead)} className={`${viewOnly ? '' : 'cursor-pointer '}hover:bg-slate-50 ${selected.has(String(lead.id)) ? 'bg-blue-50/50' : ''}`}>
+              <tr key={String(lead.id)} onClick={() => openLead(lead)} className={`cursor-pointer hover:bg-slate-50 ${selected.has(String(lead.id)) ? 'bg-blue-50/50' : ''}`}>
                 <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                   <input type="checkbox" aria-label="Select lead" checked={selected.has(String(lead.id))} onChange={() => toggleSel(String(lead.id))} />
                 </td>

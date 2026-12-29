@@ -2,13 +2,14 @@ package com.ssasaleshub.crm;
 
 import android.Manifest;
 import android.app.Activity;
-import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -19,7 +20,6 @@ import android.provider.Settings;
 import android.telephony.PhoneStateListener;
 import android.telephony.TelephonyCallback;
 import android.telephony.TelephonyManager;
-import android.util.Base64;
 import androidx.activity.result.ActivityResult;
 import androidx.annotation.RequiresApi;
 import androidx.core.content.ContextCompat;
@@ -35,7 +35,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import com.getcapacitor.util.PermissionHelper;
-import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -45,6 +45,7 @@ import java.util.Locale;
 import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
 
 @CapacitorPlugin(
     name = "CallTrackingPlugin",
@@ -67,11 +68,15 @@ public class CallTrackingPlugin extends Plugin {
     static final String KEY_ACTIVE_LEAD_STARTED_MS = "active_lead_started_ms";
     static final String KEY_CALL_LOG_SINCE_MS = "call_log_since_ms";
 
-    private static final long MAX_RECORDING_BYTES = 25L * 1024L * 1024L;
+    /** The server takes files up to this size (FileStorageService). */
+    private static final long MAX_RECORDING_BYTES = 50L * 1024L * 1024L;
+    private static final int MAX_LISTED = 20;
     /** A call that starts later than this after staff tapped Call is another call. */
     private static final long DIAL_WITHIN_MS = 5L * 60L * 1000L;
 
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
+    /** A long recording takes a while; nothing else waits for it. */
+    private final ExecutorService uploadExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private boolean listenerStarted = false;
@@ -557,34 +562,129 @@ public class CallTrackingPlugin extends Plugin {
             return null;
         }
 
-        if (bestId == -1L || bestSize > MAX_RECORDING_BYTES) {
+        if (bestId == -1L) {
             return null;
         }
 
+        Uri uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, bestId);
+        String fileName = (bestName != null && !bestName.isBlank()) ? bestName : ("call_" + endedAtMs + ".m4a");
+        String mime = (bestMime != null && !bestMime.isBlank()) ? bestMime : inferAudioMimeType(fileName);
+        return foundRecording("AUTO_MEDIASTORE", uri, fileName, mime, bestSize, bestModMs);
+    }
+
+    /** The newest recordings of this number that are on the phone, known by the number in their name. Nothing is sent. */
+    @PluginMethod
+    public void findRecordingsOfNumber(PluginCall call) {
+        Pattern ofNumber = RecordingNames.ofNumber(call.getString("phoneNumber", ""));
+        long sinceMs = call.getLong("sinceMs", 0L);
+        uploadExecutor.execute(() -> {
+            List<JSObject> found = new ArrayList<>();
+            try {
+                if (ofNumber != null && hasAudioPermission()) listFromMediaStore(ofNumber, sinceMs, found);
+                String folder = prefs().getString(KEY_FOLDER_URI, null);
+                if (ofNumber != null && found.isEmpty() && folder != null) listFromFolder(Uri.parse(folder), ofNumber, sinceMs, found);
+            } catch (Exception ignored) {
+                // The recordings found so far
+            }
+            found.sort((a, b) -> Long.compare(b.optLong("lastModified"), a.optLong("lastModified")));
+            JSArray recordings = new JSArray();
+            for (JSObject one : found.subList(0, Math.min(found.size(), MAX_LISTED))) recordings.put(one);
+            call.resolve(new JSObject().put("recordings", recordings));
+        });
+    }
+
+    private void listFromMediaStore(Pattern ofNumber, long sinceMs, List<JSObject> found) {
+        String[] columns = {
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.MIME_TYPE,
+            MediaStore.Audio.Media.SIZE,
+            MediaStore.Audio.Media.DATE_MODIFIED
+        };
+        try (Cursor cursor = getContext().getContentResolver().query(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            columns,
+            MediaStore.Audio.Media.DATE_MODIFIED + " >= ?",
+            new String[] { String.valueOf(sinceMs / 1000L) },
+            MediaStore.Audio.Media.DATE_MODIFIED + " DESC"
+        )) {
+            while (cursor != null && cursor.moveToNext() && found.size() < MAX_LISTED) {
+                String name = cursor.getString(1);
+                long size = cursor.getLong(3);
+                if (name == null || size <= 0 || !ofNumber.matcher(name).find()) continue;
+                Uri uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cursor.getLong(0));
+                String mime = cursor.getString(2) != null ? cursor.getString(2) : inferAudioMimeType(name);
+                found.add(foundRecording("AUTO_MEDIASTORE", uri, name, mime, size, cursor.getLong(4) * 1000L).put("durationSeconds", secondsOf(uri)));
+            }
+        }
+    }
+
+    private void listFromFolder(Uri folder, Pattern ofNumber, long sinceMs, List<JSObject> found) {
+        List<DocumentFile> files = new ArrayList<>();
+        collectAudioFiles(DocumentFile.fromTreeUri(getContext(), folder), files, 0, 1000);
+        for (DocumentFile file : files) {
+            String name = file.getName();
+            if (name == null || !ofNumber.matcher(name).find() || file.lastModified() < sinceMs || file.length() <= 0) continue;
+            String mime = file.getType() != null ? file.getType() : inferAudioMimeType(name);
+            found.add(
+                foundRecording("MANUAL_FOLDER", file.getUri(), name, mime, file.length(), file.lastModified()).put("durationSeconds", secondsOf(file.getUri()))
+            );
+        }
+    }
+
+    /** How long the recording is; 0 when the phone cannot tell. */
+    private int secondsOf(Uri uri) {
+        MediaMetadataRetriever media = new MediaMetadataRetriever();
         try {
-            Uri uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, bestId);
-            byte[] bytes = readBytes(getContext().getContentResolver(), uri);
-            if (bytes == null || bytes.length == 0) return null;
-
-            String fileName = (bestName != null && !bestName.isBlank()) ? bestName : ("call_" + endedAtMs + ".m4a");
-            String mime = (bestMime != null && !bestMime.isBlank()) ? bestMime : inferAudioMimeType(fileName);
-            String base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP);
-
-            JSObject ret = new JSObject();
-            ret.put("found", true);
-            ret.put("source", "AUTO_MEDIASTORE");
-            ret.put("fileName", fileName);
-            ret.put("mimeType", mime);
-            ret.put("sizeBytes", bytes.length);
-            ret.put("lastModified", bestModMs);
-            ret.put("base64Data", base64Data);
-            return ret;
-        } catch (OutOfMemoryError oom) {
-            System.gc();
-            return null;
-        } catch (Exception ignored) {
-            return null;
+            media.setDataSource(getContext(), uri);
+            return Math.round(Long.parseLong(media.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)) / 1000f);
+        } catch (Exception e) {
+            return 0;
+        } finally {
+            try {
+                media.release();
+            } catch (Exception ignored) {
+            }
         }
+    }
+
+    /** Where the recording is. The file itself is only read while it is sent, see {@link #uploadRecording}. */
+    private JSObject foundRecording(String source, Uri uri, String fileName, String mime, long size, long modifiedMs) {
+        JSObject ret = new JSObject();
+        ret.put("found", true);
+        ret.put("source", source);
+        ret.put("uri", uri.toString());
+        ret.put("fileName", fileName);
+        ret.put("mimeType", mime);
+        ret.put("sizeBytes", size);
+        ret.put("lastModified", modifiedMs);
+        ret.put("tooBig", size > MAX_RECORDING_BYTES);
+        return ret;
+    }
+
+    /** Sends a found recording to the server. Resolves with the server's status and answer; status 0 when it was not reached. */
+    @PluginMethod
+    public void uploadRecording(PluginCall call) {
+        String url = call.getString("url", "");
+        String token = call.getString("token", "");
+        String fileName = call.getString("fileName", "recording.m4a");
+        String mime = call.getString("mimeType", "audio/mp4");
+        Uri uri = Uri.parse(call.getString("uri", ""));
+        if (!url.startsWith("https://") || token.isEmpty() || !"content".equals(uri.getScheme())) {
+            call.reject("Not a recording to send");
+            return;
+        }
+        uploadExecutor.execute(() -> {
+            try (AssetFileDescriptor file = getContext().getContentResolver().openAssetFileDescriptor(uri, "r")) {
+                if (file == null) throw new IOException("The recording cannot be opened");
+                try (InputStream in = file.createInputStream()) {
+                    RecordingUpload.Answer answer = RecordingUpload.send(url, token, fileName, mime, in, file.getLength());
+                    call.resolve(new JSObject().put("status", answer.status).put("body", answer.body));
+                }
+            } catch (Exception e) {
+                call.resolve(new JSObject().put("status", 0).put("body", String.valueOf(e.getMessage())));
+            }
+        });
     }
 
     private JSObject findRecordingViaSafFolder(
@@ -641,12 +741,7 @@ public class CallTrackingPlugin extends Plugin {
         }
 
         long length = bestFile.length();
-        if (length > MAX_RECORDING_BYTES) {
-            return new JSObject().put("found", false).put("reason", "FILE_TOO_LARGE");
-        }
-
-        byte[] bytes = readBytes(getContext().getContentResolver(), bestFile.getUri());
-        if (bytes == null || bytes.length == 0) {
+        if (length <= 0) {
             return new JSObject().put("found", false).put("reason", "EMPTY_FILE");
         }
 
@@ -656,23 +751,7 @@ public class CallTrackingPlugin extends Plugin {
             mime = inferAudioMimeType(fileName);
         }
 
-        String base64Data;
-        try {
-            base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP);
-        } catch (OutOfMemoryError oom) {
-            System.gc();
-            return new JSObject().put("found", false).put("reason", "OUT_OF_MEMORY");
-        }
-
-        JSObject ret = new JSObject();
-        ret.put("found", true);
-        ret.put("source", "MANUAL_FOLDER");
-        ret.put("fileName", fileName);
-        ret.put("mimeType", mime);
-        ret.put("sizeBytes", bytes.length);
-        ret.put("lastModified", bestFile.lastModified());
-        ret.put("base64Data", base64Data);
-        return ret;
+        return foundRecording("MANUAL_FOLDER", bestFile.getUri(), fileName, mime, length, bestFile.lastModified());
     }
 
     private void startPhoneListenerInternal() {
@@ -938,25 +1017,6 @@ public class CallTrackingPlugin extends Plugin {
         return "audio/mp4";
     }
 
-    private byte[] readBytes(ContentResolver cr, Uri uri) throws Exception {
-        try (InputStream is = cr.openInputStream(uri)) {
-            if (is == null) return null;
-            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-            byte[] data = new byte[16384];
-            int nRead;
-            long total = 0;
-            while ((nRead = is.read(data, 0, data.length)) != -1) {
-                total += nRead;
-                if (total > MAX_RECORDING_BYTES) return null;
-                buffer.write(data, 0, nRead);
-            }
-            return buffer.toByteArray();
-        } catch (OutOfMemoryError oom) {
-            System.gc();
-            return null;
-        }
-    }
-
     @Override
     protected void handleOnDestroy() {
         super.handleOnDestroy();
@@ -972,5 +1032,6 @@ public class CallTrackingPlugin extends Plugin {
         } catch (Exception ignored) {
         }
         ioExecutor.shutdownNow();
+        uploadExecutor.shutdown();
     }
 }

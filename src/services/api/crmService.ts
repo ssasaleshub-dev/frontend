@@ -1,4 +1,5 @@
 import type { FollowUp } from '../../utils/followUps';
+import type { LeadOverview, NextActivity } from '../../utils/leadOverview';
 import { isMarketingToken } from '../../utils/rbac';
 import axiosClient from './axiosClient';
 import { API_ENDPOINTS } from '../../config/constants';
@@ -201,6 +202,12 @@ export const crmService = {
 
   /** Admin only: the follow-ups of every lead that has any, by the lead's secret id. */
   getAllFollowUps: (): Promise<Record<string, FollowUp[]>> => axiosClient.get('/api/leads/follow-ups'),
+
+  /** The open reminder of each lead that has one, by the lead's secret id (admins and the marketing team). */
+  getNextActivities: (): Promise<Record<string, NextActivity>> => axiosClient.get('/api/leads/next-activities'),
+
+  /** One lead with its reminders, follow-ups and history, only to look at (the marketing team). */
+  getLeadOverview: (id: string | number): Promise<LeadOverview> => axiosClient.get(`/api/leads/${id}/overview`),
 
   /** Saves the given follow-ups and returns all of them; the ones not given stay as they are. */
   saveFollowUps: (id: string | number, changed: FollowUp[]): Promise<FollowUp[]> =>

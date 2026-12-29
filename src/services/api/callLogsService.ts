@@ -1,6 +1,7 @@
 import axiosClient from './axiosClient';
 
-export type CallDirection = 'OUTGOING' | 'INCOMING' | 'MISSED';
+/** UNKNOWN: only its recording was found on a phone. */
+export type CallDirection = 'OUTGOING' | 'INCOMING' | 'MISSED' | 'UNKNOWN';
 export type CallStatus =
   | 'CONNECTED'
   | 'NOT_ANSWERED'
@@ -24,6 +25,8 @@ export interface CallLogDTO {
   notes?: string | null;
   deviceCallId?: string | null;
   recordingUrl?: string | null;
+  recordingFileName?: string | null;
+  recordingSize?: number | null;
   agentName?: string | null;
   agentLogin?: string | null;
   createdAt?: string | null;
@@ -63,6 +66,7 @@ const DIRECTION_LABELS: Record<string, string> = {
   OUTGOING: 'Outgoing call',
   INCOMING: 'Incoming call',
   MISSED: 'Missed call',
+  UNKNOWN: 'Call recording',
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -115,22 +119,6 @@ export const callLogsService = {
 
   syncCallLog: (payload: SyncCallLogPayload): Promise<CallLogDTO> =>
     axiosClient.post('/api/call-logs/sync', payload),
-
-  uploadRecording: (
-    callLogId: string | number,
-    file: File | Blob,
-    fileName?: string
-  ): Promise<CallLogDTO> => {
-    const formData = new FormData();
-    if (fileName) {
-      formData.append('file', file, fileName);
-    } else {
-      formData.append('file', file);
-    }
-    return axiosClient.post(`/api/call-logs/${callLogId}/recording`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
-  },
 
   deleteRecording: (callLogId: string | number): Promise<CallLogDTO | void> =>
     axiosClient.delete<CallLogDTO | void>(`/api/call-logs/${callLogId}/recording`),

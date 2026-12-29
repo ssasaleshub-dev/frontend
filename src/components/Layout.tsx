@@ -397,7 +397,7 @@ export default function Layout() {
 
   const getPageInfo = () => {
     if (currentPath === '/') return { title: 'Executive Overview' };
-    if (currentPath.startsWith('/leads')) return { title: 'Candidates & Leads Directory' };
+    if (currentPath.startsWith('/leads')) return { title: marketing ? 'Lead details' : 'Candidates & Leads Directory' };
     if (currentPath.startsWith('/board')) return { title: 'Lead Board' };
     if (currentPath.startsWith('/sheet')) return { title: 'Leads Sheet' };
     if (currentPath.startsWith('/meta-tracking')) return { title: 'Meta Tracking', subtitle: 'Leads and events sent to Meta' };

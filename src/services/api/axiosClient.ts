@@ -89,6 +89,9 @@ instance.interceptors.response.use(
     const messageClean = typeof rawMessage === 'string' && !rawMessage.startsWith('error.') ? rawMessage : '';
 
     let resolvedMsg = detailClean || messageClean;
+    if (!resolvedMsg && status === 413) {
+      resolvedMsg = 'This file is too big for the server. The largest size is 50 MB.';
+    }
     if (!resolvedMsg && (errData?.type?.includes('invalid-password') || errData?.errorKey === 'invalidpassword')) {
       resolvedMsg = 'Incorrect password';
     }

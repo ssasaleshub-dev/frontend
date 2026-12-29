@@ -55,6 +55,7 @@ const Customers = lazyPage(() => import('./pages/Customers'));
 const Chat = lazyPage(() => import('./pages/Chat'));
 const UserAdmin = lazyPage(() => import('./pages/UserAdmin'));
 const CandidateDetail = lazyPage(() => import('./pages/CandidateDetail'));
+const MarketingLeadDetail = lazyPage(() => import('./pages/MarketingLeadDetail'));
 const CalendarPage = lazyPage(() => import('./pages/CalendarPage'));
 const AttendancePage = lazyPage(() => import('./pages/AttendancePage'));
 const AttendanceApprovePage = lazyPage(() => import('./pages/AttendanceApprovePage'));
@@ -72,12 +73,18 @@ function CampaignsRoute() {
 }
 
 /** The marketing team opens only its own pages; any other address leads to its Leads page. */
-const MARKETING_PAGES = /^\/(admin-leads|board|campaigns|weekly-report|calendar|chat|profile|attendance\/verify)(\/|$)/;
+const MARKETING_PAGES = /^\/(leads\/[^/]+|admin-leads|board|campaigns|weekly-report|calendar|chat|profile|attendance\/verify)(\/|$)/;
 
 function Home() {
   const { user } = useAuth();
   const { pathname } = useLocation();
   return isMarketing(user) && !MARKETING_PAGES.test(pathname) ? <Navigate to="/admin-leads" replace /> : <Layout />;
+}
+
+/** One lead: the marketing team has its own page, which only shows; everybody else works on the usual one. */
+function LeadRoute() {
+  const { user } = useAuth();
+  return isMarketing(user) ? <MarketingLeadDetail /> : <CandidateDetail />;
 }
 
 /** The attendance roster is for admins; staff have their attendance on the Profile page. */
@@ -490,7 +497,7 @@ export default function App() {
                 }
               />
               <Route path="campaigns" element={<CampaignsRoute />} />
-              <Route path="leads/:id" element={<CandidateDetail />} />
+              <Route path="leads/:id" element={<LeadRoute />} />
               <Route path="candidates/:id" element={<CandidateDetail />} />
               <Route
                 path="import"

@@ -38,6 +38,7 @@ export const PostCallOutcomeModal: React.FC = () => {
                 ...one,
                 recordingState: d.recordingState,
                 recordingFileName: d.recordingFileName || one.recordingFileName,
+                recordingError: d.recordingError,
                 callLog: d.callLog || one.callLog,
               }
         )
@@ -71,7 +72,7 @@ const CallOutcomeForm: React.FC<{
   setRecordingState: (state: PostCallModalEventDetail['recordingState']) => void;
   close: () => void;
 }> = ({ modalData, setRecordingState, close }) => {
-  const { detected, callLog, recordingState, recordingFileName, queuedOffline } = modalData;
+  const { detected, callLog, recordingState, recordingFileName, recordingError, queuedOffline } = modalData;
   const effectiveDuration = callLog?.durationSeconds ?? detected.durationSeconds ?? 0;
   const savedStatus = callLog?.status;
   const onlyStatus = clientCallStatus(detected.direction);
@@ -196,6 +197,12 @@ const CallOutcomeForm: React.FC<{
           </div>
 
           {/* Recording Sync Indicator */}
+          {recordingError ? (
+            <div role="alert" className="flex items-start gap-2 p-2.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs">
+              <AlertCircle size={14} className="shrink-0 mt-0.5" />
+              <span>{recordingError}</span>
+            </div>
+          ) : (
           <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 px-1">
             <div className="flex items-center gap-2 min-w-0">
               {recordingState === 'UPLOADED' ? (
@@ -240,6 +247,7 @@ const CallOutcomeForm: React.FC<{
                 </button>
               )}
           </div>
+          )}
 
           {/* Disposition Status Picker */}
           <div>

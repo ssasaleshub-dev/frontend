@@ -3,6 +3,7 @@ import {
   PhoneOutgoing,
   PhoneIncoming,
   PhoneMissed,
+  Mic,
   RefreshCw,
   Edit3,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ const DIRECTION_ICON_COLOR: Record<string, string> = {
   OUTGOING: 'text-blue-600',
   INCOMING: 'text-emerald-600',
   MISSED: 'text-red-600',
+  UNKNOWN: 'text-slate-500',
 };
 
 const EDIT_STATUS_OPTIONS: Array<{ value: CallStatus; label: string }> = [
@@ -160,7 +162,9 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
                 ? PhoneIncoming
                 : log.direction === 'MISSED'
                   ? PhoneMissed
-                  : PhoneOutgoing;
+                  : log.direction === 'UNKNOWN'
+                    ? Mic
+                    : PhoneOutgoing;
             const statusText = formatCallStatusLabel(log.status);
             const timestamp = log.endedAt || log.startedAt || log.createdAt;
             const isEditing = String(editingId) === String(log.id);

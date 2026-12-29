@@ -87,14 +87,26 @@ export function countedIn(lead: Lead): ReportKey[] {
   return keys;
 }
 
+/** The leads that came in during the week, of one program or all. */
+const leadsOfWeek = (leads: Lead[], week: ReportWeek, program: string) =>
+  leads.filter((lead) => {
+    const day = leadDay(lead);
+    return !!day && day >= week.start && day <= week.end && (program === 'ALL' || visaTypeLabel(lead.visaType) === program);
+  });
+
+/** The leads behind one number of the report, newest first. Without a source: the number in the grand total row. */
+export const leadsBehind = (leads: Lead[], week: ReportWeek, program: string, key: ReportKey, source?: string): Lead[] => {
+  const came = (l: Lead) => new Date(l.createdTime || (l as { createdAt?: string }).createdAt || '').getTime() || 0;
+  return leadsOfWeek(leads, week, program)
+    .filter((l) => (!source || leadSourceOf(l) === source) && countedIn(l).includes(key))
+    .sort((a, b) => came(b) - came(a));
+};
+
 /** One row per source and the grand total, for the leads that came in during the week. */
 export function weeklyReport(leads: Lead[], week: ReportWeek, program = 'ALL'): { rows: ReportRow[]; total: ReportCounts } {
   const rows: ReportRow[] = LEAD_SOURCES.map((source) => ({ source, counts: emptyCounts() }));
   const total = emptyCounts();
-  for (const lead of leads) {
-    const day = leadDay(lead);
-    if (!day || day < week.start || day > week.end) continue;
-    if (program !== 'ALL' && visaTypeLabel(lead.visaType) !== program) continue;
+  for (const lead of leadsOfWeek(leads, week, program)) {
     const row = rows.find((r) => r.source === leadSourceOf(lead))!;
     for (const key of countedIn(lead)) {
       row.counts[key] += 1;

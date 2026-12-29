@@ -26,6 +26,7 @@ import PersonPicker from '../components/leads/PersonPicker';
 import LeadSupportField from '../components/leads/LeadSupportField';
 import { giveToSupport, supportChoices, supportResult, useSupportStaff } from '../utils/supportStaff';
 import { followUpWhen, type FollowUp } from '../utils/followUps';
+import { STAGE_STEPS, activityTitle, activityWhen, isOverdue, moreAbout, plainComment, stageStep, type NextActivity } from '../utils/leadOverview';
 import LeadSearchPanel, { NO_FILTERS, type LeadFilters } from '../components/leads/LeadSearchPanel';
 import { availableFields, matchesExtra } from '../utils/leadFilterFields';
 import { cleanNote } from '../utils/metaLead';
@@ -53,7 +54,27 @@ const COLUMNS = [
   { key: 'f4', label: 'Follow-up 4' },
   { key: 'email', label: 'Email' },
 ] as const;
-type ColKey = (typeof COLUMNS)[number]['key'];
+
+// The marketing team sees how far each lead is and what comes next
+const MARKETING_COLUMNS = [
+  { key: 'stage', label: 'Stage' },
+  { key: 'activity', label: 'Activity' },
+  { key: 'person', label: 'Full name' },
+  { key: 'created', label: 'Created' },
+  { key: 'owner', label: 'Responsible' },
+  { key: 'more', label: 'More about this stage' },
+  { key: 'comment', label: 'Comment' },
+  { key: 'source', label: 'Source information' },
+  { key: 'city', label: 'City' },
+  { key: 'followup', label: 'Followup' },
+  { key: 'f1', label: 'Follow-up 1' },
+  { key: 'f2', label: 'Follow-up 2' },
+  { key: 'f3', label: 'Follow-up 3' },
+  { key: 'f4', label: 'Follow-up 4' },
+  { key: 'email', label: 'Email' },
+] as const;
+
+type ColKey = (typeof COLUMNS)[number]['key'] | (typeof MARKETING_COLUMNS)[number]['key'];
 const FOLLOW_UP_COLS = [
   { key: 'f1', step: 1 },
   { key: 'f2', step: 2 },
@@ -61,25 +82,30 @@ const FOLLOW_UP_COLS = [
   { key: 'f4', step: 4 },
 ] as const;
 const DEFAULT_COLS: ColKey[] = ['created', 'owner', 'stage', 'program', 'comment', 'source', 'city', 'f1', 'f2', 'f3', 'f4'];
+const MARKETING_COLS: ColKey[] = ['stage', 'activity', 'person', 'created', 'owner', 'more', 'comment', 'source', 'city', 'followup'];
+const MARKETING_COLS_KEY = 'ssa_marketing_leads_cols_v1';
 
 // Column widths, dragged like in a spreadsheet
 type WidthKey = 'name' | ColKey;
 type Widths = Record<WidthKey, number>;
 const WIDTHS_KEY = 'ssa_admin_leads_widths_v1';
+const MARKETING_WIDTHS_KEY = 'ssa_marketing_leads_widths_v1';
 const MIN_WIDTH = 60;
 const MAX_WIDTH = 800;
 const TICK_WIDTH = 32;
 const DEFAULT_WIDTHS: Widths = {
   name: 215, created: 120, owner: 160, stage: 180, program: 100, comment: 140, source: 200, city: 110, f1: 150, f2: 150, f3: 150, f4: 150, email: 200,
+  activity: 175, person: 215, more: 230, followup: 100,
 };
+const MARKETING_WIDTHS: Widths = { ...DEFAULT_WIDTHS, name: 120, stage: 170, owner: 150, comment: 200 };
 const clampWidth = (w: number) => Math.round(Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, w)));
 
 /** The widths someone chose here before, or null: then the columns share the whole table. */
-const savedWidths = (): Widths | null => {
+const savedWidths = (key: string, usual: Widths): Widths | null => {
   try {
-    const raw = JSON.parse(localStorage.getItem(WIDTHS_KEY) || 'null');
+    const raw = JSON.parse(localStorage.getItem(key) || 'null');
     if (!raw || typeof raw !== 'object') return null;
-    const all = { ...DEFAULT_WIDTHS };
+    const all = { ...usual };
     for (const k of Object.keys(all) as WidthKey[]) if (Number(raw[k]) > 0) all[k] = clampWidth(Number(raw[k]));
     return all;
   } catch {
@@ -117,6 +143,11 @@ export default function AdminLeads() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const viewOnly = isMarketing(user); // the marketing team looks at the leads and changes nothing
+  const columns: readonly { key: ColKey; label: string }[] = viewOnly ? MARKETING_COLUMNS : COLUMNS;
+  const usualCols = viewOnly ? MARKETING_COLS : DEFAULT_COLS;
+  const colsKey = viewOnly ? MARKETING_COLS_KEY : COLS_KEY;
+  const usualWidths = viewOnly ? MARKETING_WIDTHS : DEFAULT_WIDTHS;
+  const widthsKey = viewOnly ? MARKETING_WIDTHS_KEY : WIDTHS_KEY;
   const [leads, setLeads] = useState<Lead[]>([]);
   const [staff, setStaff] = useState<StaffPerson[]>([]);
   const support = useSupportStaff();
@@ -124,6 +155,8 @@ export default function AdminLeads() {
   const [error, setError] = useState('');
   // By the lead's secret id; null until they are read
   const [followUps, setFollowUps] = useState<Record<string, FollowUp[]> | null>(null);
+  // The same, for the marketing team: the reminder each lead is waiting for
+  const [activities, setActivities] = useState<Record<string, NextActivity> | null>(null);
   const [updatedAt, setUpdatedAt] = useState<number>(0);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -141,16 +174,17 @@ export default function AdminLeads() {
   const [showCols, setShowCols] = useState(false);
   const [cols, setCols] = useState<ColKey[]>(() => {
     try {
-      const raw = JSON.parse(localStorage.getItem(COLS_KEY) || 'null');
-      const known = (list: string[]) => COLUMNS.map((c) => c.key).filter((k) => list.includes(k));
+      const raw = JSON.parse(localStorage.getItem(colsKey) || 'null');
+      const known = (list: string[]) => columns.map((c) => c.key).filter((k) => list.includes(k));
       if (Array.isArray(raw)) return known(raw);
+      if (viewOnly) return usualCols;
       // Someone's own choice stays; the follow-ups are added to it once
       const old = JSON.parse(localStorage.getItem(OLD_COLS_KEY) || 'null');
       if (Array.isArray(old)) return known([...old, ...FOLLOW_UP_COLS.map((c) => c.key)]);
     } catch {
       /* use the default */
     }
-    return DEFAULT_COLS;
+    return usualCols;
   });
   const moreRef = useRef<HTMLDivElement | null>(null);
 
@@ -161,6 +195,12 @@ export default function AdminLeads() {
       .getAllFollowUps()
       .then((all) => all && typeof all === 'object' && setFollowUps(all))
       .catch(() => {});
+    if (viewOnly) {
+      crmService
+        .getNextActivities()
+        .then((all) => all && typeof all === 'object' && setActivities(all))
+        .catch(() => {});
+    }
     try {
       const data = await crmService.getDetailedLeads();
       const list: any[] = Array.isArray(data) ? data : (data as any)?.content || [];
@@ -173,7 +213,7 @@ export default function AdminLeads() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [viewOnly]);
 
   useEffect(() => {
     load(true);
@@ -200,7 +240,7 @@ export default function AdminLeads() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const [widths, setWidths] = useState<Widths | null>(savedWidths);
+  const [widths, setWidths] = useState<Widths | null>(() => savedWidths(widthsKey, usualWidths));
   const tableRef = useRef<HTMLTableElement | null>(null);
   const stopDrag = useRef<(() => void) | null>(null);
   useEffect(() => () => stopDrag.current?.(), []);
@@ -208,8 +248,8 @@ export default function AdminLeads() {
   const saveWidths = (next: Widths | null) => {
     setWidths(next);
     try {
-      if (next) localStorage.setItem(WIDTHS_KEY, JSON.stringify(next));
-      else localStorage.removeItem(WIDTHS_KEY);
+      if (next) localStorage.setItem(widthsKey, JSON.stringify(next));
+      else localStorage.removeItem(widthsKey);
     } catch {
       /* not remembered, still works */
     }
@@ -217,7 +257,7 @@ export default function AdminLeads() {
 
   // What is on the screen now, so the other columns stay as they are when one is changed
   const shownWidths = (): Widths => {
-    const now = { ...(widths || DEFAULT_WIDTHS) };
+    const now = { ...(widths || usualWidths) };
     tableRef.current?.querySelectorAll<HTMLElement>('th[data-col]').forEach((th) => {
       now[th.dataset.col as WidthKey] = Math.round(th.getBoundingClientRect().width);
     });
@@ -286,7 +326,7 @@ export default function AdminLeads() {
   const saveCols = (next: ColKey[]) => {
     setCols(next);
     try {
-      localStorage.setItem(COLS_KEY, JSON.stringify(next));
+      localStorage.setItem(colsKey, JSON.stringify(next));
     } catch {
       /* not remembered, still works */
     }
@@ -522,7 +562,14 @@ export default function AdminLeads() {
     return staff.filter((p) => owners.has(p.login.toLowerCase()));
   }, [viewOnly, staff, leads]);
 
-  const withSupport = viewOnly ? leads.some((l) => l.supportStaff) : support.length > 0;
+  const activityOf = (l: Lead) => activities?.[encryptLeadId(l.id as any)];
+  const commentOf = (l: Lead) => (viewOnly ? plainComment(l.notes) : writtenComment(l.notes));
+  /** Yes when a follow-up was filled in; empty until they are loaded. */
+  const followUpText = (l: Lead) => (followUps ? (followUps[encryptLeadId(l.id as any)]?.length ? 'Yes' : 'No') : '');
+  const activityText = (l: Lead) => {
+    const a = activityOf(l);
+    return a ? `${activityWhen(a)}, ${activityTitle(a)} for ${a.person}` : '';
+  };
 
   const downloadCsv = (list: Lead[], name: string) => {
     const rows = list.map((l) => [
@@ -533,7 +580,7 @@ export default function AdminLeads() {
       l.email,
       exact(whenOf(l)),
       nameOf(l.assignedTo) || 'Unassigned',
-      ...(withSupport ? [nameOf(l.supportStaff || '')] : []),
+      ...(support.length ? [nameOf(l.supportStaff || '')] : []),
       stageLabel(l.status),
       visaTypeLabel(l.visaType),
       leadSourceOf(l),
@@ -542,8 +589,9 @@ export default function AdminLeads() {
       l.adSetName,
       l.adName,
       l.city,
+      ...(viewOnly ? [activityText(l), moreAbout(l).join(' · '), followUpText(l)] : []),
     ]);
-    const head = ['Month', 'Lead No', 'Name', 'Phone', 'Email', 'Created on', 'Responsible', ...(withSupport ? ['Support staff'] : []), 'Stage', 'Program', 'Source', 'Comment', 'Campaign', 'Ad set', 'Ad', 'City'];
+    const head = ['Month', 'Lead No', 'Name', 'Phone', 'Email', 'Created on', 'Responsible', ...(support.length ? ['Support staff'] : []), 'Stage', 'Program', 'Source', 'Comment', 'Campaign', 'Ad set', 'Ad', 'City', ...(viewOnly ? ['Next activity', 'More about this stage', 'Followup'] : [])];
     const csv = [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
@@ -606,9 +654,9 @@ export default function AdminLeads() {
     );
   };
 
-  // Shown under the responsible person, only where there is somebody to pick
+  // Shown under the responsible person, only where there is somebody to pick; the marketing team does not see it
   const supportSelect = (lead: Lead) => {
-    if (viewOnly) return lead.supportStaff && personText(lead.supportStaff);
+    if (viewOnly) return null;
     return (lead.supportStaff || supportChoices(support, lead).length > 0) && (
       <LeadSupportField
         lead={lead}
@@ -621,7 +669,19 @@ export default function AdminLeads() {
   };
 
   const stageSelect = (lead: Lead) => {
-    if (viewOnly) return <span className="text-[13px] text-slate-800">{stageLabel(lead.status)}</span>;
+    if (viewOnly) {
+      const step = stageStep(lead.status);
+      return (
+        <div title={step ? `Stage ${step} of ${STAGE_STEPS}` : undefined}>
+          <span className="text-[13px] font-medium text-slate-800">{stageLabel(lead.status)}</span>
+          <span className="mt-1.5 flex max-w-[150px] gap-0.5" aria-hidden="true">
+            {Array.from({ length: STAGE_STEPS }, (_, i) => (
+              <i key={i} className={`h-1.5 flex-1 rounded-full ${!step ? 'bg-red-200' : i >= step ? 'bg-slate-200' : step === STAGE_STEPS ? 'bg-emerald-500' : 'bg-[#007aff]'}`} />
+            ))}
+          </span>
+        </div>
+      );
+    }
     return (
     <select
       aria-label="Stage"
@@ -636,6 +696,23 @@ export default function AdminLeads() {
         </option>
       ))}
     </select>
+    );
+  };
+
+  // When, what and for whom; red when the time has passed
+  const activityCell = (l: Lead) => {
+    const a = activityOf(l);
+    if (!a) return activities && <span className="text-slate-500">No activity</span>;
+    const late = isOverdue(a);
+    return (
+      <>
+        <p className={`font-medium ${late ? 'text-red-600' : 'text-slate-900'}`}>
+          {activityWhen(a)}
+          {late && ' · overdue'}
+        </p>
+        <p className="line-clamp-2 break-words text-slate-700">{activityTitle(a)}</p>
+        <p className="truncate text-[12px] text-slate-500">for {a.person}</p>
+      </>
     );
   };
 
@@ -663,7 +740,7 @@ export default function AdminLeads() {
   );
 
   const has = (k: ColKey) => cols.includes(k);
-  const tableCols: WidthKey[] = ['name', ...COLUMNS.map((c) => c.key).filter(has)];
+  const tableCols: WidthKey[] = ['name', ...columns.map((c) => c.key).filter(has)];
   const tableWidth = (w: Widths) => `max(100%, ${tableCols.reduce((sum, k) => sum + w[k], TICK_WIDTH)}px)`;
   const headCell = (key: WidthKey, label: string, sortKey?: SortKey) => (
     <th key={key} data-col={key} className="relative overflow-hidden whitespace-nowrap py-3 pr-4">
@@ -681,6 +758,100 @@ export default function AdminLeads() {
       </span>
     </th>
   );
+
+  // One cell of the table; the columns decide which are shown and in what order
+  const cell = (key: ColKey, l: Lead) => {
+    switch (key) {
+      case 'created': {
+        const wait = waitingMinutes(l);
+        return (
+          <td key="created" data-col="created" className="py-2.5 pr-4 text-slate-700" title={exact(whenOf(l))}>
+            {ago(whenOf(l))}
+            {wait >= 60 && (
+              <p className={`mt-0.5 flex items-center gap-1 text-[11px] font-semibold ${wait >= 240 ? 'text-red-600' : 'text-amber-600'}`}>
+                <Clock size={11} /> Waiting {waitText(wait)}
+              </p>
+            )}
+          </td>
+        );
+      }
+      case 'owner':
+        return (
+          <td key="owner" data-col="owner" className="py-2.5 pr-4">
+            {ownerSelect(l)}
+            {supportSelect(l) && (
+              <div className="mt-1.5">
+                <p className="mb-0.5 text-[11px] text-slate-500">Support staff</p>
+                {supportSelect(l)}
+              </div>
+            )}
+          </td>
+        );
+      case 'stage':
+        return <td key="stage" data-col="stage" className="py-2.5 pr-4">{stageSelect(l)}</td>;
+      case 'program':
+        return <td key="program" data-col="program" className="py-2.5 pr-4 text-slate-700">{visaTypeLabel(l.visaType)}</td>;
+      case 'activity':
+        return <td key="activity" data-col="activity" className="py-2.5 pr-4">{activityCell(l)}</td>;
+      case 'person':
+        return (
+          <td key="person" data-col="person" className="py-2.5 pr-4">
+            <p className="font-semibold text-slate-900">{l.customerName || 'No name'}</p>
+            <p className="mt-0.5 flex items-center gap-3 whitespace-nowrap text-slate-500">
+              <span>{l.phoneNumber}</span>
+              {contactButtons(l)}
+            </p>
+          </td>
+        );
+      case 'more': {
+        const lines = moreAbout(l);
+        return (
+          <td key="more" data-col="more" className="py-2.5 pr-4 text-slate-700" title={lines.join('\n')}>
+            {lines.slice(0, 3).map((line, i) => (
+              <p key={i} className="line-clamp-2 break-words">{line}</p>
+            ))}
+            {lines.length === 0 && <span className="text-slate-300">—</span>}
+          </td>
+        );
+      }
+      case 'comment': {
+        const note = commentOf(l);
+        return (
+          <td key="comment" data-col="comment" className="py-2.5 pr-4 text-slate-600">
+            <span className={`${viewOnly ? 'line-clamp-4' : 'line-clamp-2'} break-words`}>{note || <span className="text-slate-300">—</span>}</span>
+          </td>
+        );
+      }
+      case 'source':
+        return (
+          <td
+            key="source"
+            data-col="source"
+            className="py-2.5 pr-4 text-slate-600"
+            title={[l.campaignName && `Campaign: ${l.campaignName}`, l.adSetName && `Ad set: ${l.adSetName}`, l.adName && `Ad: ${l.adName}`].filter(Boolean).join("\n")}
+          >
+            {l.campaignName ? <span className="line-clamp-2 break-words">{l.campaignName}</span> : <span className="text-slate-300">—</span>}
+          </td>
+        );
+      case 'city':
+        return <td key="city" data-col="city" className="break-words py-2.5 pr-4 text-slate-700">{l.city}</td>;
+      case 'followup':
+        return <td key="followup" data-col="followup" className="py-2.5 pr-4 text-slate-700">{followUpText(l)}</td>;
+      case 'email':
+        return <td key="email" data-col="email" className="truncate py-3 pr-4 text-slate-600">{l.email}</td>;
+      default: {
+        const f = followUps?.[encryptLeadId(l.id as any)]?.find((x) => `f${x.step}` === key);
+        const when = followUpWhen(f);
+        return (
+          <td key={key} data-col={key} className="py-2.5 pr-4 text-slate-700" title={[when, f?.feedback].filter(Boolean).join('\n')}>
+            {when && <p className="truncate text-[12px] text-slate-500">{when}</p>}
+            {f?.feedback && <p className="line-clamp-2 break-words">{f.feedback}</p>}
+            {!f && followUps && <span className="text-slate-300">—</span>}
+          </td>
+        );
+      }
+    }
+  };
 
   return (
     <div className="space-y-3 pb-24">
@@ -733,18 +904,18 @@ export default function AdminLeads() {
                 <>
                   <div className="fixed inset-0 z-30" onClick={() => setShowCols(false)} />
                   <div className="absolute left-0 z-40 mt-1 w-52 rounded-xl lg:left-auto lg:right-0 border border-slate-200 bg-white py-1 shadow-lg">
-                    {COLUMNS.map((c) => (
+                    {columns.map((c) => (
                       <label key={c.key} className="flex cursor-pointer items-center gap-2 px-3 py-2 text-[13px] text-slate-800 hover:bg-slate-50">
                         <input
                           type="checkbox"
                           checked={has(c.key)}
-                          onChange={() => saveCols(has(c.key) ? cols.filter((k) => k !== c.key) : COLUMNS.map((x) => x.key).filter((k) => k === c.key || cols.includes(k)))}
+                          onChange={() => saveCols(has(c.key) ? cols.filter((k) => k !== c.key) : columns.map((x) => x.key).filter((k) => k === c.key || cols.includes(k)))}
                         />
                         {c.label}
                       </label>
                     ))}
                     <button type="button" onClick={() => {
-                        saveCols(DEFAULT_COLS);
+                        saveCols(usualCols);
                         saveWidths(null);
                       }} className="w-full px-3 py-2 text-left text-[12px] font-medium text-slate-500 cursor-pointer">
                       Reset columns
@@ -827,11 +998,11 @@ export default function AdminLeads() {
         <>
           {/* Wide screens: a full list */}
           <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white px-4 md:block">
-            <table ref={tableRef} className="table-fixed border-collapse text-left text-[13px] [&_td]:overflow-hidden" style={{ width: tableWidth(widths || DEFAULT_WIDTHS) }}>
+            <table ref={tableRef} className="table-fixed border-collapse text-left text-[13px] [&_td]:overflow-hidden" style={{ width: tableWidth(widths || usualWidths) }}>
               <colgroup>
                 <col style={{ width: TICK_WIDTH }} />
                 {tableCols.map((k) => (
-                  <col key={k} data-col={k} style={{ width: (widths || DEFAULT_WIDTHS)[k] }} />
+                  <col key={k} data-col={k} style={{ width: (widths || usualWidths)[k] }} />
                 ))}
                 {/* Takes the space that is left over, so the other columns keep their width */}
                 {widths && <col />}
@@ -841,9 +1012,9 @@ export default function AdminLeads() {
                   <th className="w-8 py-3 pr-2">
                     <input type="checkbox" aria-label="Select all shown" checked={allVisibleSelected} onChange={toggleAllVisible} />
                   </th>
-                  {headCell('name', 'Full name', 'name')}
-                  {COLUMNS.filter((c) => has(c.key)).map((c) =>
-                    headCell(c.key, c.label, c.key === 'created' || c.key === 'owner' || c.key === 'stage' || c.key === 'city' ? c.key : undefined)
+                  {viewOnly ? headCell('name', 'Lead') : headCell('name', 'Full name', 'name')}
+                  {columns.filter((c) => has(c.key)).map((c) =>
+                    headCell(c.key, c.label, c.key === 'person' ? 'name' : c.key === 'created' || c.key === 'owner' || c.key === 'stage' || c.key === 'city' ? c.key : undefined)
                   )}
                   {widths && <th aria-hidden="true" />}
                 </tr>
@@ -851,73 +1022,27 @@ export default function AdminLeads() {
               <tbody className="divide-y divide-slate-100">
                 {visible.map((l) => {
                   const id = String(l.id);
-                  const wait = waitingMinutes(l);
-                  const note = writtenComment(l.notes);
-                  const leadFollowUps = followUps?.[encryptLeadId(l.id as any)] || [];
                   return (
-                    <tr key={id} onClick={viewOnly ? undefined : () => open(l)} className={`${viewOnly ? '' : 'cursor-pointer '}align-top hover:bg-slate-50 ${selected.has(id) ? 'bg-blue-50/40' : ''}`}>
+                    <tr key={id} onClick={() => open(l)} className={`cursor-pointer align-top hover:bg-slate-50 ${selected.has(id) ? 'bg-blue-50/40' : ''}`}>
                       <td className="py-3 pr-2" onClick={(e) => e.stopPropagation()}>
                         <input type="checkbox" aria-label={`Select ${l.customerName || 'lead'}`} checked={selected.has(id)} onChange={() => toggleOne(id)} />
                       </td>
-                      <td data-col="name" className="py-2.5 pr-4">
-                        <p className="font-semibold text-slate-900">{l.customerName || 'No name'}</p>
-                        <p className="mt-0.5 flex items-center gap-3 whitespace-nowrap text-slate-500">
-                          {leadNo(l) && <span className="font-medium text-slate-700">{leadNo(l)}</span>}
-                          <span>{l.phoneNumber}</span>
-                          {contactButtons(l)}
-                        </p>
-                      </td>
-                      {has('created') && (
-                        <td data-col="created" className="py-2.5 pr-4 text-slate-700" title={exact(whenOf(l))}>
-                          {ago(whenOf(l))}
-                          {wait >= 60 && (
-                            <p className={`mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold ${wait >= 240 ? 'text-red-600' : 'text-amber-600'}`}>
-                              <Clock size={11} /> Waiting {waitText(wait)}
-                            </p>
-                          )}
+                      {viewOnly ? (
+                        <td data-col="name" className="py-2.5 pr-4">
+                          <p className="font-semibold text-slate-900">{leadNo(l) ? `Lead ${leadNo(l)}` : 'Lead'}</p>
+                          <p className="truncate text-[12px] text-slate-500">{visaTypeLabel(l.visaType)}</p>
+                        </td>
+                      ) : (
+                        <td data-col="name" className="py-2.5 pr-4">
+                          <p className="font-semibold text-slate-900">{l.customerName || 'No name'}</p>
+                          <p className="mt-0.5 flex items-center gap-3 whitespace-nowrap text-slate-500">
+                            {leadNo(l) && <span className="font-medium text-slate-700">{leadNo(l)}</span>}
+                            <span>{l.phoneNumber}</span>
+                            {contactButtons(l)}
+                          </p>
                         </td>
                       )}
-                      {has('owner') && (
-                        <td data-col="owner" className="py-2.5 pr-4">
-                          {ownerSelect(l)}
-                          {supportSelect(l) && (
-                            <div className="mt-1.5">
-                              <p className="mb-0.5 text-[11px] text-slate-500">Support staff</p>
-                              {supportSelect(l)}
-                            </div>
-                          )}
-                        </td>
-                      )}
-                      {has('stage') && <td data-col="stage" className="py-2.5 pr-4">{stageSelect(l)}</td>}
-                      {has('program') && <td data-col="program" className="py-2.5 pr-4 text-slate-700">{visaTypeLabel(l.visaType)}</td>}
-                      {has('comment') && (
-                        <td data-col="comment" className="py-2.5 pr-4 text-slate-600">
-                          <span className="line-clamp-2 break-words">{note || <span className="text-slate-300">—</span>}</span>
-                        </td>
-                      )}
-                      {has('source') && (
-                        <td
-                          data-col="source"
-                          className="py-2.5 pr-4 text-slate-600"
-                          title={[l.campaignName && `Campaign: ${l.campaignName}`, l.adSetName && `Ad set: ${l.adSetName}`, l.adName && `Ad: ${l.adName}`].filter(Boolean).join("\n")}
-                        >
-                          {l.campaignName ? <span className="line-clamp-2 break-words">{l.campaignName}</span> : <span className="text-slate-300">—</span>}
-                        </td>
-                      )}
-                      {has('city') && <td data-col="city" className="break-words py-2.5 pr-4 text-slate-700">{l.city}</td>}
-                      {FOLLOW_UP_COLS.map((c) => {
-                        if (!has(c.key)) return null;
-                        const f = leadFollowUps.find((x) => x.step === c.step);
-                        const when = followUpWhen(f);
-                        return (
-                          <td key={c.key} data-col={c.key} className="py-2.5 pr-4 text-slate-700" title={[when, f?.feedback].filter(Boolean).join('\n')}>
-                            {when && <p className="truncate text-[12px] text-slate-500">{when}</p>}
-                            {f?.feedback && <p className="line-clamp-2 break-words">{f.feedback}</p>}
-                            {!f && followUps && <span className="text-slate-300">—</span>}
-                          </td>
-                        );
-                      })}
-                      {has('email') && <td data-col="email" className="truncate py-3 pr-4 text-slate-600">{l.email}</td>}
+                      {columns.map((c) => has(c.key) && cell(c.key, l))}
                       {widths && <td aria-hidden="true" />}
                     </tr>
                   );
@@ -930,9 +1055,9 @@ export default function AdminLeads() {
           <div className="divide-y divide-slate-100 md:hidden">
             {visible.map((l) => {
               const wait = waitingMinutes(l);
-              const note = writtenComment(l.notes);
+              const note = commentOf(l);
               return (
-                <div key={String(l.id)} onClick={viewOnly ? undefined : () => open(l)} className="py-3.5">
+                <div key={String(l.id)} onClick={() => open(l)} className="py-3.5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="truncate text-[14px] font-semibold text-slate-900">{l.customerName || 'No name'}</p>
@@ -945,6 +1070,10 @@ export default function AdminLeads() {
                     {wait >= 60 && <span className={`ml-2 font-semibold ${wait >= 240 ? 'text-red-600' : 'text-amber-600'}`}>Waiting {waitText(wait)}</span>}
                   </p>
                   {l.campaignName && <p className="mt-0.5 truncate text-[12px] text-slate-400">{l.campaignName}</p>}
+                  {viewOnly && activityOf(l) && (
+                    <p className={`mt-1 text-[13px] ${isOverdue(activityOf(l)!) ? 'text-red-600' : 'text-slate-800'}`}>Next: {activityText(l)}</p>
+                  )}
+                  {viewOnly && moreAbout(l).length > 0 && <p className="mt-1 line-clamp-2 text-[13px] text-slate-700">{moreAbout(l).join(' · ')}</p>}
                   {note && <p className="mt-1 line-clamp-2 text-[13px] text-slate-600">{note}</p>}
                   <div className="mt-2 flex items-center gap-2">
                     <span className="text-[12px] text-slate-500">Responsible</span>

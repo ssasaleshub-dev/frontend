@@ -955,6 +955,15 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
     return () => window.removeEventListener('ssa-call-logs-updated', loadCallCount);
   }, [resolvedLeadId]);
 
+  // On the Android app: recordings of this lead's number that are still only on this phone
+  const phoneLeadId = lead?.id;
+  const phoneOfLead = lead?.phoneNumber;
+  useEffect(() => {
+    if (!phoneLeadId || !phoneOfLead) return;
+    const timer = setTimeout(() => callTrackingService.uploadMissedRecordings(phoneLeadId, phoneOfLead), 4000);
+    return () => clearTimeout(timer);
+  }, [phoneLeadId, phoneOfLead]);
+
   useEffect(() => {
     const handleActivityLogged = (e: any) => {
       const targetId = resolvedLeadId;
