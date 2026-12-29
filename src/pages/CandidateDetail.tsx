@@ -163,7 +163,8 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
     draftsRef.current[String(resolvedLeadId)] = newNote;
   }, [newNote, resolvedLeadId, draftsRef]);
   const [notesHistory, setNotesHistory] = useState<RemarkEntry[]>([]);
-  const callTexts = useCallTexts(resolvedLeadId);
+  const callText = useCallTexts(resolvedLeadId);
+  const callTexts = callText.texts;
   const [activeSection, setActiveSection] = useState<'info' | 'followups' | 'payments' | 'eligibility' | 'form' | 'attribution' | 'notes' | 'activity' | 'emails' | 'calls' | 'documents' | 'lead-info'>(openViewRef.current || 'info');
   const [callLogsCount, setCallLogsCount] = useState<number>(0);
   const [copiedMetaId, setCopiedMetaId] = useState<string | null>(null);
@@ -2166,7 +2167,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
           myLogin={currentUser?.login}
           lead={lead}
           notesHistory={notesHistory}
-          callTexts={callTexts}
+          callText={callText}
           activities={activities}
           availableStaff={availableStaff}
           support={support}
@@ -2706,6 +2707,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
                 <LeadCallLogsTab
                   leadIdOrToken={resolvedLeadId || lead.id}
                   onCountChange={setCallLogsCount}
+                  callText={callText}
                 />
               ) : activeRelatedView === 'documents' ? (
                 <section className="card sec" id="inline-documents-section">

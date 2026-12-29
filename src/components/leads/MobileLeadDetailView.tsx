@@ -26,14 +26,14 @@ import { Search, X, FileText, Upload, Eye, Trash2 } from 'lucide-react';
 import DotsLoader from '../common/DotsLoader';
 import DocumentTypeSelect from '../common/DocumentTypeSelect';
 import LeadCallLogsTab from '../calls/LeadCallLogsTab';
-import type { CallText } from '../../hooks/useCallTexts';
+import type { CallTexts } from '../../hooks/useCallTexts';
 import callTrackingService from '../../services/callTrackingService';
 
 export interface MobileLeadDetailViewProps {
   lead: Lead;
   myLogin?: string;
   notesHistory: RemarkEntry[];
-  callTexts: CallText[];
+  callText: CallTexts;
   activities: LeadActivity[];
   availableStaff: StaffPerson[];
   support: SupportPerson[];
@@ -99,7 +99,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
   lead,
   myLogin,
   notesHistory,
-  callTexts,
+  callText,
   activities,
   availableStaff,
   support,
@@ -353,7 +353,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
           className={`tab ${activeTab === 'nt' ? 'on' : ''}`}
           onClick={() => setActiveTab('nt')}
         >
-          Notes<i>{notesHistory.filter((n) => !isFormNote(n)).length + callTexts.length}</i>
+          Notes<i>{notesHistory.filter((n) => !isFormNote(n)).length + callText.texts.length}</i>
         </button>
         <button
           type="button"
@@ -702,7 +702,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
             </div>
           </div>
           <div style={{ padding: '4px 18px' }}>
-            <LeadNotes notes={notesHistory} calls={callTexts} onDelete={handleDeleteRemark} />
+            <LeadNotes notes={notesHistory} calls={callText.texts} onDelete={handleDeleteRemark} />
           </div>
         </section>
       </div>
@@ -1093,6 +1093,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
             setLocalCallCount(count);
             onCallLogsCountChange?.(count);
           }}
+          callText={callText}
         />
       </div>
 

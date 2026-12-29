@@ -8,6 +8,8 @@ import {
   Edit3,
 } from 'lucide-react';
 import CallRecordingPlayer from './CallRecordingPlayer';
+import CallTextButton from './CallTextButton';
+import type { CallTexts } from '../../hooks/useCallTexts';
 import { useAuth } from '../../context/AuthContext';
 import { isAdmin } from '../../utils/rbac';
 import callLogsService, {
@@ -22,6 +24,7 @@ import { formatIndianDateTime } from '../../utils/dateTimeUtils';
 interface LeadCallLogsTabProps {
   leadIdOrToken: string | number;
   onCountChange?: (count: number) => void;
+  callText?: CallTexts;
 }
 
 const DIRECTION_ICON_COLOR: Record<string, string> = {
@@ -43,6 +46,7 @@ const EDIT_STATUS_OPTIONS: Array<{ value: CallStatus; label: string }> = [
 export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
   leadIdOrToken,
   onCountChange,
+  callText,
 }) => {
   const { user } = useAuth();
   const adminUser = isAdmin(user);
@@ -277,6 +281,9 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
                       )
                     }
                   />
+                )}
+                {log.recordingUrl && callText && (
+                  <CallTextButton state={callText.states[String(log.id)]} onAsk={() => callText.ask(log.id)} />
                 )}
               </div>
             );
