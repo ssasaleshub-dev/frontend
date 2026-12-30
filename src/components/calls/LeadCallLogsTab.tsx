@@ -275,24 +275,26 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
                     )
                   )}
 
-                  {/* Compact Inline Audio Player */}
+                  {/* The player, and on the same line at the right the text of the call */}
                   {log.recordingUrl && (
-                    <CallRecordingPlayer
-                      callLogId={log.id}
-                      recordingUrl={log.recordingUrl}
-                      leadId={leadIdOrToken}
-                      className="ml-5 flex items-center gap-2"
-                      onDeleted={(deletedId) =>
-                        setLogs((prev) =>
-                          prev.map((l) =>
-                            String(l.id) === String(deletedId) ? { ...l, recordingUrl: null } : l
+                    <div className="ml-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+                      <CallRecordingPlayer
+                        callLogId={log.id}
+                        recordingUrl={log.recordingUrl}
+                        leadId={leadIdOrToken}
+                        className="flex flex-1 basis-64 max-w-[500px] items-center gap-2"
+                        onDeleted={(deletedId) =>
+                          setLogs((prev) =>
+                            prev.map((l) =>
+                              String(l.id) === String(deletedId) ? { ...l, recordingUrl: null } : l
+                            )
                           )
-                        )
-                      }
-                    />
-                  )}
-                  {log.recordingUrl && callText && (
-                    <CallTextButton state={callText.states[String(log.id)]} onAsk={() => callText.ask(log.id)} />
+                        }
+                      />
+                      {callText && (
+                        <CallTextButton state={callText.states[String(log.id)]} onAsk={() => callText.ask(log.id)} />
+                      )}
+                    </div>
                   )}
                 </div>
               );

@@ -4,7 +4,7 @@ import { useId } from 'react';
 export default function AiMark({ size = 16, className }: { size?: number; className?: string }) {
   const id = useId();
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className={className}>
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className={className} style={{ stroke: 'none' }}>
       <defs>
         <linearGradient id={id} x1="2" y1="22" x2="19" y2="5" gradientUnits="userSpaceOnUse">
           <stop offset="0" stopColor="#00843d" />

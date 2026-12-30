@@ -19,15 +19,17 @@ export default function CallTextButton({ state, onAsk }: { state?: CallTextState
   if (!state) return null;
   const canAsk = !['DONE', 'SKIPPED', 'WRITING'].includes(state);
   return (
-    <div className="ml-5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-slate-500">
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-slate-500 md:ml-auto md:flex-row-reverse">
       {canAsk && (
         <button type="button" onClick={onAsk} className="ai-button">
           <AiMark size={20} />
           Get text
         </button>
       )}
-      {state === 'WRITING' && <AiMark size={20} className="ai-mark-busy" />}
-      <span role="status">{SAYS[state] || ''}</span>
+      <span role="status" className="inline-flex items-center gap-2">
+        {state === 'WRITING' && <AiMark size={20} className="ai-mark-busy" />}
+        {SAYS[state] || ''}
+      </span>
     </div>
   );
 }

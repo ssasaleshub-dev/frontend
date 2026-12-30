@@ -1375,10 +1375,10 @@ html[data-mode="dark"] .picker-dialog .clock-face { fill: #2c2c2e; }
 input.show-hint::placeholder { color: #8e8e93 !important; opacity: 1 !important; -webkit-text-fill-color: #8e8e93; }
 
 /* Buttons that have AI do something: the SSA star and a thin line in its colours */
-.ai-button { --inside: #fff; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 15px 0 11px; border: 1.5px solid transparent; border-radius: 17px; background: linear-gradient(var(--inside), var(--inside)) padding-box, linear-gradient(100deg, #00843d, #12b76a 45%, #f5b800) border-box; color: #1c1c1e; font-size: 13px; font-weight: 600; cursor: pointer; transition: box-shadow 0.2s, transform 0.1s; }
+button.ai-button { --inside: #fff; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 15px 0 11px; border: 1.5px solid transparent; border-radius: 17px; background: linear-gradient(var(--inside), var(--inside)) padding-box, linear-gradient(100deg, #00843d, #12b76a 45%, #f5b800) border-box; color: #1c1c1e !important; font-size: 13px; font-weight: 600; cursor: pointer; transition: box-shadow 0.2s, transform 0.1s; }
 .ai-button:hover { box-shadow: 0 2px 12px rgba(18, 183, 106, 0.28); }
 .ai-button:active { transform: scale(0.97); }
-html[data-mode="dark"] .ai-button { --inside: #1c232e; color: #f1f4f8; }
+html[data-mode="dark"] button.ai-button { --inside: #1c232e; color: #f1f4f8 !important; }
 .ai-mark-busy { animation: ai-mark 1.6s ease-in-out infinite; }
 @keyframes ai-mark { 50% { transform: scale(0.78) rotate(45deg); opacity: 0.7; } }
 @media (prefers-reduced-motion: reduce) { .ai-mark-busy { animation: none; } }
