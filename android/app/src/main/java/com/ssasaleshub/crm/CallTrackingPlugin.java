@@ -42,9 +42,11 @@ import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
@@ -625,18 +627,24 @@ public class CallTrackingPlugin extends Plugin {
     }
 
     private List<PhoneFile> ofLead(List<PhoneFile> files, Pattern ofNumber, String number, JSONArray calls, long sinceMs) throws JSONException {
-        Set<String> contacts = new HashSet<>();
+        // One call that was surely with the lead is enough, else two: staff may have dialled somebody else once
+        Map<String, Integer> proof = new HashMap<>();
         for (PhoneFile file : files) {
             String contact = RecordingNames.contactOf(file.name);
-            if (contact == null || contacts.contains(contact)) continue;
+            if (contact == null) continue;
+            int best = 0;
             for (int i = 0; i < calls.length(); i++) {
                 JSONObject made = calls.getJSONObject(i);
                 if (
                     file.name.equals(made.optString("fileName")) &&
-                    tellsContact(files, file, made.optLong("startedAtMs"), made.optLong("endedAtMs")) &&
-                    isOnlyOf(contact, number)
-                ) contacts.add(contact);
+                    tellsContact(files, file, made.optLong("startedAtMs"), made.optLong("endedAtMs"))
+                ) best = Math.max(best, made.optBoolean("sure") ? 2 : 1);
             }
+            proof.merge(contact, best, Integer::sum);
+        }
+        Set<String> contacts = new HashSet<>();
+        for (Map.Entry<String, Integer> one : proof.entrySet()) {
+            if (one.getValue() >= 2 && isOnlyOf(one.getKey(), number)) contacts.add(one.getKey());
         }
         List<PhoneFile> found = new ArrayList<>();
         for (PhoneFile file : files) {

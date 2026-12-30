@@ -88,11 +88,11 @@ interface CallTrackingNativePlugin {
     startedAtMs: number;
     endedAtMs: number;
   }): Promise<RecordingMatchResult>;
-  /** calls: recorded calls with this number; their file names tell the contact it is saved under. */
+  /** calls: recorded calls from the app to this number. The file name of a sure one, or of two others, tells the contact it is saved under. */
   findRecordingsOfNumber(opts: {
     phoneNumber: string;
     sinceMs: number;
-    calls: Array<{ fileName: string; startedAtMs: number; endedAtMs: number }>;
+    calls: Array<{ fileName: string; startedAtMs: number; endedAtMs: number; sure: boolean }>;
   }): Promise<{ recordings: PhoneRecording[]; inCall?: boolean }>;
   uploadRecording(opts: {
     url: string;
@@ -714,11 +714,16 @@ class CallTrackingService {
       const me = authService.getUser()?.login?.toLowerCase();
       const calls = saved
         .filter((c) => c.recordingFileName && c.startedAt && c.endedAt && c.agentLogin?.toLowerCase() === me)
-        .filter((c) => SURELY_THIS_NUMBER.test(c.deviceCallId || ''))
-        .map((c) => ({ fileName: c.recordingFileName!, startedAtMs: Date.parse(c.startedAt!), endedAtMs: Date.parse(c.endedAt!) }));
+        .filter((c) => c.deviceCallId?.startsWith('android-'))
+        .map((c) => ({
+          fileName: c.recordingFileName!,
+          startedAtMs: Date.parse(c.startedAt!),
+          endedAtMs: Date.parse(c.endedAt!),
+          sure: SURELY_THIS_NUMBER.test(c.deviceCallId!),
+        }));
 
       const now = Date.now();
-      const lookKey = `${key}|${calls.length > 0}`; // the first recorded call tells the contact: then all are looked through again
+      const lookKey = `${key}|${Math.min(calls.length, 2)}`; // these calls tell the contact: then all are looked through again
       const onlyNew = now - (this.lookedForRecordings.get(lookKey) || 0) < LOOK_AGAIN_MS;
       const { recordings, inCall } = await CallTrackingPlugin.findRecordingsOfNumber({
         phoneNumber,
