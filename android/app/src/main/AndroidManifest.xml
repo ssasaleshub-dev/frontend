@@ -30,6 +30,15 @@
 
         </activity>
 
+        <!-- The real start and end of a call made from the app, also while Android has frozen the app -->
+        <receiver
+            android:name="com.ssasaleshub.crm.AppCallReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.PHONE_STATE" />
+            </intent-filter>
+        </receiver>
+
         <!-- CALL POPUP OFF: asks for the call status right after a call with a lead
         <receiver
             android:name="com.ssasaleshub.crm.CallEndReceiver"

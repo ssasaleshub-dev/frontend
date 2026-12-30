@@ -50,7 +50,8 @@ export interface RecordingMatchResult {
   tooBig?: boolean;
 }
 
-type PhoneRecording = RecordingMatchResult & { durationSeconds: number };
+/** byContact: known by the name of the contact, its file name has no number. */
+type PhoneRecording = RecordingMatchResult & { durationSeconds: number; byContact?: boolean };
 
 export interface PostCallModalEventDetail {
   callLog?: CallLogDTO | null;
@@ -87,7 +88,12 @@ interface CallTrackingNativePlugin {
     startedAtMs: number;
     endedAtMs: number;
   }): Promise<RecordingMatchResult>;
-  findRecordingsOfNumber(opts: { phoneNumber: string; sinceMs: number }): Promise<{ recordings: PhoneRecording[] }>;
+  /** calls: recorded calls with this number; their file names tell the contact it is saved under. */
+  findRecordingsOfNumber(opts: {
+    phoneNumber: string;
+    sinceMs: number;
+    calls: Array<{ fileName: string; startedAtMs: number; endedAtMs: number }>;
+  }): Promise<{ recordings: PhoneRecording[]; inCall?: boolean }>;
   uploadRecording(opts: {
     url: string;
     token: string;
@@ -99,6 +105,8 @@ interface CallTrackingNativePlugin {
     eventName: 'callEnded',
     listenerFunc: (data: DetectedCallPayload) => void
   ): Promise<PluginListenerHandle>;
+  /** Any call on this phone ended; the phone does not say which one. */
+  addListener(eventName: 'phoneCallFinished', listenerFunc: () => void): Promise<PluginListenerHandle>;
 }
 
 const CallTrackingPlugin = registerPlugin<CallTrackingNativePlugin>('CallTrackingPlugin');
@@ -110,13 +118,40 @@ const ACTIVE_WEB_CALL_CTX_KEY = 'ssa_active_call_ctx_v1';
 const KNOWN_RECORDINGS_KEY = 'ssa_known_recordings_v1';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** Opening a lead looks this far back for its recordings, and not again for a while. */
+/** Opening a lead looks this far back for its recordings; for a while after that only for new ones. */
 const MISSED_RECORDINGS_MS = 30 * DAY_MS;
+const NEW_RECORDINGS_MS = 60 * 60 * 1000;
 const LOOK_AGAIN_MS = 10 * 60 * 1000;
-/** Newer recordings are left to the upload after the call. */
+/** A phone may need a moment to save a recording, so an open lead is looked up more than once. */
+const LOOK_AFTER_MS = [3000, 8000, 20000];
+/** The phone may still be writing a recording that is newer than this. */
+const SAVED_AFTER_MS = 3000;
+/** For this long the recording of a call made from the app is left to the upload after the call. */
 const JUST_RECORDED_MS = 10 * 60 * 1000;
+const NO_ANSWER_WAIT_MS = 15 * 1000;
+const LOOK_FOR_RECORDINGS = 'ssa-look-for-recordings';
+/** Calls and recordings that did not reach the server are sent again after these. */
+const SEND_AGAIN_MS = [1500, 6000, 20000];
+
+/** Dialled at once after the tap on Call, or with its number in the phone's call log; other calls may have been with somebody else. */
+const SURELY_THIS_NUMBER = /^android-(direct|call)-/;
+
+const notReached = (err: any): boolean => !navigator.onLine || err?.isServerDown || !err?.response;
 
 const lastDigits = (phone: string): string => phone.replace(/\D/g, '').slice(-10);
+
+interface KnownCall {
+  phoneNumber: string;
+  startedAtMs: number;
+  endedAtMs: number;
+}
+
+/** Recorded during this call, not during the next one with the same number. */
+const isRecordingOf = (call: KnownCall, recording: PhoneRecording): boolean => {
+  const until = recording.lastModified || 0;
+  const from = until - (recording.durationSeconds || 0) * 1000;
+  return until >= call.startedAtMs - 30_000 && from <= call.endedAtMs + 2000;
+};
 
 interface QueuedCallSyncItem {
   payload: SyncCallLogPayload;
@@ -180,8 +215,21 @@ class CallTrackingService {
   private inFlightDeviceCalls: Set<string> = new Set();
   /** Recordings are read and uploaded one after the other; many at once can fill the phone's memory. */
   private recordingWork: Promise<void> = Promise.resolve();
-  /** When each lead was last looked up for recordings that are still only on this phone. */
+  /** When each lead was last looked up for all recordings that are still only on this phone. */
   private lookedForRecordings: Map<string, number> = new Map();
+  /** Leads being looked up now; true when asked for again meanwhile. */
+  private lookingForRecordings: Map<string, boolean> = new Map();
+  /** After the server did not take a recording, its lead waits until this time. */
+  private recordingsPausedUntil: Map<string, number> = new Map();
+  /** The last call that brings its recording by itself. */
+  private lastTrackedCall: KnownCall | null = null;
+  /** Refused by a server that does not know contact names yet; asked again after the next start of the app. */
+  private refusedRecordings: Set<string> = new Set();
+  /** The saved calls of the open lead. */
+  private savedCalls: { leadKey: string; list: CallLogDTO[] } | null = null;
+  private sendAgainTimers: number[] = [];
+  /** Calls that waited to be saved and are saved now. */
+  private savedFromQueue: Map<string, string | number> = new Map();
 
   public isAndroidNative(): boolean {
     return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
@@ -251,9 +299,12 @@ class CallTrackingService {
     if (this.initialized) return;
     this.initialized = true;
 
+    const lookForRecordings = () => window.dispatchEvent(new Event(LOOK_FOR_RECORDINGS));
+    window.addEventListener('ssa-call-logs-updated', () => (this.savedCalls = null));
     window.addEventListener('online', () => {
       this.processOfflineQueues().catch(() => {});
       this.checkPendingOrRecentCall().catch(() => {});
+      lookForRecordings();
     });
 
     if (!this.isAndroidNative()) {
@@ -280,11 +331,13 @@ class CallTrackingService {
       await CallTrackingPlugin.addListener('callEnded', (data) => {
         this.handleNativeCallEnded(data).catch(() => {});
       });
+      await CallTrackingPlugin.addListener('phoneCallFinished', lookForRecordings);
 
       await CapacitorApp.addListener('appStateChange', ({ isActive }) => {
         if (isActive) {
           this.checkPendingOrRecentCall().catch(() => {});
           this.processOfflineQueues().catch(() => {});
+          lookForRecordings();
         }
       });
 
@@ -430,6 +483,7 @@ class CallTrackingService {
     if (!hasToken) return;
 
     this.inFlightDeviceCalls.add(raw.deviceCallId);
+    this.lastTrackedCall = { phoneNumber: cleanPhone, startedAtMs: raw.startedAtMs, endedAtMs: raw.endedAtMs };
     try {
       // A call found in the phone's call log may be a private one: keep it only when the number is a lead's
       if (!raw.leadId && raw.deviceCallId.startsWith('android-call-')) {
@@ -473,7 +527,7 @@ class CallTrackingService {
         syncedCallLog = await callLogsService.syncCallLog(syncPayload);
         this.markCallProcessed(detected.deviceCallId);
       } catch (err: any) {
-        if (!navigator.onLine || err?.isServerDown || !err?.response) {
+        if (notReached(err)) {
           this.enqueueOfflineCallSync({
             payload: syncPayload,
             startedAtMs: detected.startedAtMs,
@@ -500,7 +554,7 @@ class CallTrackingService {
       const canScanRecording = settings.hasAudioPermission || Boolean(settings.folderUri);
       const initialRecordingState: PostCallModalEventDetail['recordingState'] = !canScanRecording
         ? 'NO_FOLDER'
-        : queuedOffline
+        : queuedOffline && !navigator.onLine && !document.hidden
         ? 'QUEUED_OFFLINE'
         : 'CHECKING';
 
@@ -514,6 +568,9 @@ class CallTrackingService {
       }
 
       window.dispatchEvent(new CustomEvent('ssa-call-logs-updated', { detail: { leadId: detected.leadId } }));
+
+      // The phone's call screen is still in front when a call ends, and Android gives an app behind it no internet
+      if (queuedOffline) this.sendQueuesSoon();
 
       // Scan & upload recording (tries automatic MediaStore first, then manual SAF folder fallback)
       if (canScanRecording && syncedCallLog?.id && !queuedOffline) {
@@ -539,90 +596,156 @@ class CallTrackingService {
       return;
     }
 
+    const later = await this.sendRecordingOf(callLogId, detected);
+    if (!later) return;
+    this.enqueueOfflineRecording({
+      callLogId,
+      deviceCallId: detected.deviceCallId,
+      phoneNumber: detected.phoneNumber,
+      startedAtMs: detected.startedAtMs,
+      endedAtMs: detected.endedAtMs,
+      queuedAt: Date.now(),
+      ...later,
+    });
+    if (!later.notBefore) this.sendQueuesSoon();
+  }
+
+  /** Finds the recording of a saved call and sends it. Null when there is nothing more to do, else what to keep it for later with. */
+  private async sendRecordingOf(
+    callLogId: string | number,
+    call: KnownCall & { deviceCallId: string; leadId?: string }
+  ): Promise<{ notBefore?: number } | null> {
+    const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const find = () =>
+      CallTrackingPlugin.findMatchingRecording({
+        phoneNumber: call.phoneNumber,
+        startedAtMs: call.startedAtMs,
+        endedAtMs: call.endedAtMs,
+      });
     try {
       // Give the system recorder a moment to finalize file flush if call just ended
-      if (Date.now() - detected.endedAtMs < 2500) {
-        await new Promise((r) => setTimeout(r, 2000));
-      }
-
-      let match = await CallTrackingPlugin.findMatchingRecording({
-        phoneNumber: detected.phoneNumber,
-        startedAtMs: detected.startedAtMs,
-        endedAtMs: detected.endedAtMs,
-      });
+      if (Date.now() - call.endedAtMs < 2500) await pause(2000);
+      let match = await find();
 
       // Retry once if call ended within the last 10s and MediaStore/SAF hadn't finished indexing yet
-      if (!match.found && Date.now() - detected.endedAtMs < 10000) {
-        await new Promise((r) => setTimeout(r, 3000));
-        match = await CallTrackingPlugin.findMatchingRecording({
-          phoneNumber: detected.phoneNumber,
-          startedAtMs: detected.startedAtMs,
-          endedAtMs: detected.endedAtMs,
-        });
+      if (!match.found && Date.now() - call.endedAtMs < 10000) {
+        await pause(3000);
+        match = await find();
       }
 
       if (!match.found) {
-        this.dispatchRecordingStatus(detected.deviceCallId, 'NOT_FOUND');
-        return;
+        // A phone that saves it later: found by its open lead
+        if (this.lastTrackedCall?.endedAtMs === call.endedAtMs) this.lastTrackedCall = null;
+        this.dispatchRecordingStatus(call.deviceCallId, 'NOT_FOUND');
+        return null;
       }
 
-      const fileName = match.fileName || `recording_${detected.endedAtMs}.m4a`;
+      const fileName = match.fileName || `recording_${call.endedAtMs}.m4a`;
       const result = await uploadRecording(callLogId, match, fileName);
-
       if (result.state === 'UPLOADED') {
-        const updated = result.callLog;
-        this.dispatchRecordingStatus(detected.deviceCallId, 'UPLOADED', fileName, updated);
-        window.dispatchEvent(new CustomEvent('ssa-call-logs-updated', { detail: { leadId: updated.leadId || detected.leadId } }));
-        return;
+        this.dispatchRecordingStatus(call.deviceCallId, 'UPLOADED', fileName, result.callLog);
+        window.dispatchEvent(new CustomEvent('ssa-call-logs-updated', { detail: { leadId: result.callLog.leadId || call.leadId } }));
+        return null;
       }
-      const refused = result.state === 'TOO_BIG';
-      if (result.state === 'OFFLINE' || (refused && result.tryLater)) {
-        this.enqueueOfflineRecording({
-          callLogId,
-          deviceCallId: detected.deviceCallId,
-          phoneNumber: detected.phoneNumber,
-          startedAtMs: detected.startedAtMs,
-          endedAtMs: detected.endedAtMs,
-          queuedAt: Date.now(),
-          notBefore: refused ? Date.now() + REFUSED_WAIT_MS : undefined,
-        });
+      if (result.state === 'TOO_BIG') {
+        this.dispatchRecordingStatus(call.deviceCallId, 'FAILED', fileName, undefined, result.message);
+        return result.tryLater ? { notBefore: Date.now() + REFUSED_WAIT_MS } : null;
       }
-      this.dispatchRecordingStatus(
-        detected.deviceCallId,
-        result.state === 'OFFLINE' ? 'QUEUED_OFFLINE' : 'FAILED',
-        fileName,
-        undefined,
-        refused ? result.message : undefined
-      );
+      this.dispatchRecordingStatus(call.deviceCallId, result.state === 'OFFLINE' ? 'QUEUED_OFFLINE' : 'FAILED', fileName);
+      return result.state === 'OFFLINE' ? {} : null;
     } catch {
-      this.dispatchRecordingStatus(detected.deviceCallId, 'FAILED');
+      this.dispatchRecordingStatus(call.deviceCallId, 'FAILED');
+      return {};
     }
   }
 
-  /**
-   * When a lead is opened: sends the recordings of its number that are on this phone and not in the app yet. The server
-   * also leaves out the ones it already has.
-   */
-  public async uploadMissedRecordings(leadId: string | number, phoneNumber: string): Promise<void> {
-    const key = String(leadId);
-    if (!this.isAndroidNative() || !navigator.onLine || !authService.getToken() || isMarketingToken(localStorage.getItem('id_token'))) return;
-    if (lastDigits(phoneNumber).length < 8 || Date.now() - (this.lookedForRecordings.get(key) || 0) < LOOK_AGAIN_MS) return;
-    // A call of this number that still waits to be saved takes its recording with it
-    const waiting = [...this.getOfflineCallQueue().map((q) => q.payload), ...this.getOfflineRecordingQueue()];
-    if (waiting.some((w) => lastDigits(w.phoneNumber) === lastDigits(phoneNumber))) return;
-    this.lookedForRecordings.set(key, Date.now());
+  private sendQueuesSoon(): void {
+    this.sendAgainTimers.forEach((timer) => window.clearTimeout(timer));
+    this.sendAgainTimers = SEND_AGAIN_MS.map((ms) => window.setTimeout(() => this.processOfflineQueues().catch(() => {}), ms));
+  }
 
+  /**
+   * While a lead is open: the recordings of its number that are only on this phone are sent when the lead is opened, when
+   * the app is shown again and when a call ends. The phone does not report calls from clients, so this is how theirs come in.
+   */
+  public watchRecordings(leadId: string | number, phoneNumber: string): () => void {
+    if (!this.isAndroidNative()) return () => {};
+    let timers: number[] = [];
+    const cancel = () => timers.forEach((timer) => window.clearTimeout(timer));
+    const look = () => {
+      cancel();
+      this.savedCalls = null;
+      timers = LOOK_AFTER_MS.map((ms) => window.setTimeout(() => this.uploadMissedRecordings(leadId, phoneNumber), ms));
+    };
+    look();
+    window.addEventListener(LOOK_FOR_RECORDINGS, look);
+    return () => {
+      cancel();
+      window.removeEventListener(LOOK_FOR_RECORDINGS, look);
+    };
+  }
+
+  /** Sends the recordings of this number that are on this phone and not in the app yet. The server also leaves out the ones it already has. */
+  private async uploadMissedRecordings(leadId: string | number, phoneNumber: string): Promise<void> {
+    const key = String(leadId);
+    if (!navigator.onLine || !authService.getToken() || isMarketingToken(localStorage.getItem('id_token'))) return;
+    if (lastDigits(phoneNumber).length < 8 || Date.now() < (this.recordingsPausedUntil.get(key) || 0)) return;
+    if (this.lookingForRecordings.has(key)) {
+      this.lookingForRecordings.set(key, true);
+      return;
+    }
+    this.lookingForRecordings.set(key, false);
+    try {
+      await this.sendMissedRecordings(leadId, phoneNumber);
+    } finally {
+      const again = this.lookingForRecordings.get(key);
+      this.lookingForRecordings.delete(key);
+      if (again) void this.uploadMissedRecordings(leadId, phoneNumber);
+    }
+  }
+
+  private async sendMissedRecordings(leadId: string | number, phoneNumber: string): Promise<void> {
+    const key = String(leadId);
     try {
       const settings = await this.getSettings();
       if (!settings.hasAudioPermission && !settings.folderUri) return;
-      const { recordings } = await CallTrackingPlugin.findRecordingsOfNumber({ phoneNumber, sinceMs: Date.now() - MISSED_RECORDINGS_MS });
+      if (this.savedCalls?.leadKey !== key) this.savedCalls = { leadKey: key, list: await callLogsService.getLeadCallLogs(leadId) };
+      const saved = this.savedCalls.list;
+      const me = authService.getUser()?.login?.toLowerCase();
+      const calls = saved
+        .filter((c) => c.recordingFileName && c.startedAt && c.endedAt && c.agentLogin?.toLowerCase() === me)
+        .filter((c) => SURELY_THIS_NUMBER.test(c.deviceCallId || ''))
+        .map((c) => ({ fileName: c.recordingFileName!, startedAtMs: Date.parse(c.startedAt!), endedAtMs: Date.parse(c.endedAt!) }));
+
+      const now = Date.now();
+      const lookKey = `${key}|${calls.length > 0}`; // the first recorded call tells the contact: then all are looked through again
+      const onlyNew = now - (this.lookedForRecordings.get(lookKey) || 0) < LOOK_AGAIN_MS;
+      const { recordings, inCall } = await CallTrackingPlugin.findRecordingsOfNumber({
+        phoneNumber,
+        sinceMs: now - (onlyNew ? NEW_RECORDINGS_MS : MISSED_RECORDINGS_MS),
+        calls,
+      });
+      if (inCall) return; // The phone is still recording; looked for again when the call ends
+      if (!onlyNew) this.lookedForRecordings.set(lookKey, now);
+
+      const ofThisNumber = (call: { phoneNumber: string }) => lastDigits(call.phoneNumber) === lastDigits(phoneNumber);
+      // A call that still waits to be saved takes its recording with it
+      const waiting: KnownCall[] = [
+        ...this.getOfflineCallQueue().map((q) => ({ ...q, phoneNumber: q.payload.phoneNumber })),
+        ...this.getOfflineRecordingQueue(),
+      ].filter(ofThisNumber);
       const known = this.getKnownRecordings();
-      const missing = recordings.filter(
-        (r) => !r.tooBig && Date.now() - (r.lastModified || 0) > JUST_RECORDED_MS && !known.includes(this.recordingKey(r))
-      );
+      const missing = recordings.filter((r) => {
+        if (r.tooBig || known.includes(this.recordingKey(r)) || this.refusedRecordings.has(this.recordingKey(r)) || waiting.some((call) => isRecordingOf(call, r))) return false;
+        const age = Date.now() - (r.lastModified || 0);
+        if (age > JUST_RECORDED_MS) return true;
+        // A file without a length is not finished yet
+        if (age < SAVED_AFTER_MS || !r.durationSeconds) return false;
+        const last = this.lastTrackedCall;
+        return !(last && ofThisNumber(last) && isRecordingOf(last, r));
+      });
       if (missing.length === 0) return;
 
-      const saved = await callLogsService.getLeadCallLogs(leadId);
       for (const recording of missing) {
         if (saved.some((log) => log.recordingFileName === recording.fileName && log.recordingSize === recording.sizeBytes)) {
           this.rememberRecording(recording);
@@ -631,7 +754,7 @@ class CallTrackingService {
         // In turn with the others, so a call that just ended waits for one of these at most
         const sent = this.recordingWork.then(() => this.sendMissedRecording(leadId, recording)).catch(() => false);
         this.recordingWork = sent.then(() => {});
-        if (!(await sent)) return;
+        if (!(await sent)) return; // Looked for again after a pause
       }
     } catch {
       // Looked for again the next time
@@ -649,8 +772,12 @@ class CallTrackingService {
     if (/outgoing/i.test(fileName)) about.set('direction', 'OUTGOING');
     const { status } = await sendRecording(`/api/leads/${leadId}/recordings?${about}`, recording, fileName);
     // 204: already saved. 400 and 415: not a recording that the server takes, also not the next time
-    if (![200, 204, 400, 415].includes(status)) return false;
-    this.rememberRecording(recording);
+    if (![200, 204, 400, 415].includes(status)) {
+      this.recordingsPausedUntil.set(String(leadId), Date.now() + (status === 0 ? NO_ANSWER_WAIT_MS : LOOK_AGAIN_MS));
+      return false;
+    }
+    if (status === 400 && recording.byContact) this.refusedRecordings.add(this.recordingKey(recording));
+    else this.rememberRecording(recording);
     if (status === 200) window.dispatchEvent(new CustomEvent('ssa-call-logs-updated', { detail: { leadId } }));
     return true;
   }
@@ -723,7 +850,8 @@ class CallTrackingService {
     }
   }
 
-  public updateQueuedOfflineCall(deviceCallId: string, patch: { status?: CallStatus; notes?: string }): void {
+  /** Keeps the outcome with a call that waits to be saved, or puts it on the call when that was saved a moment ago. */
+  public async updateQueuedOfflineCall(deviceCallId: string, patch: { status?: CallStatus; notes?: string }): Promise<void> {
     const queue = this.getOfflineCallQueue();
     let changed = false;
     for (const item of queue) {
@@ -733,7 +861,12 @@ class CallTrackingService {
         changed = true;
       }
     }
-    if (changed) this.saveOfflineCallQueue(queue);
+    if (changed) {
+      this.saveOfflineCallQueue(queue);
+      return;
+    }
+    const savedId = this.savedFromQueue.get(deviceCallId);
+    if (savedId) await callLogsService.updateCallLog(savedId, patch);
   }
 
   private getOfflineRecordingQueue(): QueuedRecordingItem[] {
@@ -761,7 +894,11 @@ class CallTrackingService {
   }
 
   public async processOfflineQueues(): Promise<void> {
-    if (this.processingQueue || !navigator.onLine) return;
+    if (this.processingQueue) return;
+    if (!navigator.onLine) {
+      for (const { payload } of this.getOfflineCallQueue()) this.dispatchRecordingStatus(payload.deviceCallId || '', 'QUEUED_OFFLINE');
+      return;
+    }
     const hasToken =
       localStorage.getItem('ssa_token') ||
       localStorage.getItem('id_token') ||
@@ -779,13 +916,20 @@ class CallTrackingService {
           // Read again each time: a call or an outcome may have been added while another one was sent
           const isThis = (q: QueuedCallSyncItem) => q.queuedAt === queued.queuedAt && q.payload.deviceCallId === queued.payload.deviceCallId;
           const item = this.getOfflineCallQueue().find(isThis) || queued;
+          const { deviceCallId = '' } = item.payload;
           try {
-            const synced = await callLogsService.syncCallLog(item.payload);
-            // A form still open for this call saves to the server from now on
-            if (item.payload.deviceCallId) {
-              this.dispatchRecordingStatus(item.payload.deviceCallId, 'QUEUED_OFFLINE', undefined, synced);
+            let synced = await callLogsService.syncCallLog(item.payload);
+            // The outcome may have been chosen while the call was on its way
+            const { status, notes } = (this.getOfflineCallQueue().find(isThis) || item).payload;
+            if (synced?.id && ((status && status !== synced.status) || (notes && notes !== synced.notes))) {
+              synced = { ...synced, ...(await callLogsService.updateCallLog(synced.id, { status, notes })) };
             }
-            if (item.payload.durationSeconds > 0 && (settings.hasAudioPermission || settings.folderUri) && synced?.id) {
+            if (synced?.id) this.savedFromQueue.set(deviceCallId, synced.id);
+            this.saveOfflineCallQueue(this.getOfflineCallQueue().filter((q) => !isThis(q)));
+            const canScan = settings.hasAudioPermission || Boolean(settings.folderUri);
+            // A form still open for this call saves to the server from now on
+            this.dispatchRecordingStatus(deviceCallId, !canScan ? 'NO_FOLDER' : item.payload.durationSeconds > 0 ? 'CHECKING' : 'NOT_FOUND', undefined, synced);
+            if (item.payload.durationSeconds > 0 && canScan && synced?.id) {
               this.enqueueOfflineRecording({
                 callLogId: synced.id,
                 deviceCallId: item.payload.deviceCallId || `queued-${item.queuedAt}`,
@@ -796,9 +940,12 @@ class CallTrackingService {
               });
             }
           } catch (err: any) {
-            if (!navigator.onLine || err?.isServerDown || !err?.response) continue; // stays for the next time
+            if (notReached(err)) {
+              this.dispatchRecordingStatus(deviceCallId, 'QUEUED_OFFLINE');
+              continue; // stays for the next time
+            }
+            this.saveOfflineCallQueue(this.getOfflineCallQueue().filter((q) => !isThis(q)));
           }
-          this.saveOfflineCallQueue(this.getOfflineCallQueue().filter((q) => !isThis(q)));
         }
       }
 
@@ -809,21 +956,7 @@ class CallTrackingService {
         if (settings.hasAudioPermission || settings.folderUri) {
           for (const rec of recQueue) {
             if (rec.notBefore && rec.notBefore > Date.now()) continue;
-            let later: Partial<QueuedRecordingItem> | null = null;
-            try {
-              const match = await CallTrackingPlugin.findMatchingRecording({
-                phoneNumber: rec.phoneNumber,
-                startedAtMs: rec.startedAtMs,
-                endedAtMs: rec.endedAtMs,
-              });
-              if (match.found) {
-                const result = await uploadRecording(rec.callLogId, match, match.fileName || `recording_${rec.endedAtMs}.m4a`);
-                if (result.state === 'OFFLINE') later = {};
-                if (result.state === 'TOO_BIG' && result.tryLater) later = { notBefore: Date.now() + REFUSED_WAIT_MS };
-              }
-            } catch {
-              later = {};
-            }
+            let later = await this.sendRecordingOf(rec.callLogId, rec);
             if (Date.now() - rec.queuedAt > KEEP_QUEUED_MS) later = null;
             // Read again: another call may have been added while this one was sent
             const others = this.getOfflineRecordingQueue().filter((q) => String(q.callLogId) !== String(rec.callLogId));

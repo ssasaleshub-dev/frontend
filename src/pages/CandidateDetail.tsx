@@ -963,8 +963,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
   const phoneOfLead = lead?.phoneNumber;
   useEffect(() => {
     if (!phoneLeadId || !phoneOfLead) return;
-    const timer = setTimeout(() => callTrackingService.uploadMissedRecordings(phoneLeadId, phoneOfLead), 4000);
-    return () => clearTimeout(timer);
+    return callTrackingService.watchRecordings(phoneLeadId, phoneOfLead);
   }, [phoneLeadId, phoneOfLead]);
 
   useEffect(() => {

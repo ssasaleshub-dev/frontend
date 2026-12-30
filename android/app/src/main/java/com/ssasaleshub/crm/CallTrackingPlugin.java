@@ -9,12 +9,14 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
+import android.media.AudioManager;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.CallLog;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.telephony.PhoneStateListener;
@@ -40,12 +42,17 @@ import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 @CapacitorPlugin(
     name = "CallTrackingPlugin",
@@ -62,17 +69,16 @@ public class CallTrackingPlugin extends Plugin {
     private static final String KEY_FOLDER_URI = "recording_folder_uri";
     private static final String KEY_FOLDER_NAME = "recording_folder_name";
     private static final String KEY_LAST_PROCESSED_CALL_ID = "last_processed_call_id";
-    private static final String KEY_PENDING_CALL_JSON = "pending_call_ended_json";
+    static final String KEY_PENDING_CALL_JSON = "pending_call_ended_json";
     static final String KEY_ACTIVE_LEAD_ID = "active_lead_id";
     static final String KEY_ACTIVE_LEAD_PHONE = "active_lead_phone";
     static final String KEY_ACTIVE_LEAD_STARTED_MS = "active_lead_started_ms";
     static final String KEY_CALL_LOG_SINCE_MS = "call_log_since_ms";
+    private static final String KEY_RECORDING_CONTACTS = "recording_contacts_json";
 
     /** The server takes files up to this size (FileStorageService). */
     private static final long MAX_RECORDING_BYTES = 50L * 1024L * 1024L;
     private static final int MAX_LISTED = 20;
-    /** A call that starts later than this after staff tapped Call is another call. */
-    private static final long DIAL_WITHIN_MS = 5L * 60L * 1000L;
 
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     /** A long recording takes a while; nothing else waits for it. */
@@ -81,8 +87,6 @@ public class CallTrackingPlugin extends Plugin {
 
     private boolean listenerStarted = false;
     private int lastCallState = TelephonyManager.CALL_STATE_IDLE;
-    private long activeCallStateStartMs = 0L;
-    private boolean activeCallIncoming = false;
 
     private TelephonyCallback telephonyCallback;
     @SuppressWarnings("deprecation")
@@ -321,6 +325,7 @@ public class CallTrackingPlugin extends Plugin {
             .putString(KEY_ACTIVE_LEAD_ID, leadId)
             .putString(KEY_ACTIVE_LEAD_PHONE, phoneNumber)
             .putLong(KEY_ACTIVE_LEAD_STARTED_MS, startedAtMs)
+            .remove(AppCallReceiver.KEY_CALL_STARTED_MS)
             .apply();
 
         call.resolve(new JSObject().put("ok", true));
@@ -349,18 +354,8 @@ public class CallTrackingPlugin extends Plugin {
 
     @PluginMethod
     public void getPendingCallEnded(PluginCall call) {
-        String raw = prefs().getString(KEY_PENDING_CALL_JSON, null);
-        if (raw == null || raw.isBlank()) {
-            call.resolve(new JSObject().put("hasPending", false));
-            return;
-        }
-        try {
-            JSObject parsed = new JSObject(raw);
-            parsed.put("hasPending", true);
-            call.resolve(parsed);
-        } catch (Exception e) {
-            call.resolve(new JSObject().put("hasPending", false));
-        }
+        JSObject pending = pendingCall();
+        call.resolve(pending != null ? pending.put("hasPending", true) : new JSObject().put("hasPending", false));
     }
 
     @PluginMethod
@@ -572,63 +567,177 @@ public class CallTrackingPlugin extends Plugin {
         return foundRecording("AUTO_MEDIASTORE", uri, fileName, mime, bestSize, bestModMs);
     }
 
-    /** The newest recordings of this number that are on the phone, known by the number in their name. Nothing is sent. */
+    /** A recording on this phone. */
+    private static final class PhoneFile {
+
+        String source;
+        Uri uri;
+        String name;
+        String mime;
+        String folder;
+        long size;
+        long modifiedMs;
+    }
+
+    /**
+     * The newest recordings of this number that are on the phone: with the number in their name, or with the name of the
+     * contact that this number is saved under. The recordings of earlier calls to this number tell that name. Nothing is sent.
+     */
     @PluginMethod
     public void findRecordingsOfNumber(PluginCall call) {
         Pattern ofNumber = RecordingNames.ofNumber(call.getString("phoneNumber", ""));
+        String number = normalizeLastDigits(call.getString("phoneNumber", ""), 10);
         long sinceMs = call.getLong("sinceMs", 0L);
+        JSONArray calls = call.getArray("calls", new JSArray());
         uploadExecutor.execute(() -> {
-            List<JSObject> found = new ArrayList<>();
+            JSArray recordings = new JSArray();
             try {
-                if (ofNumber != null && hasAudioPermission()) listFromMediaStore(ofNumber, sinceMs, found);
+                List<PhoneFile> found = new ArrayList<>();
+                if (ofNumber != null && hasAudioPermission()) {
+                    // Without earlier calls only the new files matter
+                    found = ofLead(listFromMediaStore(calls.length() > 0 ? 0L : sinceMs), ofNumber, number, calls, sinceMs);
+                }
                 String folder = prefs().getString(KEY_FOLDER_URI, null);
-                if (ofNumber != null && found.isEmpty() && folder != null) listFromFolder(Uri.parse(folder), ofNumber, sinceMs, found);
+                if (ofNumber != null && found.isEmpty() && folder != null) {
+                    List<PhoneFile> files = new ArrayList<>();
+                    Uri tree = Uri.parse(folder);
+                    listFromFolder(tree, DocumentsContract.getTreeDocumentId(tree), 0, files);
+                    found = ofLead(files, ofNumber, number, calls, sinceMs);
+                }
+                found.sort((a, b) -> Long.compare(b.modifiedMs, a.modifiedMs));
+                for (PhoneFile file : found.subList(0, Math.min(found.size(), MAX_LISTED))) {
+                    recordings.put(
+                        foundRecording(file.source, file.uri, file.name, file.mime, file.size, file.modifiedMs)
+                            .put("durationSeconds", secondsOf(file.uri))
+                            .put("byContact", !ofNumber.matcher(file.name).find())
+                    );
+                }
             } catch (Exception ignored) {
                 // The recordings found so far
             }
-            found.sort((a, b) -> Long.compare(b.optLong("lastModified"), a.optLong("lastModified")));
-            JSArray recordings = new JSArray();
-            for (JSObject one : found.subList(0, Math.min(found.size(), MAX_LISTED))) recordings.put(one);
-            call.resolve(new JSObject().put("recordings", recordings));
+            call.resolve(new JSObject().put("recordings", recordings).put("inCall", isInCall()));
         });
     }
 
-    private void listFromMediaStore(Pattern ofNumber, long sinceMs, List<JSObject> found) {
+    private boolean isInCall() {
+        AudioManager audio = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+        return audio != null && audio.getMode() == AudioManager.MODE_IN_CALL;
+    }
+
+    private List<PhoneFile> ofLead(List<PhoneFile> files, Pattern ofNumber, String number, JSONArray calls, long sinceMs) throws JSONException {
+        Set<String> contacts = new HashSet<>();
+        for (PhoneFile file : files) {
+            String contact = RecordingNames.contactOf(file.name);
+            if (contact == null || contacts.contains(contact)) continue;
+            for (int i = 0; i < calls.length(); i++) {
+                JSONObject made = calls.getJSONObject(i);
+                if (
+                    file.name.equals(made.optString("fileName")) &&
+                    tellsContact(files, file, made.optLong("startedAtMs"), made.optLong("endedAtMs")) &&
+                    isOnlyOf(contact, number)
+                ) contacts.add(contact);
+            }
+        }
+        List<PhoneFile> found = new ArrayList<>();
+        for (PhoneFile file : files) {
+            if (file.modifiedMs < sinceMs || file.size <= 0) continue;
+            if (ofNumber.matcher(file.name).find() || contacts.contains(RecordingNames.contactOf(file.name))) found.add(file);
+        }
+        return found;
+    }
+
+    /**
+     * The name of a recording tells the contact of the call it was made during. Not on a phone that gives all its recordings
+     * the same name, and not when somebody else was recorded during that call too (a second call, waiting or on hold).
+     */
+    private static boolean tellsContact(List<PhoneFile> files, PhoneFile one, long startedMs, long endedMs) {
+        if (!RecordingNames.madeDuring(one.name, startedMs, endedMs)) return false;
+        String name = RecordingNames.beforeTime(one.name);
+        boolean namesDiffer = false;
+        for (PhoneFile other : files) {
+            String otherName = one.folder.equals(other.folder) ? RecordingNames.beforeTime(other.name) : null;
+            if (otherName == null || otherName.equals(name)) continue;
+            if (RecordingNames.madeDuring(other.name, startedMs, endedMs)) return false;
+            namesDiffer = true;
+        }
+        return namesDiffer;
+    }
+
+    /** Two numbers saved under the same name cannot be told apart, so that name is not used from then on. */
+    private boolean isOnlyOf(String contact, String number) throws JSONException {
+        JSONObject numbers = new JSONObject(prefs().getString(KEY_RECORDING_CONTACTS, "{}"));
+        String known = numbers.optString(contact, number);
+        if (!numbers.has(contact) || !known.equals(number)) {
+            numbers.put(contact, known.equals(number) ? number : "");
+            prefs().edit().putString(KEY_RECORDING_CONTACTS, numbers.toString()).apply();
+        }
+        return known.equals(number);
+    }
+
+    private List<PhoneFile> listFromMediaStore(long sinceMs) {
         String[] columns = {
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.MIME_TYPE,
             MediaStore.Audio.Media.SIZE,
-            MediaStore.Audio.Media.DATE_MODIFIED
+            MediaStore.Audio.Media.DATE_MODIFIED,
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? MediaStore.Audio.Media.RELATIVE_PATH : MediaStore.Audio.Media.DATA
         };
+        List<PhoneFile> files = new ArrayList<>();
         try (Cursor cursor = getContext().getContentResolver().query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             columns,
             MediaStore.Audio.Media.DATE_MODIFIED + " >= ?",
             new String[] { String.valueOf(sinceMs / 1000L) },
-            MediaStore.Audio.Media.DATE_MODIFIED + " DESC"
+            null
         )) {
-            while (cursor != null && cursor.moveToNext() && found.size() < MAX_LISTED) {
-                String name = cursor.getString(1);
-                long size = cursor.getLong(3);
-                if (name == null || size <= 0 || !ofNumber.matcher(name).find()) continue;
-                Uri uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cursor.getLong(0));
-                String mime = cursor.getString(2) != null ? cursor.getString(2) : inferAudioMimeType(name);
-                found.add(foundRecording("AUTO_MEDIASTORE", uri, name, mime, size, cursor.getLong(4) * 1000L).put("durationSeconds", secondsOf(uri)));
+            while (cursor != null && cursor.moveToNext()) {
+                PhoneFile file = new PhoneFile();
+                file.name = cursor.getString(1);
+                if (file.name == null) continue;
+                file.source = "AUTO_MEDIASTORE";
+                file.uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cursor.getLong(0));
+                file.mime = cursor.getString(2) != null ? cursor.getString(2) : inferAudioMimeType(file.name);
+                file.size = cursor.getLong(3);
+                file.modifiedMs = cursor.getLong(4) * 1000L;
+                // Up to Android 9 the whole path, with the name of the file at its end
+                String path = String.valueOf(cursor.getString(5));
+                file.folder = path.endsWith(file.name) ? path.substring(0, path.length() - file.name.length()) : path;
+                files.add(file);
             }
         }
+        return files;
     }
 
-    private void listFromFolder(Uri folder, Pattern ofNumber, long sinceMs, List<JSObject> found) {
-        List<DocumentFile> files = new ArrayList<>();
-        collectAudioFiles(DocumentFile.fromTreeUri(getContext(), folder), files, 0, 1000);
-        for (DocumentFile file : files) {
-            String name = file.getName();
-            if (name == null || !ofNumber.matcher(name).find() || file.lastModified() < sinceMs || file.length() <= 0) continue;
-            String mime = file.getType() != null ? file.getType() : inferAudioMimeType(name);
-            found.add(
-                foundRecording("MANUAL_FOLDER", file.getUri(), name, mime, file.length(), file.lastModified()).put("durationSeconds", secondsOf(file.getUri()))
-            );
+    /** One question for the whole folder; asking for each file takes long when there are many. */
+    private void listFromFolder(Uri tree, String folderId, int depth, List<PhoneFile> files) {
+        String[] columns = {
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED
+        };
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folderId);
+        try (Cursor cursor = getContext().getContentResolver().query(children, columns, null, null, null)) {
+            while (cursor != null && cursor.moveToNext()) {
+                String id = cursor.getString(0);
+                String mime = cursor.getString(2);
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    if (depth < 1) listFromFolder(tree, id, depth + 1, files);
+                    continue;
+                }
+                PhoneFile file = new PhoneFile();
+                file.name = cursor.getString(1);
+                if (file.name == null || !isAudioFile(file.name, mime)) continue;
+                file.source = "MANUAL_FOLDER";
+                file.uri = DocumentsContract.buildDocumentUriUsingTree(tree, id);
+                file.mime = mime != null ? mime : inferAudioMimeType(file.name);
+                file.folder = folderId;
+                file.size = cursor.getLong(3);
+                file.modifiedMs = cursor.getLong(4);
+                files.add(file);
+            }
         }
     }
 
@@ -797,11 +906,13 @@ public class CallTrackingPlugin extends Plugin {
     }
 
     private void handleCallStateTransition(int newState) {
+        AppCallReceiver.onCallState(
+            getContext(),
+            newState == TelephonyManager.CALL_STATE_IDLE
+                ? TelephonyManager.EXTRA_STATE_IDLE
+                : newState == TelephonyManager.CALL_STATE_RINGING ? TelephonyManager.EXTRA_STATE_RINGING : TelephonyManager.EXTRA_STATE_OFFHOOK
+        );
         if (newState == TelephonyManager.CALL_STATE_OFFHOOK || newState == TelephonyManager.CALL_STATE_RINGING) {
-            if (lastCallState == TelephonyManager.CALL_STATE_IDLE) {
-                activeCallStateStartMs = System.currentTimeMillis();
-                activeCallIncoming = newState == TelephonyManager.CALL_STATE_RINGING;
-            }
             lastCallState = newState;
             return;
         }
@@ -809,13 +920,19 @@ public class CallTrackingPlugin extends Plugin {
         if (newState == TelephonyManager.CALL_STATE_IDLE &&
             (lastCallState == TelephonyManager.CALL_STATE_OFFHOOK || lastCallState == TelephonyManager.CALL_STATE_RINGING)) {
             lastCallState = TelephonyManager.CALL_STATE_IDLE;
-            JSObject callFromApp = hasCallLogPermission() ? null : takeCallFromApp();
+            // Says nothing about the call: an open lead looks for a new recording of its own number
+            notifyListeners("phoneCallFinished", new JSObject());
 
             // Delay slightly so Android writes the finished call entry to CallLog.Calls
             Runnable look = () -> ioExecutor.execute(() -> {
                 // Behind another screen the popup asks, and the app looks again when it is opened
-                if (hasCallLogPermission() && !CallPopup.appVisible) return;
-                JSObject payload = callFromApp != null ? callFromApp : queryLatestUnprocessedCall();
+                if (!hasCallLogPermission()) {
+                    JSObject callFromApp = pendingCall();
+                    if (callFromApp != null) notifyListeners("callEnded", callFromApp, true);
+                    return;
+                }
+                if (!CallPopup.appVisible) return;
+                JSObject payload = queryLatestUnprocessedCall();
                 if (payload != null) {
                     prefs().edit().putString(KEY_PENDING_CALL_JSON, payload.toString()).apply();
                     notifyListeners("callEnded", payload, true);
@@ -829,18 +946,15 @@ public class CallTrackingPlugin extends Plugin {
         }
     }
 
-    /** Without the call log only a call that staff start from the app is known. One tap on Call is one call: the next one may be private. */
-    private JSObject takeCallFromApp() {
-        SharedPreferences p = prefs();
-        String leadId = p.getString(KEY_ACTIVE_LEAD_ID, null);
-        String phone = p.getString(KEY_ACTIVE_LEAD_PHONE, null);
-        long tappedMs = p.getLong(KEY_ACTIVE_LEAD_STARTED_MS, 0L);
-        long startMs = activeCallStateStartMs;
-        if (activeCallIncoming || tappedMs == 0L || startMs - tappedMs > DIAL_WITHIN_MS || phone == null || phone.isBlank()) return null;
-
-        p.edit().remove(KEY_ACTIVE_LEAD_ID).remove(KEY_ACTIVE_LEAD_PHONE).remove(KEY_ACTIVE_LEAD_STARTED_MS).apply();
-        long endMs = System.currentTimeMillis();
-        return buildCallPayload("android-fallback-" + startMs, leadId, phone, "OUTGOING", Math.max(1L, (endMs - startMs) / 1000L), startMs, endMs);
+    /** The last finished call that the app did not ask about yet. */
+    private JSObject pendingCall() {
+        String raw = prefs().getString(KEY_PENDING_CALL_JSON, null);
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return new JSObject(raw);
+        } catch (JSONException e) {
+            return null;
+        }
     }
 
     private JSObject queryLatestUnprocessedCall() {
@@ -907,7 +1021,7 @@ public class CallTrackingPlugin extends Plugin {
         return null;
     }
 
-    private JSObject buildCallPayload(
+    static JSObject buildCallPayload(
         String deviceCallId,
         String leadId,
         String phoneNumber,
@@ -990,9 +1104,11 @@ public class CallTrackingPlugin extends Plugin {
     }
 
     private boolean isAudioFile(DocumentFile file) {
-        String mime = file.getType();
+        return isAudioFile(file.getName(), file.getType());
+    }
+
+    private static boolean isAudioFile(String name, String mime) {
         if (mime != null && mime.startsWith("audio/")) return true;
-        String name = file.getName();
         if (name == null) return false;
         String lower = name.toLowerCase(Locale.US);
         return lower.endsWith(".mp3")

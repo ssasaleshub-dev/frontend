@@ -105,7 +105,7 @@ const CallOutcomeForm: React.FC<{
           notes: trimmedNotes || undefined,
         });
       } else if (queuedOffline && detected.deviceCallId) {
-        callTrackingService.updateQueuedOfflineCall(detected.deviceCallId, {
+        await callTrackingService.updateQueuedOfflineCall(detected.deviceCallId, {
           status,
           notes: trimmedNotes || undefined,
         });
