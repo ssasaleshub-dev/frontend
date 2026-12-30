@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Loader2, Pause, Play, Trash2 } from 'lucide-react';
+import { Download, Loader2, Pause, Play, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useAlert } from '../../context/AlertContext';
-import { isAdmin } from '../../utils/rbac';
+import { isAdmin, isSuperAdmin } from '../../utils/rbac';
 import callLogsService from '../../services/api/callLogsService';
 
 let activeAudioEl: HTMLAudioElement | null = null;
@@ -26,7 +26,7 @@ interface CallRecordingPlayerProps {
 
 /**
  * iOS-style listen-only call recording player.
- * Hides download controls for all users; shows delete action for admins only.
+ * Only the super admin can download; shows delete action for admins only.
  */
 export const CallRecordingPlayer: React.FC<CallRecordingPlayerProps> = ({
   callLogId,
@@ -46,6 +46,7 @@ export const CallRecordingPlayer: React.FC<CallRecordingPlayerProps> = ({
   const [duration, setDuration] = useState(0);
   const [loadError, setLoadError] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [downloading, setDownloading] = useState(false);
 
   const pauseSelf = () => {
     const el = audioRef.current;
@@ -100,6 +101,24 @@ export const CallRecordingPlayer: React.FC<CallRecordingPlayerProps> = ({
     setCurrentTime(next);
     if (el && Number.isFinite(next)) {
       el.currentTime = next;
+    }
+  };
+
+  const handleDownload = async () => {
+    if (downloading) return;
+    setDownloading(true);
+    try {
+      const { url } = await callLogsService.getRecordingLink(callLogId);
+      const link = document.createElement('a');
+      link.href = url;
+      link.click();
+    } catch (err: any) {
+      showAlert({
+        title: 'Download recording',
+        message: err?.message || 'Unable to download this recording. Try again.',
+      });
+    } finally {
+      setDownloading(false);
     }
   };
 
@@ -219,6 +238,19 @@ export const CallRecordingPlayer: React.FC<CallRecordingPlayerProps> = ({
           {formatShortTime(currentTime)} / {formatShortTime(duration)}
         </span>
       </div>
+
+      {isSuperAdmin(user) && (
+        <button
+          type="button"
+          onClick={handleDownload}
+          disabled={downloading}
+          className="p-1.5 text-slate-400 hover:text-blue-600 rounded cursor-pointer shrink-0 disabled:opacity-50"
+          title="Download recording"
+          aria-label="Download recording"
+        >
+          {downloading ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+        </button>
+      )}
 
       {adminUser && (
         <button

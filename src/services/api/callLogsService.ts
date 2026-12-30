@@ -123,6 +123,10 @@ export const callLogsService = {
   deleteRecording: (callLogId: string | number): Promise<CallLogDTO | void> =>
     axiosClient.delete<CallLogDTO | void>(`/api/call-logs/${callLogId}/recording`),
 
+  /** A link that saves the recording as a file, for some minutes. Super admin only. */
+  getRecordingLink: (callLogId: string | number): Promise<{ url: string }> =>
+    axiosClient.get(`/api/call-logs/${callLogId}/recording-link`),
+
   updateCallLog: (
     callLogId: string | number,
     payload: UpdateCallLogPayload
