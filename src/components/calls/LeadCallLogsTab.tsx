@@ -127,169 +127,179 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
     }
   };
 
+  const writing = !!callText && logs.some((log) => callText.states[String(log.id)] === 'WRITING');
+
   return (
-    <div className="bg-white border border-slate-200 rounded-md overflow-hidden">
-      {/* Header */}
-      <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3">
-        <h3 className="text-[13px] font-semibold text-slate-900">Calls &amp; Recordings</h3>
-        <button
-          type="button"
-          onClick={loadLogs}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-900 cursor-pointer disabled:opacity-50"
-          title="Refresh call logs"
-        >
-          <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
-          <span>Refresh</span>
-        </button>
-      </div>
-
-      {error && (
-        <div className="px-4 py-2.5 text-xs text-red-700 bg-red-50 border-b border-red-200">
-          {error}
-        </div>
+    <div className={writing ? 'ai-card' : undefined}>
+      {writing && (
+        <>
+          <i />
+          <i />
+        </>
       )}
-
-      {loading && logs.length === 0 ? (
-        <div className="py-8 text-center text-xs text-slate-400">Loading...</div>
-      ) : logs.length === 0 ? (
-        <div className="py-8 px-4 text-center text-xs text-slate-400">
-          No call logs yet
+      <div className="bg-white border border-slate-200 rounded-md overflow-hidden">
+        {/* Header */}
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3">
+          <h3 className="text-[13px] font-semibold text-slate-900">Calls &amp; Recordings</h3>
+          <button
+            type="button"
+            onClick={loadLogs}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-900 cursor-pointer disabled:opacity-50"
+            title="Refresh call logs"
+          >
+            <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
+            <span>Refresh</span>
+          </button>
         </div>
-      ) : (
-        <div className="divide-y divide-slate-100">
-          {logs.map((log) => {
-            const iconColor = DIRECTION_ICON_COLOR[log.direction] || DIRECTION_ICON_COLOR.OUTGOING;
-            const dirLabel = formatCallDirectionLabel(log.direction);
-            const DirIcon =
-              log.direction === 'INCOMING'
-                ? PhoneIncoming
-                : log.direction === 'MISSED'
-                  ? PhoneMissed
-                  : log.direction === 'UNKNOWN'
-                    ? Mic
-                    : PhoneOutgoing;
-            const statusText = formatCallStatusLabel(log.status);
-            const timestamp = log.endedAt || log.startedAt || log.createdAt;
-            const isEditing = String(editingId) === String(log.id);
 
-            return (
-              <div key={log.id} className="px-4 py-3 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0 text-[13px]">
-                    <DirIcon size={14} className={`${iconColor} shrink-0`} />
-                    <span className="font-medium text-slate-900">{dirLabel}</span>
-                    {statusText && (
-                      <>
-                        <span className="text-slate-300">·</span>
-                        <span
-                          className={
-                            log.status === 'MISSED' || log.status === 'NOT_ANSWERED'
-                              ? 'text-red-600'
-                              : 'text-slate-600'
-                          }
-                        >
-                          {statusText}
-                        </span>
-                      </>
-                    )}
-                    <span className="text-slate-300">·</span>
-                    <span className="text-slate-600 tabular-nums">
-                      {formatCallDuration(log.durationSeconds)}
-                    </span>
-                  </div>
+        {error && (
+          <div className="px-4 py-2.5 text-xs text-red-700 bg-red-50 border-b border-red-200">
+            {error}
+          </div>
+        )}
 
-                  <div className="flex items-center gap-2 text-xs text-slate-500">
-                    <span>
-                      {log.agentName || log.agentLogin ? `${log.agentName || log.agentLogin} · ` : ''}
-                      {timestamp ? formatIndianDateTime(timestamp) : '—'}
-                    </span>
-                    {adminUser && !isEditing && (
-                      <button
-                        type="button"
-                        onClick={() => startEdit(log)}
-                        className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
-                        title="Edit outcome or notes"
-                      >
-                        <Edit3 size={12} />
-                      </button>
-                    )}
-                  </div>
-                </div>
+        {loading && logs.length === 0 ? (
+          <div className="py-8 text-center text-xs text-slate-400">Loading...</div>
+        ) : logs.length === 0 ? (
+          <div className="py-8 px-4 text-center text-xs text-slate-400">
+            No call logs yet
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {logs.map((log) => {
+              const iconColor = DIRECTION_ICON_COLOR[log.direction] || DIRECTION_ICON_COLOR.OUTGOING;
+              const dirLabel = formatCallDirectionLabel(log.direction);
+              const DirIcon =
+                log.direction === 'INCOMING'
+                  ? PhoneIncoming
+                  : log.direction === 'MISSED'
+                    ? PhoneMissed
+                    : log.direction === 'UNKNOWN'
+                      ? Mic
+                      : PhoneOutgoing;
+              const statusText = formatCallStatusLabel(log.status);
+              const timestamp = log.endedAt || log.startedAt || log.createdAt;
+              const isEditing = String(editingId) === String(log.id);
 
-                {/* Notes display or inline editor */}
-                {adminUser && isEditing ? (
-                  <div className="ml-5 p-2.5 bg-slate-50 border border-slate-200 rounded space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        value={editStatus}
-                        onChange={(e) => setEditStatus(e.target.value)}
-                        className="px-2 py-1 text-xs bg-white border border-slate-300 rounded text-slate-800"
-                      >
-                        {EDIT_STATUS_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                      <div className="flex items-center gap-2 ml-auto">
-                        <button
-                          type="button"
-                          onClick={() => setEditingId(null)}
-                          className="px-2.5 py-1 text-xs text-slate-600 hover:text-slate-900 cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSaveEdit(log.id)}
-                          disabled={savingId === log.id}
-                          className="px-3 py-1 text-xs font-medium bg-blue-600 text-white rounded hover:bg-blue-700 cursor-pointer disabled:opacity-50"
-                        >
-                          {savingId === log.id ? 'Saving...' : 'Save'}
-                        </button>
-                      </div>
+              return (
+                <div key={log.id} className="px-4 py-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0 text-[13px]">
+                      <DirIcon size={14} className={`${iconColor} shrink-0`} />
+                      <span className="font-medium text-slate-900">{dirLabel}</span>
+                      {statusText && (
+                        <>
+                          <span className="text-slate-300">·</span>
+                          <span
+                            className={
+                              log.status === 'MISSED' || log.status === 'NOT_ANSWERED'
+                                ? 'text-red-600'
+                                : 'text-slate-600'
+                            }
+                          >
+                            {statusText}
+                          </span>
+                        </>
+                      )}
+                      <span className="text-slate-300">·</span>
+                      <span className="text-slate-600 tabular-nums">
+                        {formatCallDuration(log.durationSeconds)}
+                      </span>
                     </div>
-                    <textarea
-                      rows={2}
-                      value={editNotes}
-                      onChange={(e) => setEditNotes(e.target.value)}
-                      placeholder="Add call notes..."
-                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded text-slate-800 resize-none focus:outline-none focus:border-blue-500"
-                    />
-                  </div>
-                ) : (
-                  log.notes && (
-                    <p className="ml-5 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
-                      {log.notes}
-                    </p>
-                  )
-                )}
 
-                {/* Compact Inline Audio Player */}
-                {log.recordingUrl && (
-                  <CallRecordingPlayer
-                    callLogId={log.id}
-                    recordingUrl={log.recordingUrl}
-                    leadId={leadIdOrToken}
-                    className="ml-5 flex items-center gap-2"
-                    onDeleted={(deletedId) =>
-                      setLogs((prev) =>
-                        prev.map((l) =>
-                          String(l.id) === String(deletedId) ? { ...l, recordingUrl: null } : l
+                    <div className="flex items-center gap-2 text-xs text-slate-500">
+                      <span>
+                        {log.agentName || log.agentLogin ? `${log.agentName || log.agentLogin} · ` : ''}
+                        {timestamp ? formatIndianDateTime(timestamp) : '—'}
+                      </span>
+                      {adminUser && !isEditing && (
+                        <button
+                          type="button"
+                          onClick={() => startEdit(log)}
+                          className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                          title="Edit outcome or notes"
+                        >
+                          <Edit3 size={12} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Notes display or inline editor */}
+                  {adminUser && isEditing ? (
+                    <div className="ml-5 p-2.5 bg-slate-50 border border-slate-200 rounded space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={editStatus}
+                          onChange={(e) => setEditStatus(e.target.value)}
+                          className="px-2 py-1 text-xs bg-white border border-slate-300 rounded text-slate-800"
+                        >
+                          {EDIT_STATUS_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex items-center gap-2 ml-auto">
+                          <button
+                            type="button"
+                            onClick={() => setEditingId(null)}
+                            className="px-2.5 py-1 text-xs text-slate-600 hover:text-slate-900 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSaveEdit(log.id)}
+                            disabled={savingId === log.id}
+                            className="px-3 py-1 text-xs font-medium bg-blue-600 text-white rounded hover:bg-blue-700 cursor-pointer disabled:opacity-50"
+                          >
+                            {savingId === log.id ? 'Saving...' : 'Save'}
+                          </button>
+                        </div>
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={editNotes}
+                        onChange={(e) => setEditNotes(e.target.value)}
+                        placeholder="Add call notes..."
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded text-slate-800 resize-none focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                  ) : (
+                    log.notes && (
+                      <p className="ml-5 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
+                        {log.notes}
+                      </p>
+                    )
+                  )}
+
+                  {/* Compact Inline Audio Player */}
+                  {log.recordingUrl && (
+                    <CallRecordingPlayer
+                      callLogId={log.id}
+                      recordingUrl={log.recordingUrl}
+                      leadId={leadIdOrToken}
+                      className="ml-5 flex items-center gap-2"
+                      onDeleted={(deletedId) =>
+                        setLogs((prev) =>
+                          prev.map((l) =>
+                            String(l.id) === String(deletedId) ? { ...l, recordingUrl: null } : l
+                          )
                         )
-                      )
-                    }
-                  />
-                )}
-                {log.recordingUrl && callText && (
-                  <CallTextButton state={callText.states[String(log.id)]} onAsk={() => callText.ask(log.id)} />
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+                      }
+                    />
+                  )}
+                  {log.recordingUrl && callText && (
+                    <CallTextButton state={callText.states[String(log.id)]} onAsk={() => callText.ask(log.id)} />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 };
