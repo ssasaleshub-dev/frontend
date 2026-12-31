@@ -11,6 +11,7 @@ import pushNotificationService from './services/pushNotificationService';
 import callTrackingService from './services/callTrackingService';
 import PostCallOutcomeModal from './components/calls/PostCallOutcomeModal';
 import ReminderAlertModal from './components/ReminderAlertModal';
+import FestivalWish from './components/wish/FestivalWish';
 import { useAuth } from './context/AuthContext';
 import { isAdmin as checkIsAdmin, isMarketing } from './utils/rbac';
 import { loadUserSettings, saveUserSetting, stopUserSettingsSync, userSettingsLoaded } from './services/userSettings';
@@ -451,6 +452,7 @@ export default function App() {
           <ModalScrollLockManager />
           <PostCallOutcomeModal />
           <ReminderAlertModal />
+          <FestivalWish />
           <React.Suspense fallback={<AppPageLoader message="Loading..." />}>
           <Routes>
             <Route path="/login" element={<Login />} />
