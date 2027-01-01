@@ -136,6 +136,7 @@ function Head({ title, time, strong, who }: { title: string; time?: string; stro
 }
 
 const today = () => toISTDateKey(new Date());
+const tomorrow = () => toISTDateKey(Date.now() + 86400000);
 const dayTitle = (key: string): string => {
   const yesterday = toISTDateKey(Date.now() - 86400000);
   return key === today() ? 'Today' : key === yesterday ? 'Yesterday' : formatIndianDate(`${key}T12:00:00+05:30`);
@@ -577,8 +578,9 @@ export default function MarketingLeadDetail() {
 
   // Only staff and support staff get tasks
   const assignees: StaffPerson[] = (data?.assignees || []).filter((a) => !a.admin).map((a) => ({ login: a.login, name: a.name, imageUrl: a.imageUrl || findStaff(people, a.login)?.imageUrl, admin: false }));
-  const newTask = () => setMoved({ id: '', date: '', time: '09:00', text: '', login: findStaff(assignees, lead.assignedTo)?.login || '' });
-  /** Saves the open form. The server tells the person who has to do it. */
+  /** Starts with tomorrow, 9:00 am. */
+  const newTask = () => setMoved({ id: '', date: tomorrow(), time: '09:00', text: '', login: findStaff(assignees, lead.assignedTo)?.login || '' });
+  /** Saves the open form. The server tells the person who has to do it, and reminds them an hour before the deadline. */
   const saveTask = () => {
     if (!moved) return;
     const before = open.find((r) => r.id && r.id === moved.id);
@@ -600,7 +602,6 @@ export default function MarketingLeadDetail() {
             priority: 'MEDIUM',
             candidateId: decryptLeadId(token) || undefined,
             candidateName: lead.customerName,
-            remindBeforeMinutes: 0,
             isCompleted: false,
           })
     );

@@ -9,6 +9,8 @@ export interface CallText {
   text: string;
   /** Corrected by hand */
   edited?: boolean;
+  /** A few points about the call, one per line; made from the text a little later. None for a short text. */
+  summary?: string | null;
 }
 
 /** From the server, and WRITING, OFF or ERROR after a press of the button. */
@@ -33,6 +35,7 @@ export function useCallTexts(leadId?: string | number | null): CallTexts {
   const [texts, setTexts] = useState<CallText[]>([]);
   const [states, setStates] = useState<Record<string, CallTextState>>({});
   const askNow = useRef<(callId: string) => void>(() => { });
+  const look = useRef<() => void>(() => { });
 
   useEffect(() => {
     setTexts([]);
@@ -100,6 +103,7 @@ export function useCallTexts(leadId?: string | number | null): CallTexts {
         .catch(() => stop('ERROR'));
     };
 
+    look.current = load;
     load();
     window.addEventListener('ssa-call-logs-updated', load);
     window.addEventListener('app:pull-to-refresh', load);
@@ -116,7 +120,8 @@ export function useCallTexts(leadId?: string | number | null): CallTexts {
   const save = useCallback(async (callId: number, text: string) => {
     const res = await axiosClient.put<{ state?: CallTextState }>(`/api/leads/${leadId}/call-texts/${callId}`, { text }).catch(() => null);
     if (res?.state !== 'DONE') return false;
-    setTexts((all) => all.map((c) => (c.callId === callId ? { ...c, text, edited: true } : c)));
+    setTexts((all) => all.map((c) => (c.callId === callId ? { ...c, text, edited: true, summary: null } : c)));
+    look.current(); // its new summary comes within minutes
     return true;
   }, [leadId]);
 

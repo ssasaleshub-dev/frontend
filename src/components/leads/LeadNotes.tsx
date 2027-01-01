@@ -8,7 +8,7 @@ import { isFormNote, type RemarkEntry } from '../../utils/remarks';
 
 const CALL_TAG = /^\[call outcome:\s*([^\]]+)\]\s*/i;
 
-/** What was said in a recorded call. Long calls are folded. Can be corrected and deleted where the page gives a way to save that. */
+/** What was said in a recorded call: its summary with the text folded away, or the text, folded when it is long. Can be corrected and deleted where the page gives a way to save that. */
 export function CallNote({ call, onSave, onRemove }: { call: CallText; onSave?: CallTexts['save']; onRemove?: CallTexts['remove'] }) {
   const { showConfirm } = useAlert();
   const [open, setOpen] = useState(false);
@@ -41,12 +41,13 @@ export function CallNote({ call, onSave, onRemove }: { call: CallText; onSave?: 
     setBusy(false);
     setProblem(ok ? '' : 'Could not delete. Try again.');
   };
-  const long = text.length > 220 || text.split('\n').length > 4;
+  const points = (call.summary || '').split('\n').filter(Boolean);
+  const long = points.length > 0 || text.length > 220 || text.split('\n').length > 4;
   return (
     <li className="py-3">
       <div className="flex items-start gap-1">
         <div className="min-w-0 flex-1 text-[13px] text-slate-600">
-          Call: <span className="font-semibold text-slate-800">What was said</span>
+          Call: <span className="font-semibold text-slate-800">{points.length && draft === null ? 'Summary' : 'What was said'}</span>
         </div>
         {draft === null && onSave && onRemove && (
           <>
@@ -100,10 +101,17 @@ export function CallNote({ call, onSave, onRemove }: { call: CallText; onSave?: 
         </div>
       ) : (
       <>
-      <div className={`text-[14px] leading-snug text-slate-900 whitespace-pre-wrap break-words ${long && !open ? 'line-clamp-4' : ''}`}>{text}</div>
+      {points.length > 0 && (
+        <ul className="mt-1 list-disc space-y-1 pl-[18px] text-[14px] leading-snug text-slate-900">
+          {points.map((point, i) => <li key={i} className="break-words">{point}</li>)}
+        </ul>
+      )}
+      {(points.length === 0 || open) && (
+        <div className={`text-[14px] leading-snug text-slate-900 whitespace-pre-wrap break-words ${points.length ? 'mt-2.5 border-t border-slate-100 pt-2.5' : ''} ${long && !open ? 'line-clamp-4' : ''}`}>{text}</div>
+      )}
       {long && (
-        <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="mt-1 text-[13px] font-semibold text-blue-600 hover:underline cursor-pointer">
-          {open ? 'Show less' : 'Show all'}
+        <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="mt-1 text-[13px] font-semibold hover:underline cursor-pointer">
+          <span className="text-blue-600">{points.length ? (open ? 'Hide full text' : 'Show full text') : open ? 'Show less' : 'Show all'}</span>
         </button>
       )}
       </>

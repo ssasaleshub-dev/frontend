@@ -4,6 +4,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useAlert } from '../../context/AlertContext';
 import { isAdmin, isSuperAdmin } from '../../utils/rbac';
 import callLogsService from '../../services/api/callLogsService';
+import VoiceWave from './VoiceWave';
+import brandLogo from '../../assets/brand-logo.jpg';
 
 let activeAudioEl: HTMLAudioElement | null = null;
 
@@ -28,7 +30,7 @@ interface CallRecordingPlayerProps {
 }
 
 /**
- * iOS-style listen-only call recording player.
+ * SSA's own listen-only call recording player: green glass with the logo, its look is in index.css.
  * Only the super admin can download; shows delete action for admins only.
  */
 export const CallRecordingPlayer: React.FC<CallRecordingPlayerProps> = ({
@@ -163,8 +165,6 @@ export const CallRecordingPlayer: React.FC<CallRecordingPlayerProps> = ({
     }
   };
 
-  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
-
   return (
     <div className={className} onContextMenu={(e) => e.preventDefault()}>
       <audio
@@ -192,61 +192,39 @@ export const CallRecordingPlayer: React.FC<CallRecordingPlayerProps> = ({
         className="hidden"
       />
 
-      <div
-        className={`h-9 pl-1.5 pr-3 rounded-full bg-[#f2f2f7] border border-black/[0.06] flex items-center gap-2.5 select-none ${playerClassName}`}
-      >
+      <div className={`call-player ${loadError ? 'is-off' : ''} ${playerClassName}`}>
+        <img src={brandLogo} alt="" draggable={false} />
+
+        {loadError ? (
+          <span className="flex-1 truncate">Recording unavailable</span>
+        ) : (
+          <>
+            <time>{formatShortTime(currentTime)}</time>
+            <div className="wave">
+              <VoiceWave callLogId={callLogId} audioRef={audioRef} playing={isPlaying} time={currentTime} duration={duration} />
+              <input
+                type="range"
+                min={0}
+                max={duration || 0}
+                step={0.1}
+                value={currentTime}
+                onChange={handleSeek}
+                disabled={!duration}
+                aria-label="Seek recording"
+              />
+            </div>
+            <time>{formatShortTime(duration)}</time>
+          </>
+        )}
+
         <button
           type="button"
           onClick={togglePlay}
           disabled={loadError}
           aria-label={isPlaying ? 'Pause recording' : 'Play recording'}
-          style={{ color: isPlaying ? '#ffffff' : '#007aff' }}
-          className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 transition-all active:scale-95 ${
-            isPlaying
-              ? 'bg-[#007aff] shadow-xs'
-              : 'bg-white border border-black/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.08)] hover:bg-[#fafafa]'
-          }`}
         >
-          {isPlaying ? (
-            <Pause size={12} fill="currentColor" stroke="none" />
-          ) : (
-            <Play size={12} fill="currentColor" stroke="none" className="translate-x-[0.5px]" />
-          )}
+          {isPlaying ? <Pause size={15} /> : <Play size={15} className="translate-x-[1px]" />}
         </button>
-
-        {loadError ? (
-          <span className="flex-1 text-[11px] text-[#8e8e93] truncate">Recording unavailable</span>
-        ) : (
-          <div className="relative flex-1 h-5 flex items-center">
-            <div className="w-full h-1 rounded-full bg-[#d1d1d6] overflow-hidden pointer-events-none">
-              <div
-                className="h-full bg-[#007aff] rounded-full transition-[width] duration-75"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-            {duration > 0 && (
-              <div
-                className="w-2.5 h-2.5 rounded-full bg-[#007aff] shadow-xs absolute top-1/2 -translate-y-1/2 -translate-x-1/2 pointer-events-none"
-                style={{ left: `clamp(5px, ${progressPct}%, calc(100% - 5px))` }}
-              />
-            )}
-            <input
-              type="range"
-              min={0}
-              max={duration || 0}
-              step={0.1}
-              value={currentTime}
-              onChange={handleSeek}
-              disabled={!duration}
-              aria-label="Seek recording"
-              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-default"
-            />
-          </div>
-        )}
-
-        <span className="text-[11px] font-medium text-[#636366] tabular-nums shrink-0">
-          {formatShortTime(currentTime)} / {formatShortTime(duration)}
-        </span>
       </div>
 
       {isSuperAdmin(user) && (
