@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import CallRecordingPlayer from './CallRecordingPlayer';
 import CallTextButton from './CallTextButton';
+import { CallNote } from '../leads/LeadNotes';
 import type { CallTexts } from '../../hooks/useCallTexts';
 import { useAuth } from '../../context/AuthContext';
 import { isAdmin } from '../../utils/rbac';
@@ -25,6 +26,8 @@ interface LeadCallLogsTabProps {
   leadIdOrToken: string | number;
   onCountChange?: (count: number) => void;
   callText?: CallTexts;
+  /** For a page without the Notes: the text stands right under its recording, only to read */
+  showText?: boolean;
 }
 
 const DIRECTION_ICON_COLOR: Record<string, string> = {
@@ -47,6 +50,7 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
   leadIdOrToken,
   onCountChange,
   callText,
+  showText,
 }) => {
   const { user } = useAuth();
   const adminUser = isAdmin(user);
@@ -181,6 +185,7 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
               const statusText = formatCallStatusLabel(log.status);
               const timestamp = log.endedAt || log.startedAt || log.createdAt;
               const isEditing = String(editingId) === String(log.id);
+              const text = showText && callText?.texts.find((t) => String(t.callId) === String(log.id));
 
               return (
                 <div key={log.id} className="px-4 py-3 space-y-2">
@@ -291,10 +296,15 @@ export const LeadCallLogsTab: React.FC<LeadCallLogsTabProps> = ({
                           )
                         }
                       />
-                      {callText && (
+                      {callText && !text && (
                         <CallTextButton state={callText.states[String(log.id)]} onAsk={() => callText.ask(log.id)} />
                       )}
                     </div>
+                  )}
+                  {text && (
+                    <ul className="ml-5">
+                      <CallNote call={text} />
+                    </ul>
                   )}
                 </div>
               );

@@ -73,6 +73,11 @@ export const notificationApiService = {
     return axiosClient.patch(`/api/events/${id}/toggle-complete`);
   },
 
+  /** Marks it as done; stays done when somebody else did it a moment ago. */
+  completeEvent: async (id: string): Promise<CalendarEventDTO> => {
+    return axiosClient.patch(`/api/events/${id}/toggle-complete?completed=true`);
+  },
+
   deleteEvent: async (id: string): Promise<any> => {
     return axiosClient.delete(`/api/events/${id}`);
   },

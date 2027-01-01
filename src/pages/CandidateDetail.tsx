@@ -8,6 +8,7 @@ import LeadCallLogsTab from '../components/calls/LeadCallLogsTab';
 import callLogsService from '../services/api/callLogsService';
 import callTrackingService from '../services/callTrackingService';
 import { useCallTexts } from '../hooks/useCallTexts';
+import { addLeadRecords, loadLeadRecords, useLeadRecords, type LeadDocument, type LeadEmail } from '../hooks/useLeadRecords';
 import {
   ChevronLeft,
   ChevronDown,
@@ -63,7 +64,7 @@ import { canGiveToSupport, giveToSupport, supportChoices, useSupportStaff, type 
 import { toStaffList, type StaffPerson } from '../utils/staffList';
 import LeadNotes from '../components/leads/LeadNotes';
 import CallResultPicker from '../components/leads/CallResultPicker';
-import { parseRemarks, addCallResult, isFormNote, buildRemarkEntry, joinRemarks, sanitizeRemarkText, type RemarkEntry } from '../utils/remarks';
+import { parseRemarks, addCallResult, isFormNote, buildRemarkEntry, joinRemarks, sanitizeRemarkText, withScore, type RemarkEntry } from '../utils/remarks';
 import adminService from '../services/api/adminService';
 import leadActivityService from '../services/api/leadActivityService';
 import integrationsService from '../services/api/integrationsService';
@@ -80,6 +81,8 @@ import {
   LEAD_STATUS_LIST,
   CANONICAL_LEAD_STATUSES,
   LEAD_CATEGORIES,
+  AGE_BRACKETS,
+  EDUCATION_QUALIFICATIONS,
   categoryOf,
   visaTypeLabel,
   isWorkVisaType,
@@ -212,16 +215,10 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
   const [emailBody, setEmailBody] = useState<string>('');
   const [sendingEmail, setSendingEmail] = useState<boolean>(false);
   const [openingEmail, setOpeningEmail] = useState<boolean>(false);
-  const [sentEmails, setSentEmails] = useState<
-    Array<{ id: string; from: string; to: string; subject: string; body: string; sentAt: string }>
-  >(() => {
-    try {
-      const raw = resolvedLeadId ? localStorage.getItem(`ssa_lead_emails_${resolvedLeadId}`) : null;
-      return raw ? JSON.parse(raw) : [];
-    } catch {
-      return [];
-    }
-  });
+  const emails = useLeadRecords('emails', resolvedLeadId);
+  const sentEmails = emails.list;
+  /** The email is already sent, so a problem here must not look like a failed email. */
+  const rememberEmail = (email: LeadEmail) => emails.add(email).catch(() => emails.keepHere(email));
 
   // Activity Logs inline filter & search
   const [activityFilterType, setActivityFilterType] = useState<string>('ALL');
@@ -232,24 +229,9 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
   const [uploadingDoc, setUploadingDoc] = useState<boolean>(false);
   const docFileInputRef = useRef<HTMLInputElement | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
-  const [candidateDocs, setCandidateDocs] = useState<
-    Array<{ id: string; name: string; docType: string; url: string; uploadedAt: string; size?: number }>
-  >(() => {
-    try {
-      const raw = resolvedLeadId ? localStorage.getItem(`ssa_lead_docs_${resolvedLeadId}`) : null;
-      return raw ? JSON.parse(raw) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [selectedPreviewDoc, setSelectedPreviewDoc] = useState<{
-    id: string;
-    name: string;
-    docType: string;
-    url: string;
-    uploadedAt: string;
-    size?: number;
-  } | null>(null);
+  const documents = useLeadRecords('documents', resolvedLeadId);
+  const candidateDocs = documents.list;
+  const [selectedPreviewDoc, setSelectedPreviewDoc] = useState<LeadDocument | null>(null);
 
   const [showInstagramModal, setShowInstagramModal] = useState<boolean>(false);
   const [igRecipientId, setIgRecipientId] = useState<string>('');
@@ -640,18 +622,13 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
         subject: emailSubject.trim(),
         body: emailBody,
       });
-      const newEmailEntry = {
+      await rememberEmail({
         id: `${Date.now()}`,
         from: connectedGoogleEmail || 'Connected Gmail',
         to: emailTo.trim(),
         subject: emailSubject.trim(),
         body: emailBody,
         sentAt: new Date().toISOString(),
-      };
-      setSentEmails((prev) => {
-        const next = [newEmailEntry, ...prev];
-        if (resolvedLeadId) localStorage.setItem(`ssa_lead_emails_${resolvedLeadId}`, JSON.stringify(next));
-        return next;
       });
       if (lead?.id) {
         leadActivityService.logActivity(lead.id, {
@@ -688,11 +665,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
         uploadedAt: new Date().toISOString(),
         size: res.fileSize || file.size,
       };
-      setCandidateDocs((prev) => {
-        const next = [newDoc, ...prev];
-        if (resolvedLeadId) localStorage.setItem(`ssa_lead_docs_${resolvedLeadId}`, JSON.stringify(next));
-        return next;
-      });
+      await documents.add(newDoc);
       leadActivityService.logActivity(lead.id, {
         userName: currentUser?.login || currentUser?.firstName || 'Counselor',
         actionType: 'DATA_MODIFY',
@@ -711,13 +684,28 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
     }
   };
 
-  const handleDeleteCandidateDoc = (docId: string) => {
-    if (!window.confirm('Remove this document from the candidate dossier?')) return;
-    setCandidateDocs((prev) => {
-      const next = prev.filter((d) => d.id !== docId);
-      if (resolvedLeadId) localStorage.setItem(`ssa_lead_docs_${resolvedLeadId}`, JSON.stringify(next));
-      return next;
+  const handleDeleteCandidateDoc = async (docId: string) => {
+    const doc = candidateDocs.find((d) => d.id === docId);
+    if (!lead || !doc) return;
+    const confirmed = await showConfirm({
+      title: 'Remove document',
+      message: `Remove "${doc.name}" from this lead? It is removed for everyone.`,
+      confirmText: 'Remove',
+      cancelText: 'Cancel',
+      isDestructive: true,
     });
+    if (!confirmed) return;
+    try {
+      await documents.remove(docId);
+      leadActivityService.logActivity(lead.id, {
+        userName: currentUser?.login || currentUser?.firstName || 'Counselor',
+        actionType: 'DATA_MODIFY',
+        title: `Document removed: ${doc.docType}`,
+        description: doc.name,
+      });
+    } catch (err: any) {
+      showAlert({ title: 'Document not removed', message: err?.message || 'Could not remove it. Please try again.' });
+    }
   };
 
   const handleOpenInstagramComposer = () => {
@@ -765,28 +753,23 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
 
   const applyLead = useCallback((candidateData: Lead) => {
     hasLoadedRef.current = true;
-    const cachedClosing = localStorage.getItem(`ssa_lead_closing_date_${candidateData.id}`);
-    const effectiveClosing = candidateData.closingDate || (candidateData as any).purchaseTimeline || cachedClosing || '';
+    const effectiveClosing = candidateData.closingDate || (candidateData as any).purchaseTimeline || '';
     if (effectiveClosing && !candidateData.closingDate) {
       candidateData.closingDate = effectiveClosing;
     }
 
-    const cachedBudget = localStorage.getItem(`ssa_lead_budget_${candidateData.id}`);
-    const cachedPaymentStatus = localStorage.getItem(`ssa_lead_payment_status_${candidateData.id}`);
-    const cachedPaymentDetails = localStorage.getItem(`ssa_lead_payment_details_${candidateData.id}`);
-    const cachedPercentage = localStorage.getItem(`ssa_lead_percentage_${candidateData.id}`);
-
     // Extract student percentage from notes if available (e.g. "CGPA: RNR" or "CGPA/Percentage: 65-75%_(6.5-7.5_cgpa)")
     let extractedPercentage = '';
     if (candidateData.notes) {
-      const m = candidateData.notes.match(/(?:what_is_your_cgpa_or_current_percentage|cgpa[\s/]*percentage|cgpa|percentage|score|marks)\s*[:=?/]\s*([^|\n,;]+)/i);
+      const m = candidateData.notes.match(/(?:what_is_your_cgpa_or_current_percentage|cgpa[\s/]*(?:percentage|cgpa)|cgpa|percentage|score|marks)\s*[:=?/]\s*([^|\n,;]+)/i);
       if (m && m[1]) {
         extractedPercentage = formatAcademicScore(m[1].trim());
       }
     }
 
-    // Also check Meta Form Responses JSON for academic score if present
-    if (!extractedPercentage && candidateData.metaFormResponses) {
+    // Also check Meta Form Responses JSON for academic score if present. An empty "CGPA:" means that somebody took it off here
+    const scoreTakenOff = /\bCGPA:[^\S\n]*(?:[|\n]|$)/.test(candidateData.notes || '');
+    if (!extractedPercentage && !scoreTakenOff && candidateData.metaFormResponses) {
       try {
         const parsed = JSON.parse(candidateData.metaFormResponses);
         if (Array.isArray(parsed)) {
@@ -804,17 +787,17 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
     }
 
     // Check whether raw budgetRange was erroneously populated with CGPA / percentage
-    const rawBudgetCandidate = candidateData.budgetRange || (candidateData as any).budget || (candidateData as any).clientBudget || cachedBudget || '';
+    const rawBudgetCandidate = candidateData.budgetRange || (candidateData as any).budget || (candidateData as any).clientBudget || '';
     const budgetIsScore = isAcademicScore(rawBudgetCandidate);
     if (!extractedPercentage && budgetIsScore) {
       extractedPercentage = formatAcademicScore(rawBudgetCandidate);
     }
 
     const effectiveBudget = budgetIsScore ? '' : rawBudgetCandidate;
-    const effectivePaymentStatus = readLeadPreferenceField(candidateData, 'paymentStatus') || cachedPaymentStatus || 'UNPAID';
-    const effectivePaymentDetails = readLeadPreferenceField(candidateData, 'paymentDetails') || cachedPaymentDetails || '';
+    const effectivePaymentStatus = readLeadPreferenceField(candidateData, 'paymentStatus') || 'UNPAID';
+    const effectivePaymentDetails = readLeadPreferenceField(candidateData, 'paymentDetails') || '';
     const effectivePercentage = formatAcademicScore(
-      (candidateData as any).studentPercentage || (candidateData as any).cgpa || cachedPercentage || extractedPercentage || ''
+      (candidateData as any).studentPercentage || (candidateData as any).cgpa || extractedPercentage || ''
     );
 
     candidateData.budgetRange = effectiveBudget;
@@ -839,9 +822,9 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
       closingDate: effectiveClosing ? effectiveClosing.substring(0, 10) : '',
       age: candidateData.age,
       educationalQualification: candidateData.educationalQualification,
-      areYouWorking: candidateData.areYouWorking || 'yes',
-      areYouInterested: candidateData.areYouInterested || 'yes',
-      leadConfirm: candidateData.leadConfirm || 'Confirmed',
+      areYouWorking: candidateData.areYouWorking,
+      areYouInterested: candidateData.areYouInterested,
+      leadConfirm: candidateData.leadConfirm,
       notes: candidateData.notes || '',
       budgetRange: effectiveBudget,
       clientBudget: effectiveBudget,
@@ -1097,16 +1080,6 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
       l.assignedTo || 'Counselor'
     ).reverse();
 
-  // Local cache mirrors values the server has CONFIRMED (written only after a successful save),
-  // so it can never hide a failed save.
-  const cacheLeadField = (leadId: string | number, key: string, value: string) => {
-    try {
-      localStorage.setItem(`ssa_lead_${key}_${leadId}`, value);
-    } catch {
-      // storage unavailable or full
-    }
-  };
-
   const actorName = () => currentUser?.login || currentUser?.firstName || 'Counselor';
 
   // Saves preference fields; remembers a newly created preference id so later saves update it
@@ -1209,7 +1182,6 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
 
     try {
       await savePreference(lead, { budgetRange: trimmed });
-      cacheLeadField(lead.id, 'budget', trimmed);
 
       leadActivityService.logActivity(lead.id, {
         userName: actorName(),
@@ -1248,7 +1220,6 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
 
     try {
       await savePreference(lead, { paymentStatus: status });
-      cacheLeadField(lead.id, 'payment_status', status);
 
       leadActivityService.logActivity(lead.id, {
         userName: actorName(),
@@ -1283,7 +1254,6 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
 
     try {
       await savePreference(lead, { paymentDetails: trimmed });
-      cacheLeadField(lead.id, 'payment_details', trimmed);
 
       leadActivityService.logActivity(lead.id, {
         userName: actorName(),
@@ -1313,14 +1283,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
     setIsEditingPercentage(false);
     if (trimmed === oldPercentage) return;
 
-    // Sync to notes: replace existing CGPA entry or prepend
-    let updatedNotes = oldNotes;
-    const cgpaPattern = /(?:what_is_your_cgpa_or_current_percentage|cgpa|percentage|score|marks)\s*[:=?]\s*([^|\n,;]+)/i;
-    if (cgpaPattern.test(updatedNotes)) {
-      updatedNotes = updatedNotes.replace(cgpaPattern, `CGPA: ${trimmed}`);
-    } else if (trimmed) {
-      updatedNotes = updatedNotes ? `CGPA: ${trimmed} | ${updatedNotes}` : `CGPA: ${trimmed}`;
-    }
+    const updatedNotes = withScore(oldNotes, trimmed);
 
     setLead((prev) => (prev ? { ...prev, studentPercentage: trimmed, cgpa: trimmed, notes: updatedNotes } : null));
     setEditFormData((prev) => ({ ...prev, studentPercentage: trimmed, cgpa: trimmed, notes: updatedNotes }));
@@ -1335,8 +1298,6 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
       if (prefId) {
         await crmService.upsertLeadPreference(lead, { notes: updatedNotes }).catch(() => { });
       }
-
-      cacheLeadField(lead.id, 'percentage', trimmed);
 
       leadActivityService.logActivity(lead.id, {
         userName: actorName(),
@@ -1372,8 +1333,13 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
     if (editFormData.phoneNumber && editFormData.phoneNumber !== lead.phoneNumber) {
       changes.push(`Phone: "${lead.phoneNumber || 'None'}" → "${editFormData.phoneNumber}"`);
     }
-    if (editFormData.city !== undefined && editFormData.city !== (lead.city || lead.location)) {
-      changes.push(`Location: "${lead.city || lead.location || 'None'}" → "${editFormData.city}"`);
+    const email = (editFormData.email ?? lead.email ?? '').trim();
+    const city = (editFormData.city ?? (lead.city || lead.location) ?? '').trim();
+    if (email !== (lead.email || '')) {
+      changes.push(`Email: "${lead.email || 'None'}" → "${email || 'None'}"`);
+    }
+    if (city !== (lead.city || lead.location || '')) {
+      changes.push(`Location: "${lead.city || lead.location || 'None'}" → "${city || 'None'}"`);
     }
     const addressChanged = (editFormData.address || '').trim() !== (lead.address || '') || (editFormData.district || '') !== (lead.district || '');
     if (addressChanged) {
@@ -1382,19 +1348,13 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
     if (editFormData.visaType && editFormData.visaType !== lead.visaType) {
       changes.push(`Visa Type: "${lead.visaType}" → "${editFormData.visaType}"`);
     }
-    if (
-      editFormData.educationalQualification !== undefined &&
-      editFormData.educationalQualification !== lead.educationalQualification
-    ) {
-      changes.push(
-        `Education: "${lead.educationalQualification || 'None'}" → "${editFormData.educationalQualification}"`
-      );
+    const educationalQualification = editFormData.educationalQualification ?? lead.educationalQualification ?? '';
+    const age = editFormData.age ?? lead.age ?? '';
+    if (educationalQualification !== (lead.educationalQualification || '')) {
+      changes.push(`Qualification: "${lead.educationalQualification || 'None'}" → "${educationalQualification || 'None'}"`);
     }
-    if (editFormData.age !== undefined && editFormData.age !== lead.age) {
-      changes.push(`Age: "${lead.age || 'None'}" → "${editFormData.age}"`);
-    }
-    if (editFormData.leadConfirm !== undefined && editFormData.leadConfirm !== lead.leadConfirm) {
-      changes.push(`Confirmation: "${lead.leadConfirm}" → "${editFormData.leadConfirm}"`);
+    if (age !== (lead.age || '')) {
+      changes.push(`Age: "${lead.age || 'None'}" → "${age || 'None'}"`);
     }
     if (
       editFormData.closingDate !== undefined &&
@@ -1423,15 +1383,14 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
       editFormData.studentPercentage !== (lead as any).studentPercentage;
     let notesToSave = editFormData.notes !== undefined ? editFormData.notes : lead.notes || '';
     if (percentageChanged) {
-      const pct = sanitizeRemarkText(editFormData.studentPercentage || '');
-      const cgpaPattern = /(?:what_is_your_cgpa_or_current_percentage|cgpa|percentage|score|marks)\s*[:=?]\s*([^|\n,;]+)/i;
-      if (cgpaPattern.test(notesToSave)) {
-        notesToSave = notesToSave.replace(cgpaPattern, `CGPA: ${pct}`);
-      } else if (pct) {
-        notesToSave = notesToSave ? `CGPA: ${pct} | ${notesToSave}` : `CGPA: ${pct}`;
-      }
+      notesToSave = withScore(notesToSave, editFormData.studentPercentage || '');
     }
     const notesChanged = notesToSave !== (lead.notes || '');
+
+    // An empty answer is sent only when there was one before, so "never filled in" stays as it is.
+    const orEmptied = (now: string, before?: string) => now || (before ? '' : undefined);
+    const sentEmail = orEmptied(email, lead.email);
+    const sentCity = orEmptied(city, lead.city || lead.location);
 
     // Each part is saved separately; failures are collected and reported instead of swallowed.
     const tasks: Array<{ label: string; run: () => Promise<any> }> = [];
@@ -1440,12 +1399,12 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
       tasks.push({
         label: 'Contact details (name, phone, email, city)',
         run: () =>
-          crmService.updateCustomer(lead.customerId, {
+          crmService.patchCustomer(lead.customerId, {
             id: Number(lead.customerId),
             fullName: editFormData.customerName || lead.customerName,
             phoneNumber: editFormData.phoneNumber || lead.phoneNumber,
-            location: editFormData.city || lead.city || lead.location,
-            email: editFormData.email || lead.email,
+            location: sentCity,
+            email: sentEmail,
           } as any),
       });
     }
@@ -1462,12 +1421,12 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
       run: () =>
         savePreference(lead, {
           visaType: editFormData.visaType || lead.visaType,
-          email: editFormData.email || lead.email,
-          city: editFormData.city || lead.city,
-          age: editFormData.age || lead.age,
-          educationalQualification: editFormData.educationalQualification || lead.educationalQualification,
+          email: sentEmail,
+          city: sentCity,
+          age: orEmptied(age, lead.age),
+          educationalQualification: orEmptied(educationalQualification, lead.educationalQualification),
           notes: notesToSave || lead.notes,
-          closingDate: editFormData.closingDate || lead.closingDate,
+          closingDate: editFormData.closingDate !== undefined ? editFormData.closingDate : lead.closingDate,
           budgetRange: editFormData.budgetRange !== undefined ? editFormData.budgetRange : lead.budgetRange,
           paymentStatus: editFormData.paymentStatus !== undefined ? editFormData.paymentStatus : (lead as any).paymentStatus,
           paymentDetails: editFormData.paymentDetails !== undefined ? editFormData.paymentDetails : (lead as any).paymentDetails,
@@ -1484,20 +1443,6 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
     try {
       const results = await Promise.allSettled(tasks.map((t) => t.run()));
       const failed = tasks.filter((_, i) => results[i].status === 'rejected');
-      const preferenceSaved = !failed.some((t) => t.label.startsWith('Program'));
-
-      if (preferenceSaved) {
-        // Cache only values the server has confirmed
-        if (editFormData.closingDate !== undefined) cacheLeadField(lead.id, 'closing_date', editFormData.closingDate);
-        if (editFormData.budgetRange !== undefined) cacheLeadField(lead.id, 'budget', editFormData.budgetRange);
-        if (editFormData.paymentStatus !== undefined) cacheLeadField(lead.id, 'payment_status', editFormData.paymentStatus);
-        if (editFormData.paymentDetails !== undefined) cacheLeadField(lead.id, 'payment_details', editFormData.paymentDetails);
-      }
-      const notesSaved = !failed.some((t) => t.label.startsWith('Notes'));
-      if (percentageChanged && notesSaved) {
-        cacheLeadField(lead.id, 'percentage', sanitizeRemarkText(editFormData.studentPercentage || ''));
-      }
-
       if (failed.length > 0) {
         // Keep the edit sheet open with the user's values so they can retry
         const firstError = (results.find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined)?.reason;
@@ -1517,9 +1462,9 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
           ...editFormData,
           customerName: editFormData.customerName || prev.customerName,
           phoneNumber: editFormData.phoneNumber || prev.phoneNumber,
-          email: editFormData.email || prev.email,
-          city: editFormData.city || prev.city,
-          location: editFormData.city || prev.location,
+          email,
+          city,
+          location: city,
           visaType: editFormData.visaType || prev.visaType,
           closingDate: editFormData.closingDate !== undefined ? editFormData.closingDate : prev.closingDate,
           purchaseTimeline: editFormData.closingDate !== undefined ? editFormData.closingDate : (prev as any).purchaseTimeline,
@@ -1751,6 +1696,11 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
       const moved = followUpsToMerge(keepFollowUps, dupFollowUps);
       const mergedFollowUps = moved.length > 0 ? await crmService.saveFollowUps(keep.id, moved) : keepFollowUps;
 
+      step = 'copy the documents and emails';
+      const [dupDocuments, dupEmails] = await Promise.all([loadLeadRecords('documents', dup.id), loadLeadRecords('emails', dup.id)]);
+      if (dupDocuments.length > 0) await addLeadRecords('documents', keep.id, dupDocuments);
+      if (dupEmails.length > 0) await addLeadRecords('emails', keep.id, dupEmails);
+
       step = 'delete the duplicate';
       await crmService.deleteLead(dup.id);
 
@@ -1768,6 +1718,8 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
           : prev
       );
       setFollowUps(mergedFollowUps);
+      documents.reload();
+      emails.reload();
       setDuplicateLeads((prev) => prev.filter((d) => String(d.id) !== String(dup.id)));
       setShowMergeModal(false);
       window.dispatchEvent(new CustomEvent('crm-data-updated'));
@@ -1840,20 +1792,13 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
             body: messageText,
           });
 
-          const newEmailEntry = {
+          await rememberEmail({
             id: String(Date.now()),
             from: connectedGoogleEmail || 'Connected Gmail',
             to: lead.email.trim(),
             subject: `Google Meet Scheduled: ${meetTitle || `Consultation with SSA SalesHub`}`,
             body: messageText,
             sentAt: new Date().toISOString(),
-          };
-          setSentEmails((prev) => {
-            const next = [newEmailEntry, ...prev];
-            if (resolvedLeadId) {
-              localStorage.setItem(`ssa_lead_emails_${resolvedLeadId}`, JSON.stringify(next));
-            }
-            return next;
           });
           dispatchChannels.push('Email');
 
@@ -2015,10 +1960,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
   };
 
   const getClosingDateInfo = (startStr?: string | null) => {
-    const rawClosing =
-      lead?.closingDate ||
-      (lead as any)?.purchaseTimeline ||
-      (lead?.id ? localStorage.getItem(`ssa_lead_closing_date_${lead.id}`) : null);
+    const rawClosing = lead?.closingDate || (lead as any)?.purchaseTimeline;
 
     let closingDateDisplay = 'Not Set';
     let progressPercent: number | null = null;
@@ -2041,16 +1983,6 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
         }
       } catch {
         // fallback
-      }
-    } else {
-      try {
-        const base = startStr ? new Date(startStr) : new Date();
-        if (!isNaN(base.getTime())) {
-          const closing = new Date(base.getTime() + 63 * 24 * 60 * 60 * 1000);
-          closingDateDisplay = formatPipelineDate(closing.toISOString());
-        }
-      } catch {
-        closingDateDisplay = '—';
       }
     }
 
@@ -2120,9 +2052,9 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
       closingDate: (lead.closingDate || (lead as any).purchaseTimeline || '').substring(0, 10),
       age: lead.age,
       educationalQualification: lead.educationalQualification,
-      areYouWorking: lead.areYouWorking || 'yes',
-      areYouInterested: lead.areYouInterested || 'yes',
-      leadConfirm: lead.leadConfirm || 'Confirmed',
+      areYouWorking: lead.areYouWorking,
+      areYouInterested: lead.areYouInterested,
+      leadConfirm: lead.leadConfirm,
       notes: lead.notes || '',
       budgetRange: lead.budgetRange || '',
       clientBudget: lead.budgetRange || '',
@@ -2205,6 +2137,8 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
           navigate={navigate}
           sentEmails={sentEmails}
           candidateDocs={candidateDocs}
+          docsState={documents.state}
+          onRetryDocs={documents.reload}
           onUploadDoc={handleUploadCandidateDoc}
           onDeleteDoc={handleDeleteCandidateDoc}
           onPreviewDoc={(doc) => setSelectedPreviewDoc(doc)}
@@ -2367,7 +2301,7 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
                   Start: <b>{formatIndianDate(lead.createdTime || (lead as any).createdAt, { fallback: '22 Nov 2026' })}</b>
                 </span>
                 <span>
-                  Closing: <b>{closingInfo.closingDateDisplay || '24 Jan 2027'}</b>
+                  Closing: <b>{closingInfo.closingDateDisplay}</b>
                 </span>
               </div>
 
@@ -2378,9 +2312,9 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
               {/* Chevron Stages Pipeline */}
               <div className="stages">
                 {STAGES.map((s, i) => {
-                  const isDone = i < curStageIndex && curStageIndex < 7;
+                  const isDone = i < curStageIndex && currentStatus !== 'LOST';
                   const isCur = i === curStageIndex;
-                  const isLostCur = i === 7 && isCur;
+                  const isLostCur = isCur && s.key === 'LOST';
                   const className = `st ${isDone ? 'done' : ''} ${isCur ? 'cur' : ''} ${isLostCur ? 'lost cur' : ''}`.trim();
                   return (
                     <button
@@ -2750,7 +2684,20 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
                     </div>
                   )}
 
-                  {candidateDocs.length === 0 ? (
+                  {candidateDocs.length === 0 && documents.state !== 'ready' ? (
+                    <p className="py-12 px-6 text-center text-[13px] text-slate-500">
+                      {documents.state === 'loading' ? (
+                        'Loading…'
+                      ) : (
+                        <>
+                          Could not load the documents.{' '}
+                          <button type="button" onClick={documents.reload} className="font-semibold text-[#007aff] cursor-pointer">
+                            Try again
+                          </button>
+                        </>
+                      )}
+                    </p>
+                  ) : candidateDocs.length === 0 ? (
                     <div className="py-12 px-6 text-center space-y-1.5">
                       <h4 className="text-[14px] font-semibold text-slate-900">No Documents Uploaded</h4>
                       <p className="text-[13px] text-slate-500 max-w-md mx-auto">
@@ -3075,11 +3022,11 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
                       </div>
                       <div className="f">
                         <label>Confirmation</label>
-                        <span>{lead.leadConfirm || <span className="em">Confirmed</span>}</span>
+                        <span>{lead.leadConfirm || <span className="em">Not specified</span>}</span>
                       </div>
                       <div className="f">
                         <label>Interested</label>
-                        <span className="capitalize">{lead.areYouInterested || <span className="em">Yes</span>}</span>
+                        <span className="capitalize">{lead.areYouInterested || <span className="em">Not specified</span>}</span>
                       </div>
                     </div>
                   </section>
@@ -3335,6 +3282,27 @@ function LeadPanel({ seed, desktopSlot, availableStaff, support, openViewRef, dr
                   ))}
                 </select>
               </div>
+
+              {/* Qualification and age, from the same lists as for a new lead. Another answer, such as one from the lead form, stays in the list */}
+              {([
+                ['educationalQualification', 'Qualification', EDUCATION_QUALIFICATIONS],
+                ['age', 'Age', AGE_BRACKETS],
+              ] as const).map(([field, label, options]) => (
+                <div key={field} className="space-y-1.5">
+                  <label htmlFor={`edit-${field}`} className="text-xs font-semibold text-slate-800">
+                    {label}
+                  </label>
+                  <select
+                    id={`edit-${field}`}
+                    value={editFormData[field] || ''}
+                    onChange={(e) => setEditFormData({ ...editFormData, [field]: e.target.value })}
+                    className="w-full px-3 py-2 bg-white hover:bg-slate-50 hover:border-slate-400 border border-slate-300 rounded-md text-xs text-slate-800 shadow-2xs focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-all font-medium cursor-pointer"
+                  >
+                    <option value="">Not set</option>
+                    {[...new Set([lead[field], ...options])].map((o) => o && <option key={o} value={o}>{o}</option>)}
+                  </select>
+                </div>
+              ))}
 
               {/* Student Percentage / CGPA */}
               <div className="space-y-1.5">

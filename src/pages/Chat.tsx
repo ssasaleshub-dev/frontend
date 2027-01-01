@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { Trash2, Copy, X } from 'lucide-react';
 import chatService from '../services/api/chatService';
 import fileService from '../services/api/fileService';
@@ -158,6 +158,11 @@ export default function Chat() {
     }
     messagesEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'end' });
   }, []);
+
+  // On a phone the messages may have loaded while the chat was still hidden, where scrolling does nothing
+  useLayoutEffect(() => {
+    if (isMobileOpen) scrollToBottom();
+  }, [isMobileOpen, scrollToBottom]);
 
   // Fetch real staff users for 1-on-1 direct messages
   const fetchUsers = useCallback(async () => {

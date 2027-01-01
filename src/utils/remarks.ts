@@ -44,6 +44,21 @@ export function buildRemarkEntry(text: string, author: string, date: Date = new 
   return `[${formatISTStamp(date)} · ${safeAuthor}] ${sanitizeRemarkText(text)}`;
 }
 
+/** The student's score in the notes: "CGPA: 80%", or "CGPA/Percentage: 80%" from the lead form. */
+const SCORE = /(?:what_is_your_cgpa_or_current_percentage|cgpa[\s/]*(?:percentage|cgpa)|cgpa|percentage|score|marks)\s*[:=?][^|\n,;]*\n?/i;
+
+/**
+ * The notes with a new score. An empty "CGPA:" stays behind when it is taken off, so the answer of the lead form does not
+ * come back. Only an entry of its own is replaced: "IELTS score: 6.5" or "Remarks: ..." in somebody's comment stays as it is.
+ */
+export function withScore(notes: string, score: string): string {
+  const entry = `CGPA: ${sanitizeRemarkText(score)}`;
+  const at = notes.search(SCORE);
+  // An old call result on the next line becomes the next entry, or it would be read as the score
+  if (at >= 0 && /(?:^|[|\n])\s*$/.test(notes.slice(0, at))) return notes.replace(SCORE, (old) => (old.endsWith('\n') ? `${entry} | ` : entry));
+  return notes ? `${entry} | ${notes}` : entry;
+}
+
 /** Parses the notes field into entries, in stored order (oldest first). */
 export function parseRemarks(
   notes: string | undefined | null,
@@ -70,7 +85,7 @@ export function joinRemarks(entries: RemarkEntry[]): string {
 
 /** Lines the server writes by itself when a lead comes in from a Meta form. */
 export function isFormNote(entry: RemarkEntry): boolean {
-  return !entry.dated && /^(captured via|page id:|campaign:|cgpa\/percentage:)/i.test(entry.note.trim());
+  return !entry.dated && /^(captured via|page id:|campaign:|cgpa\/percentage:|cgpa:\s*$)/i.test(entry.note.trim());
 }
 
 /** Only what people wrote on the lead, as on its Notes page: no form details, dates or authors. */

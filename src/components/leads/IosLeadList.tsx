@@ -272,11 +272,9 @@ export const IosLeadList: React.FC<IosLeadListProps> = ({
           }
 
           // Budget & Payment calculations
-          const cachedBudget = localStorage.getItem(`ssa_lead_budget_${lead.id}`);
-          const cachedPayment = localStorage.getItem(`ssa_lead_payment_status_${lead.id}`);
-          const b = (lead as any).budgetRange || (lead as any).clientBudget || cachedBudget;
+          const b = (lead as any).budgetRange || (lead as any).clientBudget;
           const formattedBudget = formatCurrencyDisplay(b);
-          const p = ((lead as any).paymentStatus || cachedPayment || '').toUpperCase();
+          const p = ((lead as any).paymentStatus || '').toUpperCase();
 
           return (
             <div

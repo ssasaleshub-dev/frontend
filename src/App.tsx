@@ -82,7 +82,7 @@ function Home() {
   return isMarketing(user) && !MARKETING_PAGES.test(pathname) ? <Navigate to="/admin-leads" replace /> : <Layout />;
 }
 
-/** One lead: the marketing team has its own page, which only shows; everybody else works on the usual one. */
+/** One lead: the marketing team has its own page; everybody else works on the usual one. */
 function LeadRoute() {
   const { user } = useAuth();
   return isMarketing(user) ? <MarketingLeadDetail /> : <CandidateDetail />;

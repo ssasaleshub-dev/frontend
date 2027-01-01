@@ -231,11 +231,9 @@ interface LeadBudgetDetails {
  * Resolves the formatted budget amount, payment status, or readiness label for a lead.
  */
 function getLeadBudgetDetails(leadItem: Lead): LeadBudgetDetails {
-  const cachedBudget = localStorage.getItem(`ssa_lead_budget_${leadItem.id}`);
-  const cachedPayment = localStorage.getItem(`ssa_lead_payment_status_${leadItem.id}`);
-  const rawBudget = (leadItem as any).budgetRange || (leadItem as any).clientBudget || cachedBudget;
+  const rawBudget = (leadItem as any).budgetRange || (leadItem as any).clientBudget;
   const formattedBudget = formatCurrencyDisplay(rawBudget);
-  const paymentStatus = (readLeadPreferenceField(leadItem, 'paymentStatus') || cachedPayment || '').toUpperCase();
+  const paymentStatus = (readLeadPreferenceField(leadItem, 'paymentStatus') || '').toUpperCase();
 
   if (formattedBudget || (paymentStatus && paymentStatus !== 'UNPAID')) {
     return { formattedBudget, paymentStatus, fallbackLabel: '' };

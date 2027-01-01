@@ -833,6 +833,46 @@ html[data-theme] .ring-\[\#007aff\], html[data-theme] .ring-\[\#0866ff\] { --tw-
 html[data-theme] .ring-\[\#0071e3\] { --tw-ring-color: var(--ios-blue-hover); }
 html[data-theme] .from-\[\#007aff\] { --tw-gradient-from: var(--ios-blue); }
 
+/* ---- Glass as on the iPhone, for the chosen day of the calendar --------
+   Light runs along the edge and is brightest at two corners */
+.glass-accent {
+  border: 1.2px solid transparent;
+  color: #fff;
+  background:
+    radial-gradient(70% 55% at 50% 0, rgb(255 255 255 / .32), rgb(255 255 255 / 0)) padding-box,
+    linear-gradient(color-mix(in srgb, var(--ios-blue) 88%, #fff), color-mix(in srgb, var(--ios-blue) 88%, #000)) padding-box,
+    conic-gradient(from -45deg, rgb(255 255 255 / .74), rgb(255 255 255 / .24) 16% 34%, rgb(255 255 255 / .74) 50%, rgb(255 255 255 / .24) 66% 84%, rgb(255 255 255 / .74)) border-box,
+    var(--ios-blue) border-box;
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .12), inset 0 0 8px rgb(255 255 255 / .35), 0 5px 12px -3px color-mix(in srgb, var(--ios-blue) 55%, transparent);
+  text-shadow: 0 1px 1.5px rgb(0 0 0 / .25);
+}
+
+/* Calendar: soft light in the chosen colour behind the days */
+.calendar-page {
+  background:
+    radial-gradient(55% 60% at 100% 0, color-mix(in srgb, var(--ios-blue) 17%, transparent), transparent),
+    radial-gradient(45% 55% at 0 100%, rgb(255 214 60 / .17), transparent),
+    radial-gradient(50% 50% at 45% 30%, rgb(120 190 255 / .15), transparent),
+    #f9fbfa;
+}
+html[data-mode="dark"] .calendar-page {
+  background:
+    radial-gradient(55% 60% at 100% 0, color-mix(in srgb, var(--ios-blue) 16%, transparent), transparent),
+    radial-gradient(45% 55% at 0 100%, rgb(255 214 60 / .05), transparent),
+    var(--app-page);
+}
+@media (min-width: 768px) {
+  /* The names of the days and the days themselves are clear glass on computers */
+  .calendar-weekdays > div { padding: 7px 0; border-radius: 12px; background: rgb(255 255 255 / .7); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .9), 0 3px 8px -5px rgb(15 23 42 / .25); }
+  .calendar-day { border-radius: 14px; border: 1px solid rgb(255 255 255 / .85); background: rgb(255 255 255 / .5); box-shadow: 0 0 0 .5px rgb(15 23 42 / .06), 0 3px 10px -7px rgb(15 23 42 / .3); transition: background-color .15s; }
+  .calendar-day:hover, .calendar-day:focus-visible { background: rgb(255 255 255 / .95); }
+  .calendar-day[aria-pressed="true"] { border-color: var(--ios-blue); background: color-mix(in srgb, var(--ios-blue) 9%, rgb(255 255 255 / .8)); }
+  html[data-mode="dark"] .calendar-weekdays > div { background: rgb(255 255 255 / .06); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .07); }
+  html[data-mode="dark"] .calendar-day { border-color: rgb(255 255 255 / .07); background: rgb(255 255 255 / .03); box-shadow: none; }
+  html[data-mode="dark"] .calendar-day:hover, html[data-mode="dark"] .calendar-day:focus-visible { background: rgb(255 255 255 / .08); }
+  html[data-mode="dark"] .calendar-day[aria-pressed="true"] { border-color: var(--ios-blue); background: color-mix(in srgb, var(--ios-blue) 14%, transparent); }
+}
+
 /* ---- Liquid Glass side panel (see src/theme/appTheme.ts) -------------------- */
 html[data-sidebar] .app-sidebar {
   border-right: 1px solid rgba(255, 255, 255, 0.2);
@@ -1121,11 +1161,9 @@ html[data-mode="dark"] .crm-m, html[data-mode="dark"] .crm-a, html[data-mode="da
   --soft: #1f232a; --track: #2b3039; --surface: var(--app-card);
 }
 /* Chat */
-html[data-mode="dark"] .crm-t .sec { background: var(--card); }
 html[data-mode="dark"] .crm-t .av { background: var(--track); color: var(--text); }
 html[data-mode="dark"] .crm-t .av.g { background: var(--blue-soft); color: var(--ios-blue); }
 html[data-mode="dark"] .crm-t .av i { border-color: var(--card); }
-html[data-mode="dark"] .crm-t .ms { background: var(--bg); }
 html[data-mode="dark"] .crm-t .day span, html[data-mode="dark"] .crm-t .em .ic, html[data-mode="dark"] .crm-t .ib:hover { background: var(--track); }
 html[data-mode="dark"] .crm-t .m:not(.me) .bb { background: var(--track); border-color: var(--line); color: var(--text); }
 html[data-mode="dark"] .crm-t .sr input:focus, html[data-mode="dark"] .crm-t textarea:focus { background: var(--hover); }

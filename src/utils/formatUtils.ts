@@ -90,4 +90,5 @@ export function formatCurrencyDisplay(val?: string | null): string {
   return `₹${cleaned}`;
 }
 
-
+/** "24 yrs" for a number; "18 - 25 years" and other answers already say it. */
+export const ageText = (age: string | number): string => (/^\d+$/.test(String(age).trim()) ? `${age} yrs` : String(age));

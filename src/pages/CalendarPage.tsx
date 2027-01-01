@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  Calendar as CalendarIcon,
+  Calendar,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -17,14 +17,12 @@ import {
   Trash2,
   AlertCircle,
   Phone,
-  User,
-  CalendarCheck,
   Flag,
   X,
   Filter,
   Bell,
+  User,
 } from 'lucide-react';
-import { BrandReminderIcon } from '../components/icons/BrandIcons';
 import reminderNotificationService, {
   CalendarEvent,
   EventType,
@@ -76,107 +74,73 @@ interface AppleAgendaItemProps {
 }
 
 function AppleAgendaItem({ evt, showDateBadge, onToggleComplete, onDelete }: AppleAgendaItemProps) {
+  const remaining = evt.isCompleted ? null : getRemainingTimeInfo(evt.eventDate, evt.eventTime);
   return (
-    <div
-      className={`p-3.5 rounded-2xl border transition-all flex items-start justify-between gap-3 ${
-        evt.isCompleted
-          ? 'bg-slate-50 border-black/[0.04] opacity-75'
-          : 'bg-[#f8f9fa] border-black/[0.06] hover:bg-white hover:border-black/[0.12] shadow-2xs'
-      }`}
-    >
-      {/* Checkbox */}
+    <div className={`flex items-start gap-3 rounded-[12px] border border-slate-200 bg-slate-50 px-3 py-2.5 ${evt.isCompleted ? 'opacity-70' : ''}`}>
       <button
         type="button"
         onClick={(e) => {
           e.stopPropagation();
           onToggleComplete(evt.id, e);
         }}
-        className={`mt-0.5 w-5 h-5 rounded-lg border flex items-center justify-center transition-all cursor-pointer ${
-          evt.isCompleted
-            ? 'bg-[#34c759] border-[#34c759] text-white'
-            : 'border-black/[0.2] hover:border-[#007aff]'
+        className={`mt-px grid h-5 w-5 shrink-0 place-items-center rounded-[6px] border cursor-pointer ${
+          evt.isCompleted ? 'border-[#34c759] bg-[#34c759] text-white' : 'border-slate-300 bg-white hover:border-[#007aff]'
         }`}
         title={evt.isCompleted ? 'Mark incomplete' : 'Mark completed'}
+        aria-label={evt.isCompleted ? 'Mark incomplete' : 'Mark completed'}
       >
         {evt.isCompleted && <Check size={12} strokeWidth={3} />}
       </button>
 
-      {/* Reminder Details */}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
-          <p
-            className={`text-xs font-semibold truncate ${
-              evt.isCompleted ? 'line-through text-[#8e8e93]' : 'text-[#1c1c1e]'
-            }`}
-          >
-            {evt.title}
-          </p>
-          {evt.priority === 'HIGH' || evt.priority === 'URGENT' ? (
-            <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-black/[0.04] text-[#ff3b30] border border-black/[0.06]">
-              {evt.priority}
-            </span>
-          ) : null}
-        </div>
-
-        {evt.description && (
-          <p className="text-[11px] text-[#8e8e93] mt-0.5 leading-relaxed line-clamp-2">
-            {evt.description}
-          </p>
-        )}
-
-        {/* Date, Time, Candidate & Countdown */}
-        <div className="flex items-center gap-2 mt-1 text-[11px] text-[#8e8e93] flex-wrap">
-          {showDateBadge && (
-            <span className="flex items-center gap-1 font-medium">
-              <CalendarIcon size={11} />
-              {formatEventDateBadge(evt.eventDate)}
-            </span>
+      <div className="min-w-0 flex-1">
+        <p className={`break-words text-[14px] font-semibold leading-[20px] ${evt.isCompleted ? 'text-slate-500 line-through' : 'text-slate-900'}`}>
+          {evt.title}
+          {(evt.priority === 'HIGH' || evt.priority === 'URGENT') && (
+            <span className="ml-2 text-[12px] font-semibold text-red-600">{evt.priority === 'HIGH' ? 'High' : 'Urgent'}</span>
           )}
-          {evt.eventTime && (
-            <span className="flex items-center gap-1 font-medium">
-              <Clock size={11} />
-              {format12HourTime(evt.eventTime)}
-            </span>
-          )}
-          {!evt.isCompleted && (() => {
-            const rem = getRemainingTimeInfo(evt.eventDate, evt.eventTime);
-            if (!rem) return null;
-            if (rem.isPast) {
-              return (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-black/[0.04] text-[#8e8e93]">
-                  Past
-                </span>
-              );
-            }
-            return (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#007aff]/10 text-[#007aff] border border-[#007aff]/20">
-                <Clock size={10} />
-                {rem.text}
-              </span>
-            );
-          })()}
-          {evt.candidateName && (
-            <span className="flex items-center gap-1 font-medium text-[#1c1c1e]">
-              <User size={11} className="text-[#8e8e93]" />
-              {evt.candidateName}
-            </span>
-          )}
+        </p>
+        {evt.description && <p className="mt-0.5 line-clamp-2 break-words text-[12px] leading-[17px] text-slate-500">{evt.description}</p>}
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] leading-[17px] text-slate-500">
+          {showDateBadge && <span className="flex items-center gap-1"><Calendar size={12} />{formatEventDateBadge(evt.eventDate)}</span>}
+          {evt.eventTime && <span className="flex items-center gap-1"><Clock size={12} />{format12HourTime(evt.eventTime)}</span>}
+          {remaining && (remaining.isPast ? <span>Past</span> : <span className="font-semibold text-[#007aff]">{remaining.text}</span>)}
+          {evt.candidateName && <span className="flex min-w-0 items-center gap-1 text-slate-900"><User size={12} className="shrink-0 text-slate-500" /><span className="min-w-0 break-words">{evt.candidateName}</span></span>}
         </div>
       </div>
 
-      {/* Delete Action Button */}
       <button
         type="button"
         onClick={(e) => {
           e.stopPropagation();
           onDelete(evt.id, e);
         }}
-        className="w-7 h-7 rounded-lg text-[#8e8e93] hover:text-[#ff3b30] hover:bg-black/[0.04] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+        className="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] text-slate-400 hover:bg-slate-100 hover:text-red-600 cursor-pointer"
         title="Delete reminder"
+        aria-label="Delete reminder"
       >
-        <Trash2 size={13} />
+        <Trash2 size={14} />
       </button>
     </div>
+  );
+}
+
+/** The reminders of a day inside its box: one with its time below, or two in a line each and how many more there are */
+function DayReminders({ events }: { events: CalendarEvent[] }) {
+  const single = events.length === 1;
+  return (
+    <span className="hidden min-w-0 flex-col gap-1 md:flex">
+      {events.slice(0, 2).map((evt) => (
+        <span
+          key={evt.id}
+          title={evt.title}
+          className={`min-w-0 rounded-[7px] border border-slate-200 bg-slate-50 px-1.5 text-[12px] leading-[16px] text-slate-900 ${single ? 'block py-1' : 'flex justify-between gap-2 py-px'} ${evt.isCompleted ? 'opacity-70' : ''}`}
+        >
+          <span className={`block truncate font-semibold ${evt.isCompleted ? 'line-through' : ''}`}>{evt.title}</span>
+          {evt.eventTime && <span className={`shrink-0 text-slate-500 ${single ? 'block' : 'hidden min-[1600px]:block'}`}>{format12HourTime(evt.eventTime)}</span>}
+        </span>
+      ))}
+      {events.length > 2 && <span className="px-2 text-[11px] font-semibold leading-[13px] text-slate-500">+{events.length - 2} more</span>}
+    </span>
   );
 }
 
@@ -315,13 +279,14 @@ export default function CalendarPage() {
   }, [year, month, daysInMonth, firstDayIndex]);
 
 
-  // Map of events keyed by date
+  // Map of events keyed by date, each day in the order of time
   const eventsByDate = useMemo(() => {
     const map: Record<string, CalendarEvent[]> = {};
     events.forEach((evt) => {
       if (!map[evt.eventDate]) map[evt.eventDate] = [];
       map[evt.eventDate].push(evt);
     });
+    Object.values(map).forEach((list) => list.sort((a, b) => (a.eventTime || '').localeCompare(b.eventTime || '')));
     return map;
   }, [events]);
 
@@ -488,279 +453,156 @@ export default function CalendarPage() {
     }
   };
 
+  const newReminder = (
+    <button
+      type="button"
+      onClick={() => handleOpenModal()}
+      className="flex h-[34px] shrink-0 items-center gap-1.5 rounded-[10px] bg-[#007aff] px-3.5 text-[13px] font-semibold text-white hover:bg-[#0062cc] cursor-pointer"
+    >
+      <Plus size={16} />
+      New Reminder
+    </button>
+  );
+  const arrowButton = 'grid h-[34px] w-[34px] place-items-center rounded-[10px] text-slate-600 hover:bg-slate-100 cursor-pointer';
+  const tabs = [
+    { value: 'ALL', label: 'All', count: events.length },
+    { value: 'TODAY', label: 'Today', count: todayEvents.length },
+    { value: 'SELECTED', label: selectedDateShort, count: selectedDateEvents.length },
+    { value: 'COMPLETED', label: 'Done', count: completedEvents.length },
+  ] as const;
+
+  // "Set Reminder" in the list: for the chosen day (not one that has passed), or when there is nothing to show
+  const canSetHere = historyTab === 'SELECTED' ? selectedDateStr >= todayStr : historyTab !== 'COMPLETED' && displayEvents.length === 0;
+
+  // The month, and the reminders beside it (below it on a phone).
+  // On a wide screen it is exactly as high as the window (50px is the header) and the reminders scroll by themselves
   return (
-    <div className="space-y-4 max-w-[1600px] mx-auto pb-12 font-sf-display px-2 sm:px-4">
-      {/* Top CRM Control & Header Bar */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-black/[0.04] text-[#1c1c1e] flex items-center justify-center shadow-xs shrink-0">
-            <BrandReminderIcon size={20} />
-          </div>
-          <div>
-            <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">Calendar & Reminders</h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Schedule follow-ups, counseling sessions, and track scheduled candidate tasks
-            </p>
-          </div>
+    <div className="calendar-page flex min-h-screen flex-col font-sf-display lg:grid lg:h-[calc(100vh-50px)] lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_clamp(330px,26%,400px)]">
+      <section className="flex min-h-0 flex-col px-4 pb-4 pt-[14px] md:px-6 md:pb-5 md:pt-5 lg:overflow-y-auto">
+        <div className="mb-3 flex items-center justify-between md:hidden">
+          <h1 className="text-[24px] font-bold leading-[30px] text-slate-900">Calendar</h1>
+          {newReminder}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1 pb-4">
+          <h2 className="mr-auto text-[20px] font-bold leading-[30px] text-slate-900 md:mr-3 md:text-[24px]">
+            {MONTH_NAMES[month]} <span className="font-normal text-slate-500">{year}</span>
+          </h2>
           <button
             type="button"
-            onClick={() => handleOpenModal()}
-            className="px-4 py-2 bg-[#007aff] hover:bg-[#0062cc] active:scale-[0.99] text-white font-semibold rounded-xl text-xs shadow-xs hover:shadow-md transition-all flex items-center gap-2 cursor-pointer"
+            onClick={goToToday}
+            className="mr-1 h-[34px] rounded-[10px] border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer"
           >
-            <Plus size={15} />
-            <span>New Reminder</span>
+            Today
           </button>
-        </div>
-      </div>
-
-      {/* Main Grid: 7 Cols Calendar + 5 Cols Sidebar Agenda */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Apple HIG Inline Calendar Card (7 Cols) */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6 flex flex-col justify-between">
-          <div>
-            {/* Apple HIG Month & Navigation Header */}
-            <div className="flex items-center justify-between pb-3 mb-2 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
-                  {MONTH_NAMES[month]} <span className="text-slate-400 font-normal">{year}</span>
-                </h2>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={goToToday}
-                  className="px-3 py-1 bg-black/[0.04] hover:bg-black/[0.08] text-slate-800 rounded-lg text-xs font-semibold transition-all active:scale-95 cursor-pointer mr-1"
-                >
-                  Today
-                </button>
-                <button
-                  type="button"
-                  onClick={prevMonth}
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
-                  title="Previous Month"
-                  aria-label="Previous Month"
-                >
-                  <ChevronLeft size={18} strokeWidth={2.5} />
-                </button>
-                <button
-                  type="button"
-                  onClick={nextMonth}
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
-                  title="Next Month"
-                  aria-label="Next Month"
-                >
-                  <ChevronRight size={18} strokeWidth={2.5} />
-                </button>
-              </div>
-            </div>
-
-            {/* Apple HIG Weekday Names Header */}
-            <div className="grid grid-cols-7 text-center pb-2.5 border-b border-slate-100">
-              {WEEKDAYS.map((day) => (
-                <div
-                  key={day}
-                  className="text-[11px] font-bold tracking-wider text-slate-400 uppercase"
-                >
-                  {day}
-                </div>
-              ))}
-            </div>
-
-            {/* Apple HIG Date Grid Matrix */}
-            <div className="grid grid-cols-7 gap-1 sm:gap-1.5 py-3">
-              {allCalendarDays.map((day) => {
-                const isToday = day.dateStr === todayStr;
-                const isSelected = day.dateStr === selectedDateStr;
-                const dayEvents = eventsByDate[day.dateStr] || [];
-
-                return (
-                  <button
-                    key={day.dateStr}
-                    type="button"
-                    onClick={() => handleSelectDate(day.dateStr, day.targetYear, day.targetMonth)}
-                    className={`relative flex flex-col items-center justify-center py-2 sm:py-3 rounded-xl transition-all group focus:outline-none cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#007aff] text-white shadow-xs'
-                        : isToday
-                        ? 'bg-[#007aff]/10 text-[#007aff] font-bold border border-[#007aff]/30'
-                        : day.isCurrentMonth
-                        ? 'hover:bg-slate-50 text-slate-800'
-                        : 'text-slate-300 hover:bg-slate-50/50'
-                    }`}
-                  >
-                    <span className={`text-[13px] sm:text-[14px] leading-tight ${isSelected || isToday ? 'font-bold' : 'font-medium'}`}>
-                      {day.dayNum}
-                    </span>
-
-                    {/* Dot Indicators */}
-                    <div className="h-2 flex items-center justify-center gap-1 mt-1">
-                      {dayEvents.slice(0, 3).map((evt) => (
-                        <span
-                          key={evt.id}
-                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                            isSelected
-                              ? 'bg-white'
-                              : evt.isCompleted
-                              ? 'bg-slate-300'
-                              : evt.priority === 'HIGH' || evt.priority === 'URGENT'
-                              ? 'bg-[#ff3b30]'
-                              : evt.eventType === 'CALL'
-                              ? 'bg-[#34c759]'
-                              : 'bg-[#007aff]'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Calendar Bottom Legend */}
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 flex-wrap gap-2">
-            <div className="flex items-center gap-3">
-              <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#34c759]" /> Call
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#007aff]" /> Follow-up / Task
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#ff3b30]" /> High Priority
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-slate-300" /> Completed
-              </span>
-            </div>
-            <span className="text-slate-400 font-medium">Click any date to view agenda</span>
-          </div>
+          <button type="button" onClick={prevMonth} title="Previous Month" aria-label="Previous Month" className={arrowButton}>
+            <ChevronLeft size={18} strokeWidth={2.5} />
+          </button>
+          <button type="button" onClick={nextMonth} title="Next Month" aria-label="Next Month" className={arrowButton}>
+            <ChevronRight size={18} strokeWidth={2.5} />
+          </button>
+          <div className="ml-auto hidden md:block">{newReminder}</div>
         </div>
 
-        {/* Right Sidebar: Selected Day Agenda & Reminders (5 Cols) */}
-        <div className="lg:col-span-5 space-y-4">
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-4 flex flex-col">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-black/[0.04] text-[#1c1c1e] flex items-center justify-center">
-                  <BrandReminderIcon size={16} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 tracking-tight">
-                    {historyTab === 'SELECTED'
-                      ? 'Daily Agenda'
-                      : historyTab === 'TODAY'
-                      ? "Today's Agenda"
-                      : historyTab === 'COMPLETED'
-                      ? 'Completed Reminders'
-                      : 'All Reminders'}
-                  </h3>
-                  <p className="text-[11px] text-slate-500 font-medium">
-                    {historyTab === 'SELECTED' ? selectedDateDisplay : `${displayEvents.length} scheduled items`}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleOpenModal()}
-                className="px-2.5 py-1 bg-[#007aff]/10 hover:bg-[#007aff]/15 text-[#007aff] font-semibold rounded-lg text-xs transition-colors flex items-center gap-1 cursor-pointer"
-              >
-                <Plus size={13} />
-                <span>Add</span>
-              </button>
-            </div>
-
-            {/* Segmented View Switcher */}
-            <div className="flex p-1 bg-black/[0.04] rounded-xl text-xs font-medium">
-              <button
-                type="button"
-                onClick={() => setHistoryTab('ALL')}
-                className={`flex-1 py-1 px-2 rounded-lg text-center transition-all cursor-pointer ${
-                  historyTab === 'ALL'
-                    ? 'bg-white text-slate-900 shadow-2xs font-semibold'
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                All ({events.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setHistoryTab('TODAY')}
-                className={`flex-1 py-1 px-2 rounded-lg text-center transition-all cursor-pointer ${
-                  historyTab === 'TODAY'
-                    ? 'bg-white text-slate-900 shadow-2xs font-semibold'
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                Today ({todayEvents.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setHistoryTab('SELECTED')}
-                className={`flex-1 py-1 px-2 rounded-lg text-center transition-all cursor-pointer ${
-                  historyTab === 'SELECTED'
-                    ? 'bg-white text-slate-900 shadow-2xs font-semibold'
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                {selectedDateShort} ({selectedDateEvents.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setHistoryTab('COMPLETED')}
-                className={`flex-1 py-1 px-2 rounded-lg text-center transition-all cursor-pointer ${
-                  historyTab === 'COMPLETED'
-                    ? 'bg-white text-slate-900 shadow-2xs font-semibold'
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                Done ({completedEvents.length})
-              </button>
-            </div>
-
-            {/* Reminders List */}
-            <div className="space-y-2.5 max-h-[560px] overflow-y-auto pr-0.5">
-              {displayEvents.length === 0 ? (
-                <div className="py-12 text-center text-slate-400 space-y-2">
-                  <div className="w-10 h-10 rounded-2xl bg-slate-100 flex items-center justify-center mx-auto text-slate-400">
-                    <CalendarCheck size={18} strokeWidth={1.8} />
-                  </div>
-                  <p className="text-xs font-semibold text-slate-700">
-                    {historyTab === 'COMPLETED' ? 'No completed reminders' : 'No reminders scheduled'}
-                  </p>
-                  <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
-                    Stay on top of candidate follow-ups and scheduled counseling appointments.
-                  </p>
-                  <div className="pt-2">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenModal()}
-                      className="px-3.5 py-1.5 bg-[#007aff] text-white rounded-xl text-xs font-semibold cursor-pointer"
-                    >
-                      + Create Reminder
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                displayEvents.map((evt) => (
-                  <AppleAgendaItem
-                    key={evt.id}
-                    evt={evt}
-                    showDateBadge={historyTab !== 'SELECTED'}
-                    onToggleComplete={handleToggleComplete}
-                    onDelete={handleDeleteEvent}
-                  />
-                ))
-              )}
-            </div>
-          </div>
+        <div className="calendar-weekdays grid grid-cols-7 pb-1.5 text-center text-[12px] font-semibold text-slate-500 md:gap-2 md:pb-2 md:text-[13px]">
+          {WEEKDAYS.map((day) => <div key={day}>{day}</div>)}
         </div>
-      </div>
+
+        <div className="grid flex-1 auto-rows-fr grid-cols-7 md:gap-2">
+          {allCalendarDays.map((day) => {
+            const isToday = day.dateStr === todayStr;
+            const isSelected = day.dateStr === selectedDateStr;
+            const dayEvents = eventsByDate[day.dateStr] || [];
+            return (
+              <button
+                key={day.dateStr}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => handleSelectDate(day.dateStr, day.targetYear, day.targetMonth)}
+                className={`calendar-day flex min-w-0 flex-col items-center gap-1 py-1 focus:outline-none md:min-h-[94px] md:items-stretch md:p-1.5 md:text-left cursor-pointer ${day.isCurrentMonth ? '' : 'md:opacity-60'}`}
+              >
+                <span
+                  className={`grid h-[36px] w-[36px] shrink-0 place-items-center rounded-full text-[15px] md:h-[28px] md:w-[28px] md:text-[14px] ${
+                    isSelected
+                      ? 'glass-accent font-semibold'
+                      : isToday
+                      ? 'font-bold text-[#007aff]'
+                      : day.isCurrentMonth
+                      ? 'font-semibold text-slate-900'
+                      : 'text-slate-400'
+                  }`}
+                >
+                  {day.dayNum}
+                </span>
+                <span className="flex h-1.5 gap-1 md:hidden">
+                  {dayEvents.slice(0, 3).map((evt) => (
+                    <span
+                      key={evt.id}
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        evt.isCompleted
+                          ? 'bg-slate-300'
+                          : evt.priority === 'HIGH' || evt.priority === 'URGENT'
+                          ? 'bg-[#ff3b30]'
+                          : evt.eventType === 'CALL'
+                          ? 'bg-[#34c759]'
+                          : 'bg-[#007aff]'
+                      }`}
+                    />
+                  ))}
+                </span>
+                <DayReminders events={dayEvents} />
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="flex min-h-0 flex-1 flex-col border-t border-slate-200 bg-white pb-24 pt-5 md:pb-0 lg:border-l lg:border-t-0">
+        <h2 className="px-4 text-[18px] font-bold leading-[30px] text-slate-900 md:px-5">
+          {historyTab === 'SELECTED' ? selectedDateDisplay : 'Reminders'}
+        </h2>
+        <div className="mx-4 mb-3 mt-3 flex shrink-0 rounded-[10px] bg-slate-100 p-1 md:mx-5">
+          {tabs.map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              aria-pressed={historyTab === tab.value}
+              onClick={() => setHistoryTab(tab.value)}
+              className={`h-[28px] flex-auto whitespace-nowrap rounded-[7px] px-1.5 text-[12px] cursor-pointer ${
+                historyTab === tab.value ? 'bg-white font-semibold text-slate-900 shadow-sm' : 'font-medium text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              {tab.label} ({tab.count})
+            </button>
+          ))}
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-2 px-4 pb-6 md:px-5 lg:overflow-y-auto">
+          {displayEvents.length === 0 ? (
+            <p className={`text-center text-[14px] text-slate-500 ${canSetHere ? 'pb-2 pt-16' : 'py-16'}`}>{historyTab === 'COMPLETED' ? 'No completed reminders.' : 'No reminders.'}</p>
+          ) : (
+            displayEvents.map((evt) => (
+              <AppleAgendaItem
+                key={evt.id}
+                evt={evt}
+                showDateBadge={historyTab !== 'SELECTED'}
+                onToggleComplete={handleToggleComplete}
+                onDelete={handleDeleteEvent}
+              />
+            ))
+          )}
+          {canSetHere && (
+            <button
+              type="button"
+              onClick={() => handleOpenModal(historyTab === 'SELECTED' ? selectedDateStr : todayStr)}
+              className="mx-auto flex h-[34px] items-center gap-1.5 rounded-[10px] border border-slate-200 bg-white px-3.5 text-[13px] font-semibold text-[#007aff] hover:bg-slate-100 cursor-pointer"
+            >
+              <Plus size={16} />
+              Set Reminder
+            </button>
+          )}
+        </div>
+      </section>
 
       {/* New reminder, in the style of the calendar and the clock */}
       {isModalOpen && (

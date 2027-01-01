@@ -21,12 +21,13 @@ import { NavigateFunction } from 'react-router-dom';
 import { visaTypeLabel } from '../../config/constants';
 import { Lead, LeadActivity } from '../../types';
 import { formatIndianDate, formatIndianDateTime } from '../../utils/dateTimeUtils';
-import { formatCurrencyDisplay, isAcademicScore, formatAcademicScore } from '../../utils/formatUtils';
+import { formatCurrencyDisplay, isAcademicScore, formatAcademicScore, ageText } from '../../utils/formatUtils';
 import { Search, X, FileText, Upload, Eye, Trash2 } from 'lucide-react';
 import DotsLoader from '../common/DotsLoader';
 import DocumentTypeSelect from '../common/DocumentTypeSelect';
 import LeadCallLogsTab from '../calls/LeadCallLogsTab';
 import type { CallTexts } from '../../hooks/useCallTexts';
+import type { LeadDocument, LeadEmail } from '../../hooks/useLeadRecords';
 import callTrackingService from '../../services/callTrackingService';
 
 export interface MobileLeadDetailViewProps {
@@ -74,11 +75,13 @@ export interface MobileLeadDetailViewProps {
   assigningStaff: boolean;
   onUpdateBudget: (newBudget: string) => Promise<void>;
   navigate: NavigateFunction;
-  sentEmails?: Array<{ id: string; from: string; to: string; subject: string; body: string; sentAt: string }>;
-  candidateDocs?: Array<{ id: string; name: string; docType: string; url: string; uploadedAt: string; size?: number }>;
+  sentEmails?: LeadEmail[];
+  candidateDocs?: LeadDocument[];
+  docsState?: 'loading' | 'ready' | 'failed';
+  onRetryDocs?: () => void;
   onUploadDoc?: (e: React.ChangeEvent<HTMLInputElement>) => Promise<void>;
   onDeleteDoc?: (docId: string) => void;
-  onPreviewDoc?: (doc: { id: string; name: string; docType: string; url: string; uploadedAt: string; size?: number }) => void;
+  onPreviewDoc?: (doc: LeadDocument) => void;
   emailTo?: string;
   setEmailTo?: (val: string) => void;
   emailSubject?: string;
@@ -138,6 +141,8 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
   navigate,
   sentEmails = [],
   candidateDocs = [],
+  docsState = 'ready',
+  onRetryDocs,
   onUploadDoc,
   onDeleteDoc,
   onPreviewDoc,
@@ -195,7 +200,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
     { fallback: '22 Nov 2026' }
   );
 
-  const closingDate = closingInfo.closingDateDisplay || '24 Jan 2027';
+  const closingDate = closingInfo.closingDateDisplay;
 
   // Budget prompt
   const handleBudgetClick = async () => {
@@ -303,9 +308,9 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
         {/* Chevron Stages Pipeline */}
         <div className="stages">
           {STAGES.map((s, i) => {
-            const isDone = i < curStageIndex && curStageIndex < 7;
+            const isDone = i < curStageIndex && STAGES[curStageIndex]?.key !== 'LOST';
             const isCur = i === curStageIndex;
-            const isLostCur = i === 7 && isCur;
+            const isLostCur = isCur && s.key === 'LOST';
             const className = `st ${isDone ? 'done' : ''} ${isCur ? 'cur' : ''} ${isLostCur ? 'lost cur' : ''}`.trim();
             return (
               <button
@@ -545,7 +550,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
           {lead.age && (
             <div className="f">
               <span className="l">Age</span>
-              <span className="v">{lead.age} yrs</span>
+              <span className="v">{ageText(lead.age)}</span>
             </div>
           )}
         </section>
@@ -927,12 +932,7 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
             type="file"
             className="hidden"
             style={{ display: 'none' }}
-            onChange={async (e) => {
-              if (onUploadDoc) {
-                await onUploadDoc(e);
-                showToast('Document uploaded');
-              }
-            }}
+            onChange={onUploadDoc}
           />
           {/* Header Row: Document Type input on left, Upload Document button on right */}
           <div style={{ padding: '16px 18px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
@@ -983,7 +983,20 @@ export const MobileLeadDetailView: React.FC<MobileLeadDetailViewProps> = ({
           )}
 
           {/* Document Content Area */}
-          {candidateDocs.length === 0 ? (
+          {candidateDocs.length === 0 && docsState !== 'ready' ? (
+            <p style={{ margin: 0, padding: '48px 20px', textAlign: 'center', fontSize: 13, color: 'var(--muted)' }}>
+              {docsState === 'loading' ? (
+                'Loading…'
+              ) : (
+                <>
+                  Could not load the documents.{' '}
+                  <button type="button" onClick={onRetryDocs} style={{ color: 'var(--primary)', fontWeight: 600 }}>
+                    Try again
+                  </button>
+                </>
+              )}
+            </p>
+          ) : candidateDocs.length === 0 ? (
             <div style={{ padding: '48px 20px', textAlign: 'center' }}>
               <h4 style={{ margin: '0 0 6px', fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>
                 No Documents Uploaded

@@ -947,35 +947,23 @@
 .crm-t .sr input:focus { box-shadow: 0 0 0 2px var(--blue) inset; background: #fff; }
 .crm-t .gl { overflow: auto; flex: 1; }
 .crm-t .sec {
-  padding: 10px 16px 6px;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  display: flex;
-  justify-content: space-between;
-  background: #fafbfc;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  padding: 16px 16px 6px;
+  font-size: 14px;
+  font-weight: 600;
 }
-.crm-t .sec:first-child { border-top: 0; }
 .crm-t .cv {
   display: flex;
   gap: 12px;
   align-items: center;
   padding: 10px 16px;
   cursor: pointer;
-  border-left: 3px solid transparent;
   width: 100%;
-  border-top: 0;
-  border-right: 0;
-  border-bottom: 0;
+  border: 0;
   background: none;
   text-align: left;
 }
 .crm-t .cv:hover { background: var(--hover); }
-.crm-t .cv.on { background: var(--blue-soft); border-left-color: var(--blue); }
+.crm-t .cv.on { background: var(--hover); }
 .crm-t .av {
   width: 40px;
   height: 40px;
@@ -1031,7 +1019,8 @@
 .crm-t .mh b { display: block; font-size: 15px; font-weight: 700; }
 .crm-t .mh small { color: var(--muted); font-size: 12.5px; }
 .crm-t .back { display: none; border: 0; background: none; font-size: 24px; width: 32px; height: 32px; border-radius: 50%; line-height: 1; }
-.crm-t .ms { flex: 1; overflow: auto; padding: 16px 20px; background: #fafbfc; }
+.crm-t .ms { flex: 1; overflow: auto; padding: 16px 20px; }
+.crm-t .ms:has(> .em) { display: grid; }
 .crm-t .day { text-align: center; margin: 8px 0 12px; }
 .crm-t .day span { font-size: 12px; color: var(--muted); background: #e9ebee; border-radius: 10px; padding: 2px 10px; }
 .crm-t .m { display: flex; flex-direction: column; align-items: flex-start; margin-top: 2px; max-width: 72%; }
@@ -1039,8 +1028,8 @@
 .crm-t .m.first { margin-top: 10px; }
 .crm-t .nm { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 2px 4px; }
 .crm-t .bb {
-  background: #fff;
-  border: 1px solid var(--line);
+  background: var(--bubble);
+  border: 1px solid transparent;
   border-radius: 14px;
   padding: 7px 12px;
   white-space: pre-wrap;
@@ -1069,7 +1058,7 @@
   stroke-linejoin: round;
 }
 .crm-t .em b { display: block; color: var(--text); font-size: 15px; }
-.crm-t .cp { display: flex; align-items: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--card); }
+.crm-t .cp { display: flex; align-items: flex-end; gap: 8px; padding: 10px 16px 14px; background: var(--card); }
 .crm-t .ib {
   width: 38px;
   height: 38px;
@@ -1095,18 +1084,37 @@
 .crm-t textarea {
   flex: 1;
   resize: none;
-  border: 0;
-  border-radius: 19px;
-  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--card);
   padding: 9px 14px;
   font: inherit;
   color: var(--text);
   outline: 0;
   max-height: 120px;
-  min-height: 38px;
+  min-height: 40px;
   line-height: 1.35;
 }
-.crm-t textarea:focus { box-shadow: 0 0 0 2px var(--blue) inset; background: #fff; }
+.crm-t textarea:focus { border-color: var(--muted) !important; box-shadow: none !important; outline: 0 !important; background: #fff; }
+
+/* Computers: the chat is the page itself, as on Instagram: no box around it, only a line beside the names.
+   50px is the height of the header above it */
+@media (min-width: 768px) {
+  .crm-t { padding: 0; background: var(--card); }
+  .crm-t .app {
+    grid-template-columns: clamp(260px, 28%, 380px) minmax(0, 1fr);
+    height: calc(100vh - 50px);
+    max-width: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .crm-t .side h2 { padding: 20px 20px 4px; font-size: 24px; line-height: 30px; }
+  .crm-t .sec { padding: 16px 20px 6px; }
+  .crm-t .cv { padding: 10px 20px; }
+  .crm-t .mh { padding: 12px 20px; }
+  .crm-t .cp { padding: 10px 20px 18px; }
+  .crm-t .m { max-width: min(72%, 600px); }
+}
 
 /* Only hide mobile bottom navigation bar when chat conversation is open on mobile */
 @media (max-width: 767px) {
@@ -1124,7 +1132,9 @@ aside nav {
 
 @media (max-width: 760px) {
   .crm-t { padding: 0; height: 100%; }
-  .crm-t .app { grid-template-columns: 1fr; height: calc(100vh - 120px); height: calc(100dvh - 120px); border-radius: 0; border-left: 0; border-right: 0; }
+  .crm-t .app { grid-template-columns: 1fr; height: calc(100vh - 120px); height: calc(100dvh - 120px); border-radius: 0; border: 0; }
+  .crm-t .side { border-right: 0; }
+  .crm-t .cv.on { background: none; }
   .crm-t .main { display: none; }
   .crm-t .app.open {
     position: fixed;

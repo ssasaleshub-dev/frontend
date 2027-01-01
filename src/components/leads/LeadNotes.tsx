@@ -8,8 +8,8 @@ import { isFormNote, type RemarkEntry } from '../../utils/remarks';
 
 const CALL_TAG = /^\[call outcome:\s*([^\]]+)\]\s*/i;
 
-/** What was said in a recorded call. Long calls are folded. Can be corrected and deleted. */
-function CallNote({ call, onSave, onRemove }: { call: CallText; onSave: CallTexts['save']; onRemove: CallTexts['remove'] }) {
+/** What was said in a recorded call. Long calls are folded. Can be corrected and deleted where the page gives a way to save that. */
+export function CallNote({ call, onSave, onRemove }: { call: CallText; onSave?: CallTexts['save']; onRemove?: CallTexts['remove'] }) {
   const { showConfirm } = useAlert();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
@@ -19,7 +19,7 @@ function CallNote({ call, onSave, onRemove }: { call: CallText; onSave: CallText
 
   const save = async () => {
     const written = (draft || '').trim();
-    if (!written) return;
+    if (!written || !onSave) return;
     setBusy(true);
     const ok = written === text || (await onSave(call.callId, written));
     setBusy(false);
@@ -27,6 +27,7 @@ function CallNote({ call, onSave, onRemove }: { call: CallText; onSave: CallText
     if (ok) setDraft(null);
   };
   const remove = async () => {
+    if (!onRemove) return;
     const confirmed = await showConfirm({
       title: 'Delete Text',
       message: 'Delete the text of this call? The recording stays.',
@@ -47,7 +48,7 @@ function CallNote({ call, onSave, onRemove }: { call: CallText; onSave: CallText
         <div className="min-w-0 flex-1 text-[13px] text-slate-600">
           Call: <span className="font-semibold text-slate-800">What was said</span>
         </div>
-        {draft === null && (
+        {draft === null && onSave && onRemove && (
           <>
             <button
               type="button"

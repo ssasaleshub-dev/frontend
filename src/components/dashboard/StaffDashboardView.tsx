@@ -15,6 +15,7 @@ import { LEAD_STATUSES } from '../../config/constants';
 import { encryptLeadId } from '../../utils/leadIdCrypto';
 import { leadNo } from '../../utils/leadNumber';
 import { formatIndianDate } from '../../utils/dateTimeUtils';
+import { ageText } from '../../utils/formatUtils';
 import StaffTodayPanel from './StaffTodayPanel';
 import StatusLists from './StatusLists';
 
@@ -214,7 +215,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
 
           {lead.educationalQualification && (
             <p className="text-[11px] text-slate-500 mt-1 truncate">
-              🎓 {lead.educationalQualification} {lead.age ? `(${lead.age} yrs)` : ''}
+              🎓 {lead.educationalQualification} {lead.age ? `(${ageText(lead.age)})` : ''}
             </p>
           )}
         </div>
@@ -509,7 +510,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                       {/* Qualification */}
                       <td className="py-3.5 px-4">
                         <div className="font-medium text-slate-800">{lead.educationalQualification || '—'}</div>
-                        {lead.age && <div className="text-[11px] text-slate-400">{lead.age} yrs</div>}
+                        {lead.age && <div className="text-[11px] text-slate-400">{ageText(lead.age)}</div>}
                       </td>
 
                       {/* Stage (Click to update) */}

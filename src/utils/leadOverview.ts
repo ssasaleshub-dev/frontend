@@ -15,10 +15,17 @@ export interface NextActivity {
   person: string;
 }
 
+/** A reminder set on the lead. An older server does not send its id. */
+export interface LeadReminder extends NextActivity {
+  id?: string;
+  text: string | null;
+  done: boolean;
+}
+
 /** One lead with everything the marketing team's lead page shows, as the server sends it. */
 export interface LeadOverview {
   lead: Lead;
-  reminders: (NextActivity & { text: string | null; done: boolean })[];
+  reminders: LeadReminder[];
   followUps: FollowUp[];
   history: HistoryLine[]; // newest first
 }

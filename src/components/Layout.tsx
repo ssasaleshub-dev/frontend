@@ -732,6 +732,8 @@ export default function Layout() {
             ? 'p-0 bg-[#f4f5f7] max-w-full'
             : currentPath.startsWith('/chat')
               ? 'p-0 max-w-full pb-0 md:pb-0 bg-[#f4f5f7]'
+              : currentPath.startsWith('/calendar')
+                ? 'p-0 max-w-full'
               : currentPath.startsWith('/sheet')
                 ? 'p-0 max-w-full'
               : currentPath === '/admin-leads'
