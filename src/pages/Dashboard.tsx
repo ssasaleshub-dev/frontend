@@ -24,6 +24,7 @@ import {
 } from '../config/constants';
 import {
   isAdmin as checkIsAdmin,
+  isMarketing,
   filterLeadsByUserRole,
 } from '../utils/rbac';
 import { useAuth } from '../context/AuthContext';
@@ -38,7 +39,9 @@ export default function Dashboard() {
   const { user: currentUser } = useAuth();
   const { showAlert } = useAlert();
 
-  const isAdmin = checkIsAdmin(currentUser);
+  // The marketing team has the same home page as the admins; its numbers all come from the leads
+  const marketing = isMarketing(currentUser);
+  const isAdmin = checkIsAdmin(currentUser) || marketing;
 
   const [allLeads, setAllLeads] = useState<Lead[]>([]);
   // The newest leads, shown while the rest is still downloading
@@ -94,7 +97,7 @@ export default function Dashboard() {
     }
     try {
       const download = Promise.allSettled([
-        crmService.getLeadAnalytics(filterToUse),
+        marketing ? null : crmService.getLeadAnalytics(filterToUse),
         // Always every program (the tabs show a total for each); the chosen program is picked out below.
         // The first page shows at once and the rest is added when it arrives.
         crmService.getDetailedLeads(undefined, (firstPage) => {
@@ -128,7 +131,7 @@ export default function Dashboard() {
     } finally {
       setLoading(false);
     }
-  }, [deskFilter, isAdmin]);
+  }, [deskFilter, isAdmin, marketing]);
 
   // Synchronize desk filter when user role or URL param changes
   useEffect(() => {

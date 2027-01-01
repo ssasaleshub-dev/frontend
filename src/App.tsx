@@ -14,6 +14,7 @@ import ReminderAlertModal from './components/ReminderAlertModal';
 import FestivalWish from './components/wish/FestivalWish';
 import { useAuth } from './context/AuthContext';
 import { isAdmin as checkIsAdmin, isMarketing } from './utils/rbac';
+import { PLATFORMS } from './config/constants';
 import { GOOGLE_BACK } from './services/api/integrationsService';
 import { loadUserSettings, saveUserSetting, stopUserSettingsSync, userSettingsLoaded } from './services/userSettings';
 import { applyServerAppearance, hasLocalAppearance, persistAppearance, resetAppearanceLocal } from './theme/appTheme';
@@ -75,13 +76,30 @@ function CampaignsRoute() {
 }
 
 /** The marketing team opens only its own pages; any other address leads to its Leads page, and the end of the Google sign-in to the lead where it began. */
-const MARKETING_PAGES = /^\/(leads\/[^/]+|admin-leads|board|campaigns|weekly-report|calendar|chat|profile|attendance\/verify)(\/|$)/;
+const MARKETING_PAGES = /^\/(|leads|admin-leads|board|campaigns|weekly-report|calendar|chat|profile|attendance\/verify)(\/|$)/;
 
 function Home() {
   const { user } = useAuth();
   const { pathname } = useLocation();
   if (!isMarketing(user) || MARKETING_PAGES.test(pathname)) return <Layout />;
   return <Navigate to={(pathname === '/integrations' && sessionStorage.getItem(GOOGLE_BACK)) || '/admin-leads'} replace />;
+}
+
+/** The links to the leads on the home page: the marketing team comes to its own Leads page, which starts with the stage, program or platform that was pressed. */
+function LeadsRoute() {
+  const { user } = useAuth();
+  const { search } = useLocation();
+  if (!isMarketing(user)) return <Leads />;
+  const asked = new URLSearchParams(search);
+  const desk = asked.get('desk') || '';
+  const platform = PLATFORMS[asked.get('source') || '']?.label.toLowerCase();
+  const filters = {
+    stage: asked.get('status') || 'ALL',
+    program: ['WORK_VISA', 'STUDY_VISA'].includes(desk) ? desk : 'ALL',
+    more: platform ? { platform } : {},
+  };
+  sessionStorage.setItem(`ssa_leads_search:${user?.login || ''}`, JSON.stringify({ filters }));
+  return <Navigate to="/admin-leads" replace />;
 }
 
 /** One lead: the marketing team has its own page; everybody else works on the usual one. */
@@ -473,7 +491,7 @@ export default function App() {
               }
             >
               <Route index element={<Dashboard />} />
-              <Route path="leads" element={<Leads />} />
+              <Route path="leads" element={<LeadsRoute />} />
               <Route path="board" element={<Board />} />
               <Route path="sheet" element={<LeadsSheet />} />
               <Route

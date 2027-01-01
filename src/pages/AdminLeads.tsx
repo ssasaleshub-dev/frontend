@@ -30,6 +30,7 @@ import { followUpWhen, type FollowUp } from '../utils/followUps';
 import { STAGE_STEPS, activityTitle, activityWhen, isOverdue, moreAbout, plainComment, stageStep, type NextActivity } from '../utils/leadOverview';
 import CreateLead from '../components/leads/CreateLead';
 import LeadViewTabs from '../components/leads/LeadViewTabs';
+import PhoneLeads from '../components/leads/PhoneLeads';
 import { SkeletonBlock, SkeletonCircle } from '../components/common/SkeletonLoader';
 import LeadSearchPanel, { NO_FILTERS, type LeadFilters } from '../components/leads/LeadSearchPanel';
 import { availableFields, matchesExtra } from '../utils/leadFilterFields';
@@ -42,6 +43,7 @@ import { findStaff, toLeadPeople, toStaffList, type StaffPerson } from '../utils
 import { isMarketing } from '../utils/rbac';
 
 const PAGE = 40;
+const PHONE = '(max-width: 767px)';
 const WAITING_ROWS = [85, 70, 92, 65, 80, 75, 90, 60]; // while the leads are read: how wide the line of each grey row is, in %
 const COLS_KEY = 'ssa_admin_leads_cols_v2';
 const OLD_COLS_KEY = 'ssa_admin_leads_cols_v1'; // from before the follow-up columns
@@ -203,6 +205,7 @@ export default function AdminLeads() {
   const { user } = useAuth();
   const viewOnly = isMarketing(user); // the marketing team adds leads here, and changes them on their own page
   const columns: readonly { key: ColKey; label: string }[] = viewOnly ? MARKETING_COLUMNS : COLUMNS;
+  const [phone, setPhone] = useState(() => window.matchMedia(PHONE).matches);
   const usualCols = viewOnly ? MARKETING_COLS : DEFAULT_COLS;
   const colsKey = viewOnly ? MARKETING_COLS_KEY : COLS_KEY;
   const usualWidths = viewOnly ? MARKETING_WIDTHS : DEFAULT_WIDTHS;
@@ -256,6 +259,13 @@ export default function AdminLeads() {
       /* not remembered, still works */
     }
   }, [searchKey, filters, sort]);
+
+  useEffect(() => {
+    const narrow = window.matchMedia(PHONE);
+    const change = () => setPhone(narrow.matches);
+    narrow.addEventListener('change', change);
+    return () => narrow.removeEventListener('change', change);
+  }, []);
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setRefreshing(true);
@@ -520,7 +530,7 @@ export default function AdminLeads() {
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [shown, filtered.length]);
+  }, [shown, filtered.length, phone]);
 
   const visible = filtered.slice(0, shown);
 
@@ -935,19 +945,102 @@ export default function AdminLeads() {
     }
   };
 
+  const monthSheet = showMonths && (
+    <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 sm:items-center" onClick={() => setShowMonths(false)}>
+      <div className="max-h-[85vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 sm:max-w-md sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-[18px] font-semibold text-slate-900">Export by month</h2>
+        <p className="mt-1 text-[13px] text-slate-500">Download one file for each month, or everything in one file.</p>
+        <div className="mt-3 divide-y divide-slate-100">
+            {viewOnly && phone && filtered.length > 0 && (
+              <div className="flex h-12 items-center justify-between text-[14px] text-slate-900">
+                <span>
+                  Shown now <span className="text-slate-400">· {filtered.length} leads</span>
+                </span>
+                <button type="button" onClick={exportCsv} className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#007aff] cursor-pointer">
+                  <Download size={14} /> Download
+                </button>
+              </div>
+            )}
+          {months.map(([k, n]) => (
+            <div key={k} className="flex h-12 items-center justify-between text-[14px] text-slate-900">
+              <span>
+                {monthLabel(k)} <span className="text-slate-400">· {n} leads</span>
+              </span>
+              <button type="button" onClick={() => exportMonth(k)} className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#007aff] cursor-pointer">
+                <Download size={14} /> Download
+              </button>
+            </div>
+          ))}
+          {months.length === 0 && <p className="py-4 text-[13px] text-slate-400">No leads yet.</p>}
+        </div>
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" onClick={() => setShowMonths(false)} className="h-11 rounded-xl px-4 text-[14px] font-semibold text-slate-600 cursor-pointer">
+            Close
+          </button>
+          <button type="button" onClick={() => downloadCsv(leads, 'leads-all-months.csv')} className="h-11 rounded-xl bg-[#007aff] px-5 text-[14px] font-semibold text-white cursor-pointer">
+            All months in one file
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const toastLine = toast && (
+    <div className="fixed bottom-24 left-1/2 z-[90] -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2 text-[13px] text-white shadow-lg">
+      {toast}
+    </div>
+  );
+
+  const searchFields = {
+    filters,
+    onChange: patchFilters,
+    staff: responsible,
+    programs,
+    sources: [...LEAD_SOURCES],
+    campaigns,
+    months: months.map(([k, n]) => ({ value: k, label: `${monthLabel(k)} (${n})` })),
+    extra: extraFields,
+    count: loading ? undefined : filtered.length,
+  };
+  const more = shown < filtered.length && <div ref={moreRef} className="h-12 w-full" aria-hidden="true" />;
+
+  // A page of its own on phones, not the wide one made narrow
+  if (viewOnly && phone) {
+    return (
+      <>
+        <PhoneLeads
+          leads={visible}
+          found={filtered.length}
+          total={leads.length}
+          stageCounts={stageCounts}
+          stage={stage}
+          onStage={(value) => patchFilters({ stage: value })}
+          workload={workload}
+          owner={owner}
+          onOwner={(login) => patchFilters({ owner: login })}
+          staff={staff}
+          activityOf={activityOf}
+          search={<LeadSearchPanel compact {...searchFields} />}
+          loading={loading}
+          error={error}
+          onRetry={() => load()}
+          onReset={() => setFilters(NO_FILTERS)}
+          onOpen={open}
+          onExport={() => setShowMonths(true)}
+          onCreated={() => load(true)}
+          more={more}
+        />
+        {monthSheet}
+        {toastLine}
+      </>
+    );
+  }
+
   return (
     <div className="space-y-3 pb-24">
       {/* Search and every filter, in one box */}
       <LeadSearchPanel
-        filters={filters}
-        onChange={patchFilters}
-        staff={responsible}
-        programs={programs}
-        sources={[...LEAD_SOURCES]}
-        campaigns={campaigns}
-        months={months.map(([k, n]) => ({ value: k, label: `${monthLabel(k)} (${n})` }))}
-        extra={extraFields}
-        count={loading ? undefined : filtered.length}
+        {...searchFields}
         before={
           viewOnly && <CreateLead onSaved={() => load(true)} />
         }
@@ -1177,7 +1270,7 @@ export default function AdminLeads() {
         </table>
       </div>
 
-      {/* Phones: one simple card per lead */}
+      {/* Phones: one simple card per lead (the marketing team has PhoneLeads) */}
       <div className="divide-y divide-slate-100 md:hidden">
         {loading &&
           WAITING_ROWS.map((w) => (
@@ -1208,10 +1301,6 @@ export default function AdminLeads() {
                 {wait >= 60 && <span className={`ml-2 font-semibold ${wait >= 240 ? 'text-red-600' : 'text-amber-600'}`}>Waiting {waitText(wait)}</span>}
               </p>
               {l.campaignName && <p className="mt-0.5 truncate text-[12px] text-slate-400">{l.campaignName}</p>}
-              {viewOnly && activityOf(l) && (
-                <p className={`mt-1 text-[13px] ${isOverdue(activityOf(l)!) ? 'text-red-600' : 'text-slate-800'}`}>Next: {activityText(l)}</p>
-              )}
-              {viewOnly && moreAbout(l).length > 0 && <p className="mt-1 line-clamp-2 text-[13px] text-slate-700">{moreAbout(l).join(' · ')}</p>}
               {note && <p className="mt-1 line-clamp-2 text-[13px] text-slate-600">{note}</p>}
               <div className="mt-2 flex items-center gap-2">
                 <span className="text-[12px] text-slate-500">Responsible</span>
@@ -1230,7 +1319,7 @@ export default function AdminLeads() {
       </div>
 
       {!loading && filtered.length === 0 && <p className="py-12 text-center text-[14px] text-slate-400">No leads match</p>}
-      {shown < filtered.length && <div ref={moreRef} className="h-12 w-full" aria-hidden="true" />}
+      {more}
 
       {/* Bar that appears when leads are ticked */}
       {selected.size > 0 && (
@@ -1280,41 +1369,8 @@ export default function AdminLeads() {
         </div>
       )}
 
-      {showMonths && (
-        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 sm:items-center" onClick={() => setShowMonths(false)}>
-          <div className="max-h-[85vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 sm:max-w-md sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
-            <h2 className="text-[18px] font-semibold text-slate-900">Export by month</h2>
-            <p className="mt-1 text-[13px] text-slate-500">Download one file for each month, or everything in one file.</p>
-            <div className="mt-3 divide-y divide-slate-100">
-              {months.map(([k, n]) => (
-                <div key={k} className="flex h-12 items-center justify-between text-[14px] text-slate-900">
-                  <span>
-                    {monthLabel(k)} <span className="text-slate-400">· {n} leads</span>
-                  </span>
-                  <button type="button" onClick={() => exportMonth(k)} className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#007aff] cursor-pointer">
-                    <Download size={14} /> Download
-                  </button>
-                </div>
-              ))}
-              {months.length === 0 && <p className="py-4 text-[13px] text-slate-400">No leads yet.</p>}
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setShowMonths(false)} className="h-11 rounded-xl px-4 text-[14px] font-semibold text-slate-600 cursor-pointer">
-                Close
-              </button>
-              <button type="button" onClick={() => downloadCsv(leads, 'leads-all-months.csv')} className="h-11 rounded-xl bg-[#007aff] px-5 text-[14px] font-semibold text-white cursor-pointer">
-                All months in one file
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {toast && (
-        <div className="fixed bottom-24 left-1/2 z-[90] -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2 text-[13px] text-white shadow-lg">
-          {toast}
-        </div>
-      )}
+      {monthSheet}
+      {toastLine}
     </div>
   );
 }

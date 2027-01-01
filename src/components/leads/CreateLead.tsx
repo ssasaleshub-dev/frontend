@@ -11,8 +11,8 @@ import NewLeadForm from './NewLeadForm';
 
 const GREEN = 'inline-flex h-10 items-center bg-[#1b8a3c] text-[14px] font-semibold text-white hover:brightness-110 cursor-pointer';
 
-/** The Create button of the marketing team's lead pages. Its arrow opens the form with a program already chosen. */
-export default function CreateLead({ onSaved }: { onSaved?: () => unknown }) {
+/** The Create button of the marketing team's lead pages. Its arrow opens the form with a program already chosen. On phones it is the round button of the lists (`round`, inside .crm-k). */
+export default function CreateLead({ onSaved, round }: { onSaved?: () => unknown; round?: boolean }) {
   const navigate = useNavigate();
   const [menu, setMenu] = useState(false);
   const [open, setOpen] = useState(false);
@@ -41,7 +41,12 @@ export default function CreateLead({ onSaved }: { onSaved?: () => unknown }) {
   };
 
   return (
-    <div className="relative">
+    <div className={round ? '' : 'relative'}>
+      {round ? (
+        <button type="button" aria-label="New lead" onClick={() => show()} className="fab" style={{ padding: 0, overflow: 'hidden', background: 'none' }}>
+          <img src="/icons/plus-fab.png" alt="" className="h-full w-full object-cover" />
+        </button>
+      ) : (
       <div className="inline-flex">
         <button type="button" onClick={() => show()} className={`${GREEN} gap-1.5 rounded-l-xl pl-3.5 pr-4`}>
           <Plus size={17} strokeWidth={2.6} /> Create
@@ -50,6 +55,7 @@ export default function CreateLead({ onSaved }: { onSaved?: () => unknown }) {
           <ChevronDown size={16} />
         </button>
       </div>
+      )}
 
       {menu && (
         <>

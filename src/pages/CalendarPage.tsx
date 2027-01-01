@@ -482,9 +482,10 @@ export default function CalendarPage() {
   // On a wide screen it is exactly as high as the window (50px is the header) and the reminders scroll by themselves
   return (
     <div className="calendar-page flex min-h-screen flex-col font-sf-display lg:grid lg:h-[calc(100vh-50px)] lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_clamp(330px,26%,400px)]">
-      <section className={`flex min-h-0 flex-col pb-4 md:pb-5 md:pt-5 lg:overflow-y-auto ${marketing ? 'px-3.5 pt-3.5 md:px-5' : 'px-4 pt-[14px] md:px-6'}`}>
+      <section className={`flex min-h-0 flex-col pb-4 md:pb-5 md:pt-5 px-4 pt-[14px] lg:overflow-y-auto ${marketing ? 'md:px-5' : 'md:px-6'}`}>
+        {/* On phones the bottom bar leads to the board and the list, and new leads are added there */}
         {marketing && (
-          <div className="mb-4 space-y-3">
+          <div className="mb-4 hidden space-y-3 md:block">
             <CreateLead />
             <LeadViewTabs />
           </div>

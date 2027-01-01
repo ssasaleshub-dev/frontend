@@ -84,6 +84,8 @@ interface Props {
   extra: AvailableField[];
   /** How many leads fit; left out while they are read */
   count?: number;
+  /** The look on a phone page with the .crm-k frame, which shows the stage and the number itself */
+  compact?: boolean;
 }
 
 const fieldCls =
@@ -97,7 +99,7 @@ const Field: React.FC<{ label: string; wide?: boolean; children: React.ReactNode
 );
 
 /** One search box for all leads; pressing it opens every filter of the page in one panel. */
-const LeadSearchPanel: React.FC<Props> = ({ filters: f, onChange, staff, programs, sources, campaigns, months, extra, count, actions, before }) => {
+const LeadSearchPanel: React.FC<Props> = ({ filters: f, onChange, staff, programs, sources, campaigns, months, extra, count, actions, before, compact }) => {
   const [open, setOpen] = useState(false);
   const [phone, setPhone] = useState(false);
   const [custom, setCustom] = useState(false);
@@ -142,7 +144,7 @@ const LeadSearchPanel: React.FC<Props> = ({ filters: f, onChange, staff, program
     }`,
     { from: '', to: '' }
   );
-  chip(f.stage !== 'ALL', `Stage: ${CANONICAL_LEAD_STATUSES.find((s) => s.value === f.stage)?.label || f.stage}`, { stage: 'ALL' });
+  chip(f.stage !== 'ALL' && !compact, `Stage: ${CANONICAL_LEAD_STATUSES.find((s) => s.value === f.stage)?.label || f.stage}`, { stage: 'ALL' });
   chip(f.source !== 'ALL', `Source: ${f.source}`, { source: 'ALL' });
   chip(f.program !== 'ALL', `Program: ${visaTypeLabel(f.program)}`, { program: 'ALL' });
   chip(f.campaign !== 'ALL', `Source information: ${f.campaign}`, { campaign: 'ALL' });
@@ -267,6 +269,93 @@ const LeadSearchPanel: React.FC<Props> = ({ filters: f, onChange, staff, program
     </div>
   );
 
+  const chipButtons = chips.length > 0 && (
+    <>
+      {chips.map((c) => (
+        <button
+          key={c.label}
+          type="button"
+          aria-label={`Remove filter ${c.label}`}
+          onClick={() => {
+            if ('from' in c.off) setCustom(false);
+            onChange(c.off);
+          }}
+          className="inline-flex h-8 max-w-full shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 text-[12px] font-medium text-slate-700"
+        >
+          <span className="truncate">{c.label}</span>
+          <X size={13} className="!h-[13px] !w-[13px] shrink-0" />
+        </button>
+      ))}
+      <button type="button" onClick={clear} className="h-8 shrink-0 cursor-pointer whitespace-nowrap px-1.5 text-[13px] font-semibold">
+        <span className="text-[#007aff]">Clear all</span>
+      </button>
+    </>
+  );
+
+  // Phones: every filter in a sheet from the bottom
+  const sheet =
+    open &&
+      phone &&
+      createPortal(
+        <div className="fixed inset-0 z-[70] flex items-end bg-black/40" onClick={() => setOpen(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Filters"
+            onClick={(e) => e.stopPropagation()}
+            className="sheet-up flex max-h-[88vh] w-full flex-col rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)]"
+          >
+            <div className="flex shrink-0 items-center justify-between px-4 pb-1 pt-3">
+              <h3 className="text-[17px] font-semibold text-slate-900">Filters</h3>
+              <button type="button" aria-label="Close" onClick={() => setOpen(false)} className="grid h-9 w-9 cursor-pointer place-items-center text-slate-500">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4">{fields}</div>
+            {footer}
+          </div>
+        </div>,
+        document.body
+      );
+
+  if (compact) {
+    return (
+      <>
+        <div className="flex items-center gap-1 pb-1.5 pl-5 pr-3">
+          <label className="sb min-w-0 flex-1">
+            <Search />
+            <input
+              type="text"
+              enterKeyHint="search"
+              aria-label="Search leads"
+              placeholder="Name, phone, city or lead ID"
+              value={f.search}
+              autoComplete="off"
+              onChange={(e) => onChange({ search: e.target.value })}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+              className="show-hint"
+            />
+            {f.search && (
+              <button type="button" aria-label="Clear search" onClick={() => onChange({ search: '' })} className="-mr-2 grid h-9 w-9 shrink-0 place-items-center">
+                <X />
+              </button>
+            )}
+          </label>
+          <button type="button" aria-label={chips.length ? `Filters, ${chips.length} on` : 'Filters'} className={`ib shrink-0 ${chips.length ? 'f' : ''}`} onClick={show}>
+            <SlidersHorizontal />
+            <b></b>
+          </button>
+        </div>
+        {chipButtons && (
+          <div className="flex items-center gap-1.5 overflow-x-auto px-5 pb-1" style={{ scrollbarWidth: 'none' }}>
+            {chipButtons}
+          </div>
+        )}
+        {sheet}
+      </>
+    );
+  }
+
   return (
     <div
       className="space-y-2"
@@ -326,52 +415,9 @@ const LeadSearchPanel: React.FC<Props> = ({ filters: f, onChange, staff, program
       {actions}
       </div>
 
-      {chips.length > 0 && (
-      <div className="flex flex-wrap items-center gap-1.5">
-        {chips.map((c) => (
-          <button
-            key={c.label}
-            type="button"
-            aria-label={`Remove filter ${c.label}`}
-            onClick={() => {
-              if ('from' in c.off) setCustom(false);
-              onChange(c.off);
-            }}
-            className="inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 text-[12px] font-medium text-slate-700"
-          >
-            <span className="truncate">{c.label}</span>
-            <X size={13} className="shrink-0" />
-          </button>
-        ))}
-        <button type="button" onClick={clear} className="h-8 cursor-pointer px-1.5 text-[13px] font-semibold text-[#007aff]">
-          Clear all
-        </button>
-      </div>
-      )}
+      {chipButtons && <div className="flex flex-wrap items-center gap-1.5">{chipButtons}</div>}
 
-      {open &&
-        phone &&
-        createPortal(
-          <div className="fixed inset-0 z-[70] flex items-end bg-black/40" onClick={() => setOpen(false)}>
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Filters"
-              onClick={(e) => e.stopPropagation()}
-              className="sheet-up flex max-h-[88vh] w-full flex-col rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)]"
-            >
-              <div className="flex shrink-0 items-center justify-between px-4 pb-1 pt-3">
-                <h3 className="text-[17px] font-semibold text-slate-900">Filters</h3>
-                <button type="button" aria-label="Close" onClick={() => setOpen(false)} className="grid h-9 w-9 cursor-pointer place-items-center text-slate-500">
-                  <X size={18} />
-                </button>
-              </div>
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4">{fields}</div>
-              {footer}
-            </div>
-          </div>,
-          document.body
-        )}
+      {sheet}
     </div>
   );
 };

@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
+import { NavLink, Outlet, useNavigate, useLocation, useNavigationType } from 'react-router-dom';
 import {
   LayoutDashboard,
   Table2,
@@ -53,6 +53,13 @@ export default function Layout() {
   const { showAlert } = useAlert();
   const navigate = useNavigate();
   const location = useLocation();
+  const navigationType = useNavigationType();
+
+  // A newly opened page starts at its top; going back keeps the place the browser remembers
+  useLayoutEffect(() => {
+    if (navigationType === 'PUSH') window.scrollTo(0, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when another page opens
+  }, [location.pathname]);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -364,6 +371,7 @@ export default function Layout() {
 
   // The marketing team has only these pages
   const marketingNavItems = [
+    { id: 'dashboards', label: 'Dashboards', icon: LayoutDashboard, to: '/', exact: true },
     { id: 'leads', label: 'Leads', icon: ListChecks, to: '/admin-leads', exact: false },
     { id: 'board', label: 'Board', icon: Columns3, to: '/board', exact: false },
     { id: 'campaigns', label: 'Campaigns', icon: BarChart3, to: '/campaigns', exact: false },
@@ -739,7 +747,13 @@ export default function Layout() {
                 ? 'p-0 max-w-full'
               : currentPath.startsWith('/sheet')
                 ? 'p-0 max-w-full'
-              : currentPath === '/admin-leads' || (marketing && currentPath === '/board')
+              : marketing && currentPath === '/admin-leads'
+                ? 'p-0 md:p-5 max-w-full'
+              : currentPath.startsWith('/weekly-report')
+                ? 'p-0 md:p-5 lg:p-6 md:pb-0 max-w-[1440px]'
+              : marketing && currentPath === '/board'
+                ? 'p-0 md:p-5 md:pb-0 max-w-full'
+              : currentPath === '/admin-leads'
                 ? 'p-3.5 sm:p-5 max-w-full pb-20 md:pb-0'
               : currentPath === '/leads'
                 ? 'p-0 md:p-5 lg:p-6 max-w-[1440px] min-[1600px]:max-w-[1800px] min-[2200px]:max-w-[2300px] pb-20 md:pb-0 bg-[#f4f5f7]'

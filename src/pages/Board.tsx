@@ -19,6 +19,8 @@ import FilterDrawer, { DEFAULT_FILTER_FIELDS } from '../components/board/FilterD
 import CreateLead from '../components/leads/CreateLead';
 import LeadViewTabs from '../components/leads/LeadViewTabs';
 import CustomizePanel from '../components/board/CustomizePanel';
+import PhoneBoardTop from '../components/board/PhoneBoardTop';
+import { SkeletonBlock } from '../components/common/SkeletonLoader';
 import {
   BoardPrefs,
   FIELD_BY_KEY,
@@ -58,6 +60,7 @@ export default function Board() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const login = (user as any)?.login || '';
+  const viewOnly = isMarketing(user); // the marketing team looks at the leads and changes nothing
 
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
@@ -87,16 +90,18 @@ export default function Board() {
   prefsRef.current = prefs;
 
   // Phones get a simpler layout: one column at a time, big tap targets, a bottom sheet to move a lead
-  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches);
+  const narrow = viewOnly ? '(max-width: 767px)' : '(max-width: 639px)';
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia(narrow).matches);
+  const phone = isMobile && viewOnly; // the marketing team has its own page top on phones, like on their Leads page
   const [mobileStage, setMobileStage] = useState<string | null>(null);
   const [moveSheetFor, setMoveSheetFor] = useState<string | null>(null);
   const [mobileCount, setMobileCount] = useState(10);
   useEffect(() => {
-    const mq = window.matchMedia('(max-width: 639px)');
+    const mq = window.matchMedia(narrow);
     const onChange = () => setIsMobile(mq.matches);
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
-  }, []);
+  }, [narrow]);
 
   // Reload this person's own settings if the logged-in user changes, or once they arrive from the account
   useEffect(() => {
@@ -134,7 +139,6 @@ export default function Board() {
 
   // Only admins may read the user list (it is where "Assign to" comes from); staff would get a 403
   const canAssign = isAdmin(user as any);
-  const viewOnly = isMarketing(user); // the marketing team looks at the leads and changes nothing
   const support = useSupportStaff();
   const canGive = support.length > 0 && !isSupportStaff(user);
   useEffect(() => {
@@ -487,7 +491,7 @@ export default function Board() {
   };
 
   const board = (
-    <div className="flex gap-3 overflow-x-auto pb-3 snap-x snap-mandatory sm:snap-none">
+    <div className={phone ? 'flex min-h-0 flex-1 snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pt-3' : 'flex gap-3 overflow-x-auto pb-3 snap-x snap-mandatory sm:snap-none'}>
       {visibleStages.map((stage, si) => {
         const items = byStage[stage.status] || [];
         if (collapsed[stage.status]) {
@@ -539,7 +543,11 @@ export default function Board() {
                 </button>
               </span>
             </div>
-            <div className="flex max-h-[calc(100vh-280px)] min-h-[120px] flex-col gap-2 overflow-y-auto px-1 pb-1">
+            <div
+              // Pulling down inside a column scrolls it; only at its top does it refresh the page
+              onTouchStart={(e) => phone && e.currentTarget.scrollTop > 0 && e.stopPropagation()}
+              className={`flex flex-col gap-2 overflow-y-auto px-1 ${phone ? 'min-h-0 flex-1 overscroll-y-contain pb-24' : 'max-h-[calc(100vh-280px)] min-h-[120px] pb-1'}`}
+            >
               {shown.map(renderCard)}
               {items.length === 0 && <p className="px-2 py-6 text-center text-[12px] text-slate-400">No leads</p>}
               {items.length > shown.length && (
@@ -785,6 +793,96 @@ export default function Board() {
     setViewName('');
   };
 
+  const quickTabs = ([
+    ['ALL', 'All'],
+    ['TODAY', 'New today'],
+    ['NEW', 'Not worked yet'],
+    ['UNASSIGNED', 'Unassigned'],
+    ['MINE', 'My leads'],
+  ] as const).filter(([k]) => !(viewOnly && k === 'MINE'));
+
+  const filterDrawer = showFilters && (
+    <FilterDrawer
+      conditions={prefs.conditions}
+      leads={leads}
+      login={viewOnly ? '' : login}
+      fields={prefs.filterFields && prefs.filterFields.length ? prefs.filterFields : DEFAULT_FILTER_FIELDS}
+      savedViews={prefs.savedViews}
+      resultCount={filtered.length}
+      onConditions={(conditions) => updatePrefs({ ...prefs, conditions })}
+      onFields={(filterFields) => updatePrefs({ ...prefs, filterFields })}
+      onSaveView={(name) =>
+        updatePrefs({ ...prefs, savedViews: [...prefs.savedViews, { id: newId('v'), name, conditions: prefs.conditions }] })
+      }
+      onDeleteView={(id) => updatePrefs({ ...prefs, savedViews: prefs.savedViews.filter((x) => x.id !== id) })}
+      onClose={() => setShowFilters(false)}
+    />
+  );
+
+  const customizePanel = showCustomize && (
+    <CustomizePanel prefs={prefs} onChange={updatePrefs} onClose={() => setShowCustomize(false)} originalStageLabel={originalStageLabel} />
+  );
+
+  const toastLine = toast && (
+    <div className="fixed bottom-24 left-1/2 z-[70] -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2 text-[13px] text-white shadow-lg">
+      {toast}
+    </div>
+  );
+
+  if (phone) {
+    const onBoard = prefs.view === 'board';
+    return (
+      // The board fills the screen down to the bottom bar (52px); its columns scroll by themselves
+      <div className="flex flex-col" style={onBoard ? { height: 'calc(100dvh - 52px - env(safe-area-inset-bottom, 0px))', minHeight: 420 } : undefined}>
+        <PhoneBoardTop
+          count={loading ? '' : filtered.length}
+          search={search}
+          onSearch={setSearch}
+          filterCount={filterCount}
+          onFilters={() => setShowFilters(true)}
+          onClearFilters={() => updatePrefs({ ...prefs, conditions: [] })}
+          tabs={quickTabs.map(([key, label]) => ({ key, label, count: quickCounts[key] }))}
+          tab={quick}
+          onTab={(key) => setQuick(key as Quick)}
+          view={onBoard ? 'board' : 'table'}
+          onView={(view) => updatePrefs({ ...prefs, view })}
+          onCustomize={() => setShowCustomize(true)}
+          onExport={exportCsv}
+          note={[
+            updatedAt > 0 && 'Updated ' + new Date(updatedAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }),
+            onBoard && hiddenCount > 0 && `${hiddenCount} leads in hidden stages`,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        >
+          <CreateLead round onSaved={fetchLeads} />
+        </PhoneBoardTop>
+
+        {error && <p role="alert" className="mx-4 mt-3 rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</p>}
+        {loading ? (
+          <div aria-busy="true" aria-label="Loading leads" className="flex gap-3 overflow-hidden px-4 pt-4">
+            {[0, 1].map((c) => (
+              <div key={c} className="w-[290px] max-w-[85vw] shrink-0 space-y-3">
+                <SkeletonBlock dark className="block h-4" width="45%" />
+                {[0, 1, 2].map((i) => (
+                  <SkeletonBlock key={i} dark rounded="rounded-2xl" className="block h-36" width="100%" />
+                ))}
+              </div>
+            ))}
+          </div>
+        ) : onBoard ? (
+          board
+        ) : (
+          <div className="pb-36">{mobileTable}</div>
+        )}
+
+        {filterDrawer}
+        {customizePanel}
+        {toastLine}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       {viewOnly && (
@@ -887,32 +985,10 @@ export default function Board() {
         </button>
       </div>
 
-      {showFilters && (
-        <FilterDrawer
-          conditions={prefs.conditions}
-          leads={leads}
-          login={viewOnly ? '' : login}
-          fields={prefs.filterFields && prefs.filterFields.length ? prefs.filterFields : DEFAULT_FILTER_FIELDS}
-          savedViews={prefs.savedViews}
-          resultCount={filtered.length}
-          onConditions={(conditions) => updatePrefs({ ...prefs, conditions })}
-          onFields={(filterFields) => updatePrefs({ ...prefs, filterFields })}
-          onSaveView={(name) =>
-            updatePrefs({ ...prefs, savedViews: [...prefs.savedViews, { id: newId('v'), name, conditions: prefs.conditions }] })
-          }
-          onDeleteView={(id) => updatePrefs({ ...prefs, savedViews: prefs.savedViews.filter((x) => x.id !== id) })}
-          onClose={() => setShowFilters(false)}
-        />
-      )}
+      {filterDrawer}
 
       <div className="-mx-1 flex gap-2 overflow-x-auto px-1" style={{ scrollbarWidth: 'none' }}>
-        {([
-          ['ALL', 'All'],
-          ['TODAY', 'New today'],
-          ['NEW', 'Not worked yet'],
-          ['UNASSIGNED', 'Unassigned'],
-          ['MINE', 'My leads'],
-        ] as const).filter(([k]) => !(viewOnly && k === 'MINE')).map(([k, label]) => (
+        {quickTabs.map(([k, label]) => (
           <button
             key={k}
             type="button"
@@ -983,15 +1059,9 @@ export default function Board() {
         </div>
       )}
 
-      {showCustomize && (
-        <CustomizePanel prefs={prefs} onChange={updatePrefs} onClose={() => setShowCustomize(false)} originalStageLabel={originalStageLabel} />
-      )}
+      {customizePanel}
 
-      {toast && (
-        <div className="fixed bottom-24 left-1/2 z-[70] -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2 text-[13px] text-white shadow-lg">
-          {toast}
-        </div>
-      )}
+      {toastLine}
     </div>
   );
 }

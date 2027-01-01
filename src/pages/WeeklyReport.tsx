@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Download, X } from 'lucide-react';
 import crmService from '../services/api/crmService';
+import PhoneWeeklyReport from '../components/reports/PhoneWeeklyReport';
 import { useAlert } from '../context/AlertContext';
 import { CANONICAL_LEAD_STATUSES, LEAD_CATEGORIES, visaTypeLabel } from '../config/constants';
 import { lastCallResult } from '../utils/callResult';
@@ -14,6 +15,8 @@ import type { Lead } from '../types';
 
 const BUTTON =
   'inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer';
+
+const PHONE = '(max-width: 767px)';
 
 const monthText = (month: string) =>
   new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -80,6 +83,13 @@ export default function WeeklyReport() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [phone, setPhone] = useState(() => window.matchMedia(PHONE).matches);
+  useEffect(() => {
+    const narrow = window.matchMedia(PHONE);
+    const change = () => setPhone(narrow.matches);
+    narrow.addEventListener('change', change);
+    return () => narrow.removeEventListener('change', change);
+  }, []);
 
   const today = toISTDateKey(Date.now());
   const thisWeek = weekStartOf(today);
@@ -182,25 +192,103 @@ export default function WeeklyReport() {
 
   const fileProgram = program === 'ALL' ? '' : `-${program.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
   const noData = loading || (!!error && leads.length === 0);
+  const downloadWeek = () => download([week], `weekly-report-${week.start}${fileProgram}`);
+  const downloadMonth = () => download(weeks, `weekly-report-${month}${fileProgram}`);
+  const monthOptions = months.map((m) => ({ value: m, label: monthText(m) }));
+  const programOptions = [{ value: 'ALL', label: 'All programs' }, ...LEAD_CATEGORIES.map((c) => ({ value: c.label, label: c.label }))];
+
+  // The leads behind the number that was tapped
+  const pickedSheet = picked && (
+    <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onClick={() => setPicked(null)}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="report-leads-title"
+        className="flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white sm:max-w-lg sm:rounded-3xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+          <div className="min-w-0">
+            <h2 id="report-leads-title" className="text-[17px] font-semibold text-slate-900">
+              {REPORT_COLUMNS.find((c) => c.key === picked.key)?.label} ({pickedLeads.length})
+            </h2>
+            <p className="text-[13px] text-slate-500">
+              {picked.source || 'All sources'} · {shortDay(week.start)} – {shortDay(week.end)}
+            </p>
+          </div>
+          <button type="button" aria-label="Close" onClick={() => setPicked(null)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-600 cursor-pointer">
+            <X size={16} />
+          </button>
+        </div>
+        <ul className="divide-y divide-slate-100 overflow-y-auto px-5 pb-[env(safe-area-inset-bottom)]">
+          {pickedLeads.map((l) => (
+            <li key={String(l.id)} className="flex items-start justify-between gap-3 py-3">
+              <div className="min-w-0">
+                <button
+                  type="button"
+                  onClick={() => navigate(`/leads/${encryptLeadId(l.id as any)}`, { state: leadListState(pickedLeads, true) })}
+                  className="block max-w-full truncate text-left text-[14px] font-semibold text-[#007aff] hover:underline cursor-pointer"
+                >
+                  {l.customerName || 'No name'}
+                </button>
+                <p className="mt-0.5 text-[13px] text-slate-500">{[leadNo(l), l.phoneNumber, l.city].filter(Boolean).join(' · ')}</p>
+                <p className="mt-0.5 text-[13px] text-slate-700">{stageAndCall(l)}</p>
+              </div>
+              <span className="shrink-0 text-[12px] text-slate-500">{visaTypeLabel(l.visaType)}</span>
+            </li>
+          ))}
+          {pickedLeads.length === 0 && <li className="py-8 text-center text-[13px] text-slate-500">No leads now.</li>}
+        </ul>
+      </div>
+    </div>
+  );
+
+  if (phone) {
+    return (
+      <>
+        <PhoneWeeklyReport
+          month={month}
+          months={monthOptions}
+          onMonth={pickMonth}
+          program={program}
+          programs={programOptions}
+          onProgram={setProgram}
+          weeks={weeks.map((w, i) => ({ start: w.start, label: `Week ${i + 1}`, days: `${shortDay(w.start)} – ${shortDay(w.end)}` }))}
+          week={week.start}
+          onWeek={setWeekStart}
+          counting={week.end >= today}
+          rows={report.rows}
+          total={report.total}
+          loading={loading}
+          noData={noData}
+          error={error}
+          exporting={exporting}
+          onDownload={(what) => (what === 'week' ? downloadWeek() : downloadMonth())}
+          onOpen={(key, source) => setPicked({ key, source })}
+        />
+        {pickedSheet}
+      </>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-[1500px] space-y-4 pb-24">
       {/* Month, program and downloads */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex w-full gap-2 md:w-auto">
-          <Select label="Month" value={month} onChange={pickMonth} options={months.map((m) => ({ value: m, label: monthText(m) }))} />
+          <Select label="Month" value={month} onChange={pickMonth} options={monthOptions} />
           <Select
             label="Program"
             value={program}
             onChange={setProgram}
-            options={[{ value: 'ALL', label: 'All programs' }, ...LEAD_CATEGORIES.map((c) => ({ value: c.label, label: c.label }))]}
+            options={programOptions}
           />
         </div>
         <div className="flex w-full gap-2 md:w-auto">
           <button
             type="button"
             disabled={exporting || noData}
-            onClick={() => download([week], `weekly-report-${week.start}${fileProgram}`)}
+            onClick={downloadWeek}
             className={`${BUTTON} flex-1 md:flex-none`}
           >
             <Download size={14} /> Download week
@@ -208,7 +296,7 @@ export default function WeeklyReport() {
           <button
             type="button"
             disabled={exporting || noData}
-            onClick={() => download(weeks, `weekly-report-${month}${fileProgram}`)}
+            onClick={downloadMonth}
             className={`${BUTTON} flex-1 md:flex-none`}
           >
             <Download size={14} /> Download month
@@ -311,51 +399,7 @@ export default function WeeklyReport() {
         </ul>
       </details>
 
-      {/* The leads behind the number that was tapped */}
-      {picked && (
-        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onClick={() => setPicked(null)}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="report-leads-title"
-            className="flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white sm:max-w-lg sm:rounded-3xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
-              <div className="min-w-0">
-                <h2 id="report-leads-title" className="text-[17px] font-semibold text-slate-900">
-                  {REPORT_COLUMNS.find((c) => c.key === picked.key)?.label} ({pickedLeads.length})
-                </h2>
-                <p className="text-[13px] text-slate-500">
-                  {picked.source || 'All sources'} · {shortDay(week.start)} – {shortDay(week.end)}
-                </p>
-              </div>
-              <button type="button" aria-label="Close" onClick={() => setPicked(null)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-600 cursor-pointer">
-                <X size={16} />
-              </button>
-            </div>
-            <ul className="divide-y divide-slate-100 overflow-y-auto px-5 pb-[env(safe-area-inset-bottom)]">
-              {pickedLeads.map((l) => (
-                <li key={String(l.id)} className="flex items-start justify-between gap-3 py-3">
-                  <div className="min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/leads/${encryptLeadId(l.id as any)}`, { state: leadListState(pickedLeads, true) })}
-                      className="block max-w-full truncate text-left text-[14px] font-semibold text-[#007aff] hover:underline cursor-pointer"
-                    >
-                      {l.customerName || 'No name'}
-                    </button>
-                    <p className="mt-0.5 text-[13px] text-slate-500">{[leadNo(l), l.phoneNumber, l.city].filter(Boolean).join(' · ')}</p>
-                    <p className="mt-0.5 text-[13px] text-slate-700">{stageAndCall(l)}</p>
-                  </div>
-                  <span className="shrink-0 text-[12px] text-slate-500">{visaTypeLabel(l.visaType)}</span>
-                </li>
-              ))}
-              {pickedLeads.length === 0 && <li className="py-8 text-center text-[13px] text-slate-500">No leads now.</li>}
-            </ul>
-          </div>
-        </div>
-      )}
+      {pickedSheet}
     </div>
   );
 }

@@ -448,6 +448,8 @@
 }
 .crm-k button { font: inherit; cursor: pointer; color: inherit; }
 .crm-k svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+/* The drawn faces of the staff have no outline */
+.crm-k svg[data-avatar] { stroke: none; }
 .crm-k .top { position: sticky; top: 0; z-index: 5; background: var(--bg); }
 .crm-k .hd { display: flex; align-items: center; padding: 14px 12px 6px 20px; }
 .crm-k .hd h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.4px; }
