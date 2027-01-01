@@ -22,8 +22,10 @@ import TimePicker12Hour from '../components/TimePicker12Hour';
 import DistrictField from '../components/leads/DistrictField';
 import LeadEmailForm from '../components/leads/LeadEmailForm';
 import LeadNotes, { CallNote } from '../components/leads/LeadNotes';
+import LeadQualityPicker from '../components/leads/LeadQualityPicker';
 import { LeadDocumentList, LeadEmailList } from '../components/leads/LeadRecordLists';
 import MeetModal from '../components/leads/MeetModal';
+import PersonPicker from '../components/leads/PersonPicker';
 import StageBar from '../components/leads/StageBar';
 import UserAvatar from '../components/UserAvatar';
 import { formatIndianDate, formatIndianDateTime, formatIndianTime, timeAgo, toISTDateKey } from '../utils/dateTimeUtils';
@@ -32,7 +34,7 @@ import { allFollowUps, followUpTime, followUpWhen } from '../utils/followUps';
 import { decryptLeadId, encryptLeadId } from '../utils/leadIdCrypto';
 import { leadNo } from '../utils/leadNumber';
 import { activityWhen, historyText, isOverdue, reminderLines, stageLabel, type HistoryKind, type HistoryLine, type LeadOverview, type LeadReminder } from '../utils/leadOverview';
-import { LEAD_QUALITIES, qualityOf } from '../utils/leadQuality';
+import { LEAD_QUALITIES, qualityOf, type LeadQuality } from '../utils/leadQuality';
 import { LEAD_SOURCES, leadSourceOf } from '../utils/leadSource';
 import { getAttributionRows, getOriginLabel, humanizeAnswer, parseFormResponses } from '../utils/metaLead';
 import { firstLetter } from '../utils/plainName';
@@ -526,6 +528,31 @@ export default function MarketingLeadDetail() {
     }
   };
 
+  /** Hot, Warm, Cold or no mark: saved with the press, and written into the history as on the staff's page. */
+  const saveQuality = async (next: LeadQuality | null) => {
+    const old = qualityOf(lead) || 'Not set';
+    setSaving(true);
+    try {
+      await crmService.updateLeadQuality(token, next);
+      setLoaded((all) => (all?.token === token && all.data ? { ...all, data: { ...all.data, lead: { ...all.data.lead, leadQuality: next } } } : all));
+      await leadActivityService.logActivity(token, {
+        userName: user?.login || user?.firstName || 'Counselor',
+        userRole: user?.authorities?.[0],
+        actionType: 'DATA_MODIFY',
+        title: 'Lead quality changed',
+        description: `${old} to ${next || 'Not set'}`,
+        fieldChanged: 'leadQuality',
+        oldValue: old,
+        newValue: next || 'Not set',
+      });
+      await refresh();
+    } catch (err: any) {
+      showAlert({ title: 'Lead quality not changed', message: err?.message || 'Could not save. Please try again.', icon: 'error' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   /** Changes a reminder, and shows the page and the calendar as they are after it. */
   const changeReminder = async (change: Promise<unknown>) => {
     setSaving(true);
@@ -548,7 +575,8 @@ export default function MarketingLeadDetail() {
     } else setMoved({ id: r.id!, date: r.date, time: (r.time || '09:00').slice(0, 5), text: r.text || '', login: r.login || '' });
   };
 
-  const assignees = data?.assignees || [];
+  // Only staff and support staff get tasks
+  const assignees: StaffPerson[] = (data?.assignees || []).filter((a) => !a.admin).map((a) => ({ login: a.login, name: a.name, imageUrl: a.imageUrl || findStaff(people, a.login)?.imageUrl, admin: false }));
   const newTask = () => setMoved({ id: '', date: '', time: '09:00', text: '', login: findStaff(assignees, lead.assignedTo)?.login || '' });
   /** Saves the open form. The server tells the person who has to do it. */
   const saveTask = () => {
@@ -590,15 +618,17 @@ export default function MarketingLeadDetail() {
           {r?.owner && <TaskLine label="Task owner">{who(r.owner, 'flex-row-reverse')}</TaskLine>}
           {assignees.length > 0 && (
             <TaskLine label="Assignee">
-              <select aria-label="Assignee" value={moved.login} onChange={(e) => setMoved({ ...moved, login: e.target.value })} className="w-full">
-                {!findStaff(assignees, moved.login) && <option value={moved.login}>{r?.person || 'Choose'}</option>}
-                {assignees.map((a) => (
-                  <option key={a.login} value={a.login}>
-                    {a.name}
-                    {a.admin && ' (Admin)'}
-                  </option>
-                ))}
-              </select>
+              <PersonPicker
+                label="Assignee"
+                // Who has the task now stays in the list
+                staff={moved.login && !findStaff(assignees, moved.login) ? [findStaff(people, moved.login) || { login: moved.login, name: r?.person || moved.login, admin: false }, ...assignees] : assignees}
+                value={moved.login || undefined}
+                placeholder={moved.login ? undefined : 'Choose'}
+                noneLabel={null}
+                disabled={saving}
+                onPick={(login) => setMoved({ ...moved, login })}
+                className="inline-flex h-[34px] w-full min-w-0 items-center gap-2 rounded-[6px] border border-slate-300 bg-white px-2.5 text-[13px] font-semibold text-slate-900 focus:border-blue-500 focus:outline-none cursor-pointer"
+              />
             </TaskLine>
           )}
           <TaskLine label="Deadline">
@@ -724,6 +754,9 @@ export default function MarketingLeadDetail() {
           <span>
             Closing: <b>{closingText || 'Not Set'}</b>
           </span>
+        </div>
+        <div className="px-[20px] pb-3">
+          <LeadQualityPicker value={qualityOf(lead)} onChange={saveQuality} disabled={saving} />
         </div>
         <div className="px-[20px] pb-4">
           <StageBar status={lead.status} />

@@ -30,7 +30,8 @@ export interface LeadReminder extends NextActivity {
 export interface Assignee {
   login: string;
   name: string;
-  admin: boolean;
+  imageUrl?: string | null;
+  admin?: boolean; // an older server also sends the admins
 }
 
 /** One lead with everything the marketing team's lead page shows, as the server sends it. */

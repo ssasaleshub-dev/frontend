@@ -82,7 +82,8 @@ interface Props {
   before?: React.ReactNode;
   /** The other fields that the leads have values for */
   extra: AvailableField[];
-  count: number;
+  /** How many leads fit; left out while they are read */
+  count?: number;
 }
 
 const fieldCls =
@@ -297,7 +298,7 @@ const LeadSearchPanel: React.FC<Props> = ({ filters: f, onChange, staff, program
           className="show-hint h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-40 md:h-10 text-[14px] text-slate-800 focus:outline-none focus:border-blue-500"
         />
         <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center">
-          <span className="pointer-events-none whitespace-nowrap px-1.5 text-[13px] text-slate-500">{count} shown</span>
+          {count !== undefined && <span className="pointer-events-none whitespace-nowrap px-1.5 text-[13px] text-slate-500">{count} shown</span>}
           {f.search && (
             <button type="button" aria-label="Clear search" onClick={() => onChange({ search: '' })} className="grid h-9 w-9 cursor-pointer place-items-center text-slate-400">
               <X size={16} />

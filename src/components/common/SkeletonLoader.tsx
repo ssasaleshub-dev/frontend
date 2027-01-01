@@ -22,10 +22,11 @@ export const SkeletonBlock: React.FC<{
 export const SkeletonCircle: React.FC<{
   size?: number | string;
   className?: string;
-}> = ({ size = 40, className = '' }) => (
+  dark?: boolean;
+}> = ({ size = 40, className = '', dark = false }) => (
   <span
     style={{ width: size, height: size }}
-    className={`crm-skeleton crm-skeleton-circle shrink-0 ${className}`}
+    className={`${dark ? 'crm-skeleton-dark' : 'crm-skeleton'} crm-skeleton-circle shrink-0 ${className}`}
   />
 );
 
