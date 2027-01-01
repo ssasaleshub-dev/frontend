@@ -35,6 +35,9 @@ import { useAlert } from '../context/AlertContext';
 import { format12HourTime, IST_TIMEZONE, toLocalDateString } from '../utils/dateTimeUtils';
 import PickerDialog from '../components/PickerDialog';
 import ReminderForm from '../components/ReminderForm';
+import CreateLead from '../components/leads/CreateLead';
+import LeadViewTabs from '../components/leads/LeadViewTabs';
+import { isMarketing } from '../utils/rbac';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -146,6 +149,7 @@ function DayReminders({ events }: { events: CalendarEvent[] }) {
 
 export default function CalendarPage() {
   const { user } = useAuth();
+  const marketing = isMarketing(user);
   const { showConfirm, showAlert } = useAlert();
   const [currentDate, setCurrentDate] = useState(new Date());
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -478,7 +482,13 @@ export default function CalendarPage() {
   // On a wide screen it is exactly as high as the window (50px is the header) and the reminders scroll by themselves
   return (
     <div className="calendar-page flex min-h-screen flex-col font-sf-display lg:grid lg:h-[calc(100vh-50px)] lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_clamp(330px,26%,400px)]">
-      <section className="flex min-h-0 flex-col px-4 pb-4 pt-[14px] md:px-6 md:pb-5 md:pt-5 lg:overflow-y-auto">
+      <section className={`flex min-h-0 flex-col pb-4 md:pb-5 md:pt-5 lg:overflow-y-auto ${marketing ? 'px-3.5 pt-3.5 md:px-5' : 'px-4 pt-[14px] md:px-6'}`}>
+        {marketing && (
+          <div className="mb-4 space-y-3">
+            <CreateLead />
+            <LeadViewTabs />
+          </div>
+        )}
         <div className="mb-3 flex items-center justify-between md:hidden">
           <h1 className="text-[24px] font-bold leading-[30px] text-slate-900">Calendar</h1>
           {newReminder}

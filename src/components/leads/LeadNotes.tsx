@@ -116,10 +116,10 @@ export function CallNote({ call, onSave, onRemove }: { call: CallText; onSave?: 
   );
 }
 
-/** A lead's notes, newest first, with the texts of its recorded calls between them. What the Meta form filled in by itself is kept apart, folded away. */
+/** A lead's notes, newest first (only to read without onDelete), with the texts of its recorded calls between them. What the Meta form filled in by itself is kept apart, folded away. */
 const LeadNotes: React.FC<{
   notes: RemarkEntry[];
-  onDelete: (index: number) => void;
+  onDelete?: (index: number) => void;
   calls?: CallTexts;
 }> = ({ notes, onDelete, calls: callText }) => {
   const calls = callText?.texts || [];
@@ -159,19 +159,21 @@ const LeadNotes: React.FC<{
                 {text && <div className="text-[14px] leading-snug text-slate-900 whitespace-pre-wrap break-words">{text}</div>}
                 {n.dated && (
                   <div className="mt-1 text-[12px] text-slate-500">
-                    {n.author} · {formatIndianDateTime(n.date)}
+                    {[n.author, formatIndianDateTime(n.date)].filter(Boolean).join(' · ')}
                   </div>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => onDelete(index)}
-                aria-label="Delete note"
-                title="Delete note"
-                className="shrink-0 rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-red-600 cursor-pointer"
-              >
-                <Trash2 size={15} />
-              </button>
+              {onDelete && (
+                <button
+                  type="button"
+                  onClick={() => onDelete(index)}
+                  aria-label="Delete note"
+                  title="Delete note"
+                  className="shrink-0 rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-red-600 cursor-pointer"
+                >
+                  <Trash2 size={15} />
+                </button>
+              )}
             </li>
             </React.Fragment>
           );

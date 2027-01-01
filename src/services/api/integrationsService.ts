@@ -53,6 +53,9 @@ export interface GoogleSheetPreview {
 
 export const DEFAULT_GOOGLE_CLIENT_ID = '644951238009-bgnaql1piqh8if8u80qgrvmo4vf0ko85.apps.googleusercontent.com';
 
+/** The page where the Google sign-in was opened */
+export const GOOGLE_BACK = 'ssa_google_back';
+
 export const integrationsService = {
   /**
    * Check connection status of Google Workspace integration
@@ -168,6 +171,15 @@ export const integrationsService = {
         rawUrl: res.url,
       };
     }
+  },
+
+  /**
+   * Opens the Google sign-in, and remembers the page it was opened from
+   */
+  async connectGoogle(): Promise<void> {
+    const { url } = await this.getGoogleAuthUrl();
+    sessionStorage.setItem(GOOGLE_BACK, window.location.pathname);
+    window.location.href = url;
   },
 
   /**

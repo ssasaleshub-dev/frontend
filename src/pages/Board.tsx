@@ -16,6 +16,8 @@ import PersonPicker from '../components/leads/PersonPicker';
 import { findStaff, toLeadPeople, toStaffList, toStaffPerson, type StaffPerson } from '../utils/staffList';
 import { canGiveToSupport, giveToSupport, supportChoices, supportResult, useSupportStaff } from '../utils/supportStaff';
 import FilterDrawer, { DEFAULT_FILTER_FIELDS } from '../components/board/FilterDrawer';
+import CreateLead from '../components/leads/CreateLead';
+import LeadViewTabs from '../components/leads/LeadViewTabs';
 import CustomizePanel from '../components/board/CustomizePanel';
 import {
   BoardPrefs,
@@ -785,6 +787,12 @@ export default function Board() {
 
   return (
     <div className="space-y-4">
+      {viewOnly && (
+        <div className="space-y-3">
+          <CreateLead onSaved={fetchLeads} />
+          <LeadViewTabs />
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex w-full rounded-xl bg-slate-100 p-1 sm:inline-flex sm:w-auto">
           {([

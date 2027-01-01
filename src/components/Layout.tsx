@@ -375,7 +375,10 @@ export default function Layout() {
 
   // The Campaigns page is for the web only
   const isAndroidApp = Capacitor.isNativePlatform();
-  const navItems = (marketing ? marketingNavItems : allNavItems).filter((item) => !(isAndroidApp && item.id === 'campaigns'));
+  // On the left the marketing team reaches the board and the calendar from the tabs of the Leads page
+  const leadViewIds = ['board', 'calendar'];
+  const sideItems = marketing ? marketingNavItems.filter((item) => !leadViewIds.includes(item.id)) : allNavItems;
+  const navItems = sideItems.filter((item) => !(isAndroidApp && item.id === 'campaigns'));
 
   const HomeNavIcon: React.FC<{ size?: number; className?: string; strokeWidth?: number }> = ({ size = 20, className }) => (
     <img src="/icons/home.png" alt="Home" className={className || ''} style={{ width: size, height: size, objectFit: 'contain' }} />
@@ -402,7 +405,7 @@ export default function Layout() {
     if (currentPath.startsWith('/sheet')) return { title: 'Leads Sheet' };
     if (currentPath.startsWith('/meta-tracking')) return { title: 'Meta Tracking', subtitle: 'Leads and events sent to Meta' };
     if (currentPath.startsWith('/weekly-report')) return { title: 'Weekly Report', subtitle: 'Leads by source, Sunday to Saturday' };
-    if (currentPath.startsWith('/admin-leads')) return { title: 'Leads', subtitle: 'Who is responsible for each lead' };
+    if (currentPath.startsWith('/admin-leads')) return { title: 'Leads', subtitle: marketing ? undefined : 'Who is responsible for each lead' };
     if (currentPath.startsWith('/campaigns')) return { title: 'Campaigns & Ads' };
     if (currentPath.startsWith('/customers')) return { title: 'Contacts' };
     if (currentPath.startsWith('/calendar')) return { title: 'Calendar & Reminders' };
@@ -476,7 +479,7 @@ export default function Layout() {
               const Icon = item.icon;
               const isActive = item.exact
                 ? currentPath === item.to
-                : currentPath.startsWith(item.to);
+                : currentPath.startsWith(item.to) || (marketing && item.id === 'leads' && leadViewIds.some((id) => currentPath === `/${id}`));
 
               return (
                 <NavLink
@@ -736,7 +739,7 @@ export default function Layout() {
                 ? 'p-0 max-w-full'
               : currentPath.startsWith('/sheet')
                 ? 'p-0 max-w-full'
-              : currentPath === '/admin-leads'
+              : currentPath === '/admin-leads' || (marketing && currentPath === '/board')
                 ? 'p-3.5 sm:p-5 max-w-full pb-20 md:pb-0'
               : currentPath === '/leads'
                 ? 'p-0 md:p-5 lg:p-6 max-w-[1440px] min-[1600px]:max-w-[1800px] min-[2200px]:max-w-[2300px] pb-20 md:pb-0 bg-[#f4f5f7]'

@@ -45,7 +45,7 @@ export function notificationEntry(item: NotificationItem): NotificationEntry {
   }
   // The picture already says what it is: no "⏳" or "⚠️" in front of the title
   const plainTitle = title.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '') || title;
-  return { item, kind: type === 'REMINDER' ? 'reminder' : 'other', names: [plainTitle], more: 0, text: message && `· ${short(message)}` };
+  return { item, kind: type === 'REMINDER' || type === 'TASK' ? 'reminder' : 'other', names: [plainTitle], more: 0, text: message && `· ${short(message)}` };
 }
 
 /** 4m, 9h, 2d, then the date; the year only when it is long ago */

@@ -1,6 +1,6 @@
 import axiosClient from './axiosClient';
 
-export type EventType = 'REMINDER' | 'EVENT' | 'CALL' | 'INTERVIEW' | 'FOLLOWUP' | 'HOLIDAY';
+export type EventType = 'REMINDER' | 'EVENT' | 'CALL' | 'INTERVIEW' | 'FOLLOWUP' | 'HOLIDAY' | 'TASK';
 export type EventPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
 export type NotificationType = 'REMINDER' | 'LEAD_ASSIGNED' | 'STATUS_CHANGE' | 'SYSTEM' | 'CALL' | string;
 

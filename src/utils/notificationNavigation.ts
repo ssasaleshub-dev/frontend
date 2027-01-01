@@ -138,6 +138,12 @@ export function resolveNotificationTarget(
     return { path: '/attendance' };
   }
 
+  // A task that the marketing team gave: its reference is the lead and then something of its own
+  if (type === 'TASK') {
+    const taskLeadId = resolveValidLeadId(item.leadId) || resolveValidLeadId(String(item.referenceId || '').split('.')[0]);
+    return { path: taskLeadId ? `/leads/${encryptLeadId(taskLeadId)}` : '/calendar' };
+  }
+
   // 3. Calendar / Reminder / Event notifications (a reminder about a lead opens that lead)
   if (type === 'REMINDER') {
     const reminderLeadId = resolveValidLeadId(item.leadId);

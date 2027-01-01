@@ -77,8 +77,9 @@ interface Props {
   sources: string[];
   campaigns: string[];
   months: Choice[];
-  /** Buttons that sit beside the search box */
+  /** Buttons that sit beside the search box, and what stands before it */
   actions?: React.ReactNode;
+  before?: React.ReactNode;
   /** The other fields that the leads have values for */
   extra: AvailableField[];
   count: number;
@@ -95,7 +96,7 @@ const Field: React.FC<{ label: string; wide?: boolean; children: React.ReactNode
 );
 
 /** One search box for all leads; pressing it opens every filter of the page in one panel. */
-const LeadSearchPanel: React.FC<Props> = ({ filters: f, onChange, staff, programs, sources, campaigns, months, extra, count, actions }) => {
+const LeadSearchPanel: React.FC<Props> = ({ filters: f, onChange, staff, programs, sources, campaigns, months, extra, count, actions, before }) => {
   const [open, setOpen] = useState(false);
   const [phone, setPhone] = useState(false);
   const [custom, setCustom] = useState(false);
@@ -278,6 +279,7 @@ const LeadSearchPanel: React.FC<Props> = ({ filters: f, onChange, staff, program
       {/* A press outside only closes the panel; it must not open the lead under it */}
       {open && !phone && <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />}
       <div className="flex flex-wrap items-center gap-2">
+      {before}
       <div className={`relative w-full md:w-auto md:min-w-[300px] md:flex-1 ${open && !phone ? 'z-20' : ''}`}>
         <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <input

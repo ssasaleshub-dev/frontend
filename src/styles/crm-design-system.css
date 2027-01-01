@@ -2,6 +2,7 @@
  * Enterprise SSA CRM Design System Stylesheet (MNC Standard)
  * Unified scoped tokens and component architectures for:
  * - .crm-page: Candidate Detail Dossier (3-Column Zoho CRM layout)
+ * - .crm-w:    The marketing team's lead page: the look of .crm-page in a layout of its own
  * - .crm-m:    Mobile Leads Directory (Meta / WhatsApp UI)
  * - .crm-p:    Staff Profile & Security Hub (2-Column enterprise profile)
  * - .crm-t:    Team Chat & Direct Messaging (2-Pane sidebar + chat stream)
@@ -11,7 +12,8 @@
 /* ==========================================================================
    1. Candidate Detail Dossier (.crm-page)
    ========================================================================== */
-.crm-page {
+.crm-page,
+.crm-w {
   --bg: #f4f5f7;
   --card: #fff;
   --line: #e3e6ea;
@@ -24,12 +26,14 @@
   --warn: #d98200;
   --wa: #1b8a3c;
   color-scheme: light;
-  background: var(--bg);
   color: var(--text);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   font-size: 13.5px;
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
+}
+.crm-page {
+  background: var(--bg);
   padding: 12px 18px 40px;
   min-height: 100vh;
   overflow-x: hidden;
@@ -38,7 +42,7 @@
 .crm-page * { box-sizing: border-box; }
 :where(.crm-page) button { font: inherit; cursor: pointer; color: inherit; }
 .crm-page .wrap { max-width: 1380px; width: 100%; margin: 0 auto; box-sizing: border-box; }
-.crm-page .crumb {
+:is(.crm-page, .crm-w) .crumb {
   color: var(--primary);
   font-size: 13px;
   margin-bottom: 10px;
@@ -49,10 +53,10 @@
   font-weight: 600;
   cursor: pointer;
 }
-.crm-page .crumb:hover { text-decoration: underline; }
-.crm-page .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
-.crm-page .head { padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
-.crm-page .av {
+:is(.crm-page, .crm-w) .crumb:hover { text-decoration: underline; }
+:is(.crm-page, .crm-w) .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
+:is(.crm-page, .crm-w) .head { padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+:is(.crm-page, .crm-w) .av {
   width: 52px;
   height: 52px;
   border-radius: 50%;
@@ -64,8 +68,8 @@
   font-weight: 700;
   flex-shrink: 0;
 }
-.crm-page .hi { flex: 1; min-width: 220px; }
-.crm-page .hi h1 {
+:is(.crm-page, .crm-w) .hi { flex: 1; min-width: 220px; }
+:is(.crm-page, .crm-w) .hi h1 {
   margin: 0;
   font-size: 20px;
   font-weight: 700;
@@ -77,7 +81,7 @@
   word-break: break-word;
   overflow-wrap: anywhere;
 }
-.crm-page .tag {
+:is(.crm-page, .crm-w) .tag {
   font-size: 12px;
   font-weight: 500;
   padding: 2px 8px;
@@ -89,9 +93,9 @@
   align-items: center;
   line-height: 1.3;
 }
-.crm-page .sub { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
-.crm-page .acts { display: flex; gap: 8px; flex-wrap: wrap; }
-.crm-page .btn {
+:is(.crm-page, .crm-w) .sub { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+:is(.crm-page, .crm-w) .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+:is(.crm-page, .crm-w) .btn {
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--text);
@@ -101,12 +105,12 @@
   font-size: 13px;
   transition: background 0.15s;
 }
-.crm-page .btn:hover { background: var(--bg); }
-.crm-page .btn.p { background: var(--primary); border-color: var(--primary); color: #fff; }
-.crm-page .btn.p:hover { filter: brightness(1.08); }
-.crm-page .btn.g { background: var(--wa); border-color: var(--wa); color: #fff; }
-.crm-page .btn.g:hover { filter: brightness(1.08); }
-.crm-page .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+:is(.crm-page, .crm-w) .btn:hover { background: var(--bg); }
+:is(.crm-page, .crm-w) .btn.p { background: var(--primary); border-color: var(--primary); color: #fff; }
+:is(.crm-page, .crm-w) .btn.p:hover { filter: brightness(1.08); }
+:is(.crm-page, .crm-w) .btn.g { background: var(--wa); border-color: var(--wa); color: #fff; }
+:is(.crm-page, .crm-w) .btn.g:hover { filter: brightness(1.08); }
+:is(.crm-page, .crm-w) .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .crm-page .stages { display: flex; padding: 0 20px 18px; overflow-x: auto; }
 /* .lead-stages: the same bar where it is only shown (components/leads/StageBar.tsx) */
 .lead-stages { --primary: #0866ff; --done: #1b8a3c; --danger: #d93025; display: flex; overflow-x: auto; line-height: 1.4; }
@@ -150,8 +154,8 @@
   }
   .lead-stages .st:first-child { margin-left: 0; clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%); }
 }
-.crm-page .dates { display: flex; justify-content: space-between; padding: 0 20px 8px; font-size: 12px; color: var(--muted); }
-.crm-page .dates b { color: var(--text); font-weight: 600; }
+:is(.crm-page, .crm-w) .dates { display: flex; justify-content: space-between; padding: 0 20px 8px; font-size: 12px; color: var(--muted); }
+:is(.crm-page, .crm-w) .dates b { color: var(--text); font-weight: 600; }
 .crm-page .grid {
   display: grid;
   grid-template-columns: 190px minmax(0, 1fr) 300px;
@@ -269,8 +273,8 @@
   letter-spacing: 0.5px;
   font-weight: 600;
 }
-.crm-page .sec { margin-bottom: 16px; }
-.crm-page .sec > h3 {
+:is(.crm-page, .crm-w) .sec { margin-bottom: 16px; }
+:is(.crm-page, .crm-w) .sec > h3 {
   margin: 0;
   padding: 12px 20px;
   font-size: 15px;
@@ -281,8 +285,8 @@
   align-items: center;
   color: var(--text);
 }
-.crm-page .sec > h3 a,
-.crm-page .sec > h3 button {
+:is(.crm-page, .crm-w) .sec > h3 a,
+:is(.crm-page, .crm-w) .sec > h3 button {
   font-size: 13px;
   font-weight: 600;
   color: var(--primary);
@@ -292,9 +296,9 @@
   padding: 0;
   cursor: pointer;
 }
-.crm-page .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 0 32px; padding: 8px 20px 14px; }
-@media (max-width: 600px) { .crm-page .fields { grid-template-columns: 1fr; } }
-.crm-page .f {
+:is(.crm-page, .crm-w) .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 0 32px; padding: 8px 20px 14px; }
+@media (max-width: 600px) { :is(.crm-page, .crm-w) .fields { grid-template-columns: 1fr; } }
+:is(.crm-page, .crm-w) .f {
   display: grid;
   grid-template-columns: 130px 1fr;
   gap: 8px;
@@ -302,11 +306,12 @@
   border-bottom: 1px dashed var(--line);
   align-items: center;
 }
-.crm-page .f label { color: var(--muted); font-size: 13px; font-weight: 400; }
-.crm-page .f span { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; color: var(--text); }
-.crm-page .f .em { color: var(--muted); font-weight: 400; font-style: italic; font-size: 13px; }
+:is(.crm-page, .crm-w) .f label { color: var(--muted); font-size: 13px; font-weight: 400; }
+.crm-page .f span, .crm-w .f > span { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; color: var(--text); }
+:is(.crm-page, .crm-w) .f .em { color: var(--muted); font-weight: 400; font-style: italic; font-size: 13px; }
 .crm-page .f a,
-.crm-page .f button {
+.crm-page .f button,
+.crm-w .f > span > a {
   color: var(--primary);
   text-decoration: none;
   background: none;
@@ -389,6 +394,12 @@
   cursor: pointer;
   transition: all 0.15s;
 }
+/* Only .crm-w: its tabs, at the foot of the top card */
+.crm-w .tabs { display: flex; overflow-x: auto; scrollbar-width: none; border-top: 1px solid var(--line); padding: 0 8px; }
+.crm-w .tabs::-webkit-scrollbar { display: none; }
+.crm-w .tab { flex: none; padding: 11px 12px 8px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; }
+.crm-w .tab:hover { color: var(--text); }
+.crm-w .tab[aria-selected="true"] { color: var(--primary); border-color: var(--primary); }
 .crm-page .wa button:hover { border-color: var(--wa); background: rgba(37, 162, 68, 0.08); }
 
 

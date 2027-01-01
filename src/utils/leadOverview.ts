@@ -20,6 +20,17 @@ export interface LeadReminder extends NextActivity {
   id?: string;
   text: string | null;
   done: boolean;
+  /** Who has to do it, who set it and when; an older server does not send these. */
+  login?: string;
+  owner?: string;
+  created?: string | null;
+}
+
+/** Somebody who can open the lead, so a task on it can be given to them. */
+export interface Assignee {
+  login: string;
+  name: string;
+  admin: boolean;
 }
 
 /** One lead with everything the marketing team's lead page shows, as the server sends it. */
@@ -28,6 +39,7 @@ export interface LeadOverview {
   reminders: LeadReminder[];
   followUps: FollowUp[];
   history: HistoryLine[]; // newest first
+  assignees?: Assignee[]; // an older server does not know tasks
 }
 
 export interface HistoryLine {
@@ -60,9 +72,12 @@ export const activityWhen = (a: NextActivity): string => followUpWhen({ step: 0,
 
 export const isOverdue = (a: NextActivity): boolean => new Date(`${a.date}T${(a.time || '09:00').slice(0, 5)}:00+05:30`).getTime() < Date.now();
 
-/** "Follow-up 2 with Asha" is "Follow-up 2": the name stands beside it. */
-const shortTitle = (title: string): string => title.replace(/^(Follow-up \d+) with .*$/, '$1');
+/** "Follow-up 2 with Asha" is "Follow-up 2", "Task: Asha" is "Task": the name stands beside it. */
+const shortTitle = (title: string): string => title.replace(/^(Follow-up \d+) with .*$/, '$1').replace(/^Task: .*$/, 'Task');
 export const activityTitle = (a: NextActivity): string => shortTitle(a.title);
+
+/** A task is called by what there is to do, every other reminder by its title with the text under it. */
+export const reminderLines = (r: LeadReminder): [title: string, text: string] => (r.title.startsWith('Task: ') && r.text ? [r.text, ''] : [activityTitle(r), r.text || '']);
 
 /** What people wrote on the lead, with "[Call Outcome: Interested] ok" as "Interested: ok". */
 export const plainComment = (notes?: string | null): string =>
@@ -112,6 +127,7 @@ export function historyText(h: HistoryLine, nameOf: (login: string) => string): 
   if (h.field === 'status' && h.to) return changed('stage', 'Stage changed', stageLabel);
   if ((h.field === 'assignedTo' || h.field === 'responsible' || h.type === 'ASSIGNMENT') && h.to) return changed('person', 'Responsible person changed', nameOf);
   if (h.type === 'LEAD_CAPTURED') return { kind: 'created', title: 'Lead created', text: '' };
+  if (h.field === 'task') return { kind: 'reminder', title: h.title, text: h.text || '' };
   if (h.field === 'notes') return { kind: 'comment', title: 'Comment', text: h.text || '' };
   if (h.title.startsWith('Reminder Scheduled: ')) {
     const set = (h.text || '').match(/^Scheduled on (\d{4}-\d{2}-\d{2}) at (\d{2}:\d{2})\S*(?: - ([\s\S]*))?$/);

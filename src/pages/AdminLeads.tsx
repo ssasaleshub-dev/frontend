@@ -27,6 +27,8 @@ import LeadSupportField from '../components/leads/LeadSupportField';
 import { giveToSupport, supportChoices, supportResult, useSupportStaff } from '../utils/supportStaff';
 import { followUpWhen, type FollowUp } from '../utils/followUps';
 import { STAGE_STEPS, activityTitle, activityWhen, isOverdue, moreAbout, plainComment, stageStep, type NextActivity } from '../utils/leadOverview';
+import CreateLead from '../components/leads/CreateLead';
+import LeadViewTabs from '../components/leads/LeadViewTabs';
 import LeadSearchPanel, { NO_FILTERS, type LeadFilters } from '../components/leads/LeadSearchPanel';
 import { availableFields, matchesExtra } from '../utils/leadFilterFields';
 import { cleanNote } from '../utils/metaLead';
@@ -142,7 +144,7 @@ const csvCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 export default function AdminLeads() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const viewOnly = isMarketing(user); // the marketing team looks at the leads and changes nothing
+  const viewOnly = isMarketing(user); // the marketing team adds leads here, and changes them on their own page
   const columns: readonly { key: ColKey; label: string }[] = viewOnly ? MARKETING_COLUMNS : COLUMNS;
   const usualCols = viewOnly ? MARKETING_COLS : DEFAULT_COLS;
   const colsKey = viewOnly ? MARKETING_COLS_KEY : COLS_KEY;
@@ -866,6 +868,9 @@ export default function AdminLeads() {
         months={months.map(([k, n]) => ({ value: k, label: `${monthLabel(k)} (${n})` }))}
         extra={extraFields}
         count={filtered.length}
+        before={
+          viewOnly && <CreateLead onSaved={() => load(true)} />
+        }
         actions={
           <div className="flex w-full flex-wrap items-center gap-2 md:w-auto">
             <button
@@ -927,6 +932,7 @@ export default function AdminLeads() {
           </div>
         }
       />
+      {viewOnly && <LeadViewTabs />}
 
       {/* Who is carrying how much */}
       {(workload.length > 0 || unassigned > 0) && (

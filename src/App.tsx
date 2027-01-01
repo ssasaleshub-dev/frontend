@@ -14,6 +14,7 @@ import ReminderAlertModal from './components/ReminderAlertModal';
 import FestivalWish from './components/wish/FestivalWish';
 import { useAuth } from './context/AuthContext';
 import { isAdmin as checkIsAdmin, isMarketing } from './utils/rbac';
+import { GOOGLE_BACK } from './services/api/integrationsService';
 import { loadUserSettings, saveUserSetting, stopUserSettingsSync, userSettingsLoaded } from './services/userSettings';
 import { applyServerAppearance, hasLocalAppearance, persistAppearance, resetAppearanceLocal } from './theme/appTheme';
 import { hasLocalPrefs, importPrefs } from './components/board/boardEngine';
@@ -73,13 +74,14 @@ function CampaignsRoute() {
   return Capacitor.isNativePlatform() ? <Navigate to="/" replace /> : <Campaigns />;
 }
 
-/** The marketing team opens only its own pages; any other address leads to its Leads page. */
+/** The marketing team opens only its own pages; any other address leads to its Leads page, and the end of the Google sign-in to the lead where it began. */
 const MARKETING_PAGES = /^\/(leads\/[^/]+|admin-leads|board|campaigns|weekly-report|calendar|chat|profile|attendance\/verify)(\/|$)/;
 
 function Home() {
   const { user } = useAuth();
   const { pathname } = useLocation();
-  return isMarketing(user) && !MARKETING_PAGES.test(pathname) ? <Navigate to="/admin-leads" replace /> : <Layout />;
+  if (!isMarketing(user) || MARKETING_PAGES.test(pathname)) return <Layout />;
+  return <Navigate to={(pathname === '/integrations' && sessionStorage.getItem(GOOGLE_BACK)) || '/admin-leads'} replace />;
 }
 
 /** One lead: the marketing team has its own page; everybody else works on the usual one. */

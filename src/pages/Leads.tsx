@@ -32,8 +32,6 @@ import {
   UserPlus,
   Clock,
   Calendar,
-  Mail,
-  AlertTriangle,
 } from 'lucide-react';
 import IosLeadList, { IosPlatformSquircle } from '../components/leads/IosLeadList';
 import StatusCell from '../components/leads/StatusCell';
@@ -75,15 +73,15 @@ import { Lead, type LeadAnalytics } from '../types';
 import { encryptLeadId } from '../utils/leadIdCrypto';
 import { leadNo, leadNoMatches } from '../utils/leadNumber';
 import { LEAD_SOURCES, leadSourceOf } from '../utils/leadSource';
-import { SALUTATIONS } from '../utils/salutation';
 import { toStaffList, type StaffPerson } from '../utils/staffList';
-import NewLeadExtraFields, { EMPTY_EXTRA, type NewLeadExtra } from '../components/leads/NewLeadExtraFields';
+import NewLeadForm from '../components/leads/NewLeadForm';
+import { useNewLead } from '../hooks/useNewLead';
 import { LEAD_QUALITIES, qualityOf, QUALITY_TEXT, type LeadQuality } from '../utils/leadQuality';
 import { leadListState } from '../utils/leadListState';
 import { formatIndianDateTime, formatIndianDate, formatIndianTime, toISTDateKey } from '../utils/dateTimeUtils';
 import { formatCurrencyDisplay, getLeadSourceLabel } from '../utils/formatUtils';
 import { readFirstLeads, readSavedLeads, saveFirstLeads } from '../services/savedLeads';
-import { addCallResult, buildRemarkEntry, sanitizeRemarkText } from '../utils/remarks';
+import { addCallResult } from '../utils/remarks';
 import { useOwnCallStatuses } from '../services/ownCallStatuses';
 import { CALL_RESULTS, lastCallResult, ownStatusValue, shownCallResult } from '../utils/callResult';
 import { formResponsesFromSheetRow } from '../utils/metaLead';
@@ -894,42 +892,13 @@ export default function Leads() {
 
   const defaultVisaType: string = myCategories[0]?.type || 'WORK_VISA';
 
-  const [newLeadExtra, setNewLeadExtra] = useState<NewLeadExtra>(EMPTY_EXTRA);
-  const [newLeadForm, setNewLeadForm] = useState<{
-    salutation: string;
-    customerName: string;
-    phoneNumber: string;
-    email: string;
-    visaType: string;
-    source: string;
-  }>({
-    salutation: '',
-    customerName: '',
-    phoneNumber: '',
-    email: '',
-    source: '',
-    visaType: defaultVisaType,
+  const newLead = useNewLead(rawLeads, defaultVisaType, async () => {
+    setShowAddModal(false);
+    if (searchParams.get('action') === 'create') {
+      navigate('/leads', { replace: true });
+    }
+    await fetchLeads();
   });
-
-  // Real-time Duplicate Lead Detection for Candidate Intake
-  const duplicateCandidate = useMemo(() => {
-    const rawPhone = (newLeadForm.phoneNumber || '').replace(/\D/g, '');
-    const rawEmail = (newLeadForm.email || '').trim().toLowerCase();
-    if (rawPhone.length < 7 && !rawEmail) return null;
-
-    return rawLeads.find((l) => {
-      const lPhone = (l.phoneNumber || l.phone || (l as any).mobile || '').replace(/\D/g, '');
-      const lEmail = (l.email || '').trim().toLowerCase();
-      const phoneMatch =
-        rawPhone.length >= 7 &&
-        lPhone.length >= 7 &&
-        (lPhone.endsWith(rawPhone.slice(-10)) || rawPhone.endsWith(lPhone.slice(-10)));
-      const emailMatch = Boolean(rawEmail && lEmail && lEmail === rawEmail);
-      return phoneMatch || emailMatch;
-    });
-  }, [newLeadForm.phoneNumber, newLeadForm.email, rawLeads]);
-
-  const [submitting, setSubmitting] = useState<boolean>(false);
 
   // ── Android app on a phone: the list loads step by step while scrolling ──
   // Search, filters and sorting must look at every lead, so the rest is downloaded only when one is used.
@@ -1726,112 +1695,6 @@ export default function Leads() {
       await fetchLeads();
     } catch (err: any) {
       showAlert({ title: 'App', message: `Delete failed: ${err?.message || 'Server error'}` });
-    }
-  };
-
-  const handleCreateLead = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (duplicateCandidate) {
-      const cName = duplicateCandidate.customerName || duplicateCandidate.fullName || 'Candidate';
-      const cContact = duplicateCandidate.phoneNumber || duplicateCandidate.email || '';
-      const proceed = window.confirm(
-        `Duplicate Warning:\n\nA candidate named "${cName}" (${cContact}) is already registered in the CRM.\n\nClick OK to create a separate duplicate record, or Cancel to go back.`
-      );
-      if (!proceed) return;
-    }
-    setSubmitting(true);
-    const extra = newLeadExtra;
-    const score = sanitizeRemarkText(extra.score);
-    const notes = [
-      score && `CGPA: ${score}`,
-      extra.notes.trim() && buildRemarkEntry(extra.notes, currentUser?.firstName || currentUser?.login || 'Counselor'),
-    ]
-      .filter(Boolean)
-      .join(' | ');
-    // A lead that a staff member adds stays with that person; an admin may pick someone
-    const responsible = (isAdmin ? extra.assignedTo : currentUser?.login) || undefined;
-    try {
-      const newCustomer = await crmService.createCustomer({
-        fullName: newLeadForm.customerName,
-        phoneNumber: newLeadForm.phoneNumber,
-        email: newLeadForm.email || undefined,
-        location: extra.city.trim() || undefined,
-      });
-
-      let newLead: Lead;
-      try {
-        newLead = await crmService.createLead({
-          externalId: 'lead_' + Date.now(),
-          createdTime: new Date().toISOString(),
-          platform: 'OTHER',
-          status: 'CREATED',
-          isOrganic: true,
-          visaType: newLeadForm.visaType,
-          assignedTo: responsible,
-          notes: notes || undefined,
-          customer: { id: newCustomer.id },
-        });
-      } catch (leadErr) {
-        // Roll back the customer we just created so a failed save doesn't leave an orphan contact
-        if (newCustomer?.id) {
-          await crmService.deleteCustomer(newCustomer.id).catch(() => { });
-        }
-        throw leadErr;
-      }
-
-      // The lead itself is saved; a part that fails here is named, so it can be filled in on the lead page
-      const notSaved: string[] = [];
-      const savePart = async (label: string, save: () => Promise<any>) => {
-        try {
-          await save();
-        } catch {
-          notSaved.push(label);
-        }
-      };
-      await savePart('visa program, responsible person, education, age, budget, closing date and payment', () =>
-        crmService.upsertLeadPreference({ id: newLead.id } as Lead, {
-          visaType: newLeadForm.visaType,
-          assignedTo: responsible,
-          educationalQualification: extra.educationalQualification || undefined,
-          age: extra.age || undefined,
-          budgetRange: extra.budgetRange.trim() || undefined,
-          closingDate: extra.closingDate || undefined,
-          paymentStatus: extra.paymentStatus || undefined,
-          paymentDetails: extra.paymentDetails.trim() || undefined,
-        })
-      );
-      await savePart('source', () => crmService.updateLeadSource(newLead.id, newLeadForm.source));
-      if (newLeadForm.salutation || extra.address.trim() || extra.district) {
-        await savePart('salutation, address and district', () =>
-          crmService.updateLeadPersonal(newLead.id, { salutation: newLeadForm.salutation, address: extra.address.trim(), district: extra.district })
-        );
-      }
-      if (extra.leadQuality) await savePart('lead quality', () => crmService.updateLeadQuality(newLead.id, extra.leadQuality));
-      if (notSaved.length > 0) {
-        showAlert({
-          title: 'Some details not saved',
-          message: `The lead was added, but these could not be saved: ${notSaved.join('; ')}. Open the lead and fill them in again.`,
-        });
-      }
-
-      setShowAddModal(false);
-      if (searchParams.get('action') === 'create') {
-        navigate('/leads', { replace: true });
-      }
-      setNewLeadExtra(EMPTY_EXTRA);
-      setNewLeadForm({
-        salutation: '',
-        customerName: '',
-        phoneNumber: '',
-        email: '',
-        source: '',
-        visaType: defaultVisaType,
-      });
-      await fetchLeads();
-    } catch (err: any) {
-      showAlert({ title: 'App', message: `Failed to save candidate: ${err?.message || 'Server error'}` });
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -4663,153 +4526,15 @@ export default function Leads() {
             {/* TAB 1: Manual Single Candidate Intake Form (Legacy CRM / Apple HIG Design Standard) */}
             {modalTab === 'manual' && (
               <div className="p-6 pt-2 flex-1 min-h-0 overflow-y-auto overscroll-contain">
-                <form onSubmit={handleCreateLead} className="space-y-4">
-                  {/* Salutation & Candidate Full Name */}
-                  <div className="flex gap-3">
-                  <div className="w-24 shrink-0 space-y-1.5">
-                    <label className="text-xs font-bold text-[#1c1c1e]">Salutation</label>
-                    <select
-                      aria-label="Salutation"
-                      value={newLeadForm.salutation}
-                      onChange={(e) => setNewLeadForm({ ...newLeadForm, salutation: e.target.value })}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 hover:border-slate-400 focus:border-blue-500 rounded-md text-xs text-slate-800 shadow-2xs transition-all cursor-pointer font-medium"
-                    >
-                      <option value="">Select</option>
-                      {SALUTATIONS.map((s) => (
-                        <option key={s} value={s}>{s}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="flex-1 min-w-0 space-y-1.5">
-                    <label className="text-xs font-bold text-[#1c1c1e]">
-                      Candidate Full Name <span className="text-[#ff3b30]">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Premkanth"
-                      value={newLeadForm.customerName}
-                      onChange={(e) => setNewLeadForm({ ...newLeadForm, customerName: e.target.value })}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 hover:border-slate-400 focus:border-blue-500 rounded-md text-xs text-slate-800 shadow-2xs transition-all"
-                    />
-                  </div>
-                  </div>
-
-                  {/* Contact Fields Row */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {/* Customer Email */}
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-[#1c1c1e] flex items-center gap-1.5">
-                        <Mail size={13} className="text-[#007aff]" />
-                        <span>Customer Email</span>
-                      </label>
-                      <input
-                        type="email"
-                        placeholder="candidate@example.com"
-                        value={newLeadForm.email}
-                        onChange={(e) => setNewLeadForm({ ...newLeadForm, email: e.target.value })}
-                        className="w-full px-3 py-2 bg-white border border-slate-300 hover:border-slate-400 focus:border-blue-500 rounded-md text-xs text-slate-800 shadow-2xs transition-all"
-                      />
-                    </div>
-
-                    {/* Phone Number */}
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-[#1c1c1e] flex items-center gap-1.5">
-                        <Phone size={13} className="text-[#007aff]" />
-                        <span>Phone Number <span className="text-[#ff3b30]">*</span></span>
-                      </label>
-                      <input
-                        type="tel"
-                        required
-                        placeholder="+91 98765 43210"
-                        value={newLeadForm.phoneNumber}
-                        onChange={(e) => setNewLeadForm({ ...newLeadForm, phoneNumber: e.target.value })}
-                        className="w-full px-3 py-2 bg-white border border-slate-300 hover:border-slate-400 focus:border-blue-500 rounded-md text-xs text-slate-800 shadow-2xs transition-all"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Duplicate Candidate Warning Banner */}
-                  {duplicateCandidate && (
-                    <div className="p-3 bg-amber-500/[0.08] border border-amber-500/20 rounded-2xl flex items-start gap-2.5 text-xs text-amber-950 animate-in fade-in">
-                      <AlertTriangle size={15} className="text-amber-600 shrink-0 mt-0.5" />
-                      <div className="flex-1 min-w-0">
-                        <p className="font-semibold text-amber-950">
-                          Duplicate Candidate Detected
-                        </p>
-                        <p className="text-[11px] text-amber-800 mt-0.5">
-                          <strong>{duplicateCandidate.customerName || duplicateCandidate.fullName}</strong> ({duplicateCandidate.phoneNumber || duplicateCandidate.email}) is already in your CRM.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowAddModal(false);
-                            navigate(`/leads/${encryptLeadId(duplicateCandidate.id)}`);
-                          }}
-                          className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-900 hover:text-amber-950 underline cursor-pointer"
-                        >
-                          <span>View Existing Candidate Record →</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Visa Program & Source */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {/* Visa Program */}
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-[#1c1c1e]">
-                        Visa Program <span className="text-[#ff3b30]">*</span>
-                      </label>
-                      <select
-                        value={newLeadForm.visaType}
-                        onChange={(e) => setNewLeadForm({ ...newLeadForm, visaType: e.target.value })}
-                        className="w-full px-3 py-2 bg-white border border-slate-300 hover:border-slate-400 focus:border-blue-500 rounded-md text-xs text-slate-800 shadow-2xs transition-all cursor-pointer font-medium"
-                      >
-                        {formCategories.map((c) => (
-                          <option key={c.type} value={c.type}>{c.label}</option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {/* Where the lead came from */}
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-[#1c1c1e]">
-                        Source <span className="text-[#ff3b30]">*</span>
-                      </label>
-                      <select
-                        required
-                        aria-label="Source"
-                        value={newLeadForm.source}
-                        onChange={(e) => setNewLeadForm({ ...newLeadForm, source: e.target.value })}
-                        className="w-full px-3 py-2 bg-white border border-slate-300 hover:border-slate-400 focus:border-blue-500 rounded-md text-xs text-slate-800 shadow-2xs transition-all cursor-pointer font-medium"
-                      >
-                        <option value="">Pick a source</option>
-                        {LEAD_SOURCES.map((s) => (
-                          <option key={s} value={s}>{s}</option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <NewLeadExtraFields
-                    value={newLeadExtra}
-                    staff={isAdmin ? responsibleChoices : null}
-                    onChange={(changed) => setNewLeadExtra((prev) => ({ ...prev, ...changed }))}
-                  />
-
-                  {/* Submit Button */}
-                  <div className="pt-2">
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className="w-full py-3 bg-[#007aff] hover:bg-[#0062cc] active:scale-[0.99] text-white font-semibold rounded-2xl text-xs shadow-xs hover:shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                    >
-                      <UserPlus size={14} />
-                      <span>{submitting ? 'Creating Candidate...' : 'Create Candidate Lead'}</span>
-                    </button>
-                  </div>
-                </form>
+                <NewLeadForm
+                  form={newLead}
+                  programs={formCategories}
+                  staff={isAdmin ? responsibleChoices : null}
+                  onOpenExisting={(existing) => {
+                    setShowAddModal(false);
+                    navigate(`/leads/${encryptLeadId(existing.id)}`);
+                  }}
+                />
               </div>
             )}
 
