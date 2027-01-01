@@ -7,6 +7,9 @@ import callLogsService from '../../services/api/callLogsService';
 
 let activeAudioEl: HTMLAudioElement | null = null;
 
+/** Links to recordings end after some hours. Each that did not play is asked for anew once. */
+const askedAgain = new Set<string>();
+
 function formatShortTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
   const total = Math.floor(seconds);
@@ -71,6 +74,17 @@ export const CallRecordingPlayer: React.FC<CallRecordingPlayerProps> = ({
     };
   }, []);
 
+  // A new link came: it can be played again
+  useEffect(() => setLoadError(false), [recordingUrl]);
+
+  const failed = () => {
+    setIsPlaying(false);
+    setLoadError(true);
+    if (!recordingUrl.includes('X-Amz-') || askedAgain.has(recordingUrl)) return;
+    askedAgain.add(recordingUrl);
+    window.dispatchEvent(new CustomEvent('ssa-call-logs-updated', leadId ? { detail: { leadId } } : undefined));
+  };
+
   const togglePlay = async () => {
     const el = audioRef.current;
     if (!el || loadError) return;
@@ -90,8 +104,7 @@ export const CallRecordingPlayer: React.FC<CallRecordingPlayerProps> = ({
       setIsPlaying(true);
     } catch {
       if (activeAudioEl === el) activeAudioEl = null;
-      setIsPlaying(false);
-      setLoadError(true);
+      failed();
     }
   };
 
@@ -175,10 +188,7 @@ export const CallRecordingPlayer: React.FC<CallRecordingPlayerProps> = ({
           setCurrentTime(0);
           if (activeAudioEl === e.currentTarget) activeAudioEl = null;
         }}
-        onError={() => {
-          setIsPlaying(false);
-          setLoadError(true);
-        }}
+        onError={failed}
         className="hidden"
       />
 

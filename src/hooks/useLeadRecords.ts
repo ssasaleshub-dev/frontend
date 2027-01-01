@@ -86,8 +86,10 @@ export function useLeadRecords<K extends Kind>(kind: K, leadId: LeadId) {
 
   useEffect(() => {
     let current = true;
+    let loadedAt = 0;
     const load = () => {
       if (!leadId) return;
+      loadedAt = Date.now();
       loadLeadRecords(kind, leadId)
         .then((all) => {
           if (!current) return;
@@ -96,10 +98,14 @@ export function useLeadRecords<K extends Kind>(kind: K, leadId: LeadId) {
         })
         .catch(() => current && setState((now) => (now === 'ready' ? now : 'failed')));
     };
+    // Links to documents end after some hours: back on a page that was left open, they are asked for anew
+    const back = () => document.visibilityState === 'visible' && Date.now() - loadedAt > 60 * 60 * 1000 && load();
     load();
     window.addEventListener('app:pull-to-refresh', load);
+    document.addEventListener('visibilitychange', back);
     return () => {
       current = false;
+      document.removeEventListener('visibilitychange', back);
       window.removeEventListener('app:pull-to-refresh', load);
     };
   }, [kind, leadId, again]);
