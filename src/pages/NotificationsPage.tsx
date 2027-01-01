@@ -1,22 +1,19 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, Clock, MessageCircle, UserPlus } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
 import reminderNotificationService, {
   NotificationItem,
 } from '../services/reminderNotificationService';
 import pushNotificationService from '../services/pushNotificationService';
+import { AlertsOffRow, NotificationFilters, NotificationRow, NotificationSection } from '../components/NotificationParts';
 import { STORAGE_KEYS } from '../config/constants';
 import { loadUserSettings, saveUserSetting } from '../services/userSettings';
 import { resolveNotificationTarget } from '../utils/notificationNavigation';
-import {
-  formatIndianTime,
-  formatIndianDate,
-  cleanNotificationTitle,
-  cleanNotificationMessage,
-} from '../utils/dateTimeUtils';
+import { notificationEntry, notificationSections, type NotificationFilter } from '../utils/notificationText';
 
 const SWIPE_ACTION_PX = 80;
 const SWIPE_MAX_PX = 130;
+const SWIPE_LABEL = "absolute inset-y-px flex w-1/2 items-center px-[22px] text-[13px] font-semibold text-white";
 
 /** A row that slides: right reveals "Pin", left reveals "Delete"; letting go past the line does it. */
 function SwipeRow({
@@ -59,19 +56,26 @@ function SwipeRow({
   const onTouchEnd = () => {
     const done = dx;
     start.current = null;
-    setSnap(true);
+    if (done) setSnap(true);
     setDx(0);
     if (done >= SWIPE_ACTION_PX) onPin();
     else if (done <= -SWIPE_ACTION_PX) onDelete();
   };
 
   return (
-    <div className="sw">
-      <div className="sw-bg sw-pin">{pinned ? "Unpin" : "Pin"}</div>
-      <div className="sw-bg sw-del">Delete</div>
+    <div className="relative -mx-[4px] overflow-hidden">
+      {(dx !== 0 || snap) && (
+        <>
+          <div className={`${SWIPE_LABEL} left-0 justify-start bg-[#ff9f0a]`}>{pinned ? "Unpin" : "Pin"}</div>
+          <div className={`${SWIPE_LABEL} right-0 justify-end bg-[#ff3b30]`}>Delete</div>
+        </>
+      )}
       <div
-        className={`sw-fg${snap ? " snap" : ""}`}
+        className={`relative touch-pan-y bg-white px-[4px] ${snap ? "transition-transform duration-[180ms] ease-out" : ""}`}
         style={{ transform: dx ? `translateX(${dx}px)` : undefined }}
+        onTransitionEnd={(e) => {
+          if (e.target === e.currentTarget) setSnap(false);
+        }}
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
@@ -102,7 +106,7 @@ const pinnedKey = () => {
 export default function NotificationsPage() {
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [tab, setTab] = useState<'all' | 'unread'>('all');
+  const [filter, setFilter] = useState<NotificationFilter>('all');
   // Pinned notifications stay at the top; the list is kept in the person's account so it follows them
   const [pinned, setPinned] = useState<string[]>(() => {
     try {
@@ -244,7 +248,7 @@ export default function NotificationsPage() {
     showToast('All marked as read');
   };
 
-  const handleNotificationClick = async (item: NotificationItem) => {
+  const handleNotificationClick = (item: NotificationItem) => {
     if (!item.isRead) {
       setNotifications((prev) =>
         prev.map((n) => {
@@ -254,7 +258,8 @@ export default function NotificationsPage() {
           return n;
         })
       );
-      await reminderNotificationService.markAsRead(item.id);
+      // Saved on the server in the background: the lead opens without waiting for it
+      reminderNotificationService.markAsRead(item.id).catch(() => {});
     }
 
     const target = resolveNotificationTarget(item);
@@ -273,248 +278,60 @@ export default function NotificationsPage() {
     }
   };
 
-  const formatTimestamp = (iso: string) => {
-    try {
-      const date = new Date(iso);
-      if (isNaN(date.getTime())) return '';
-      const now = new Date();
-      const diffMs = now.getTime() - date.getTime();
-      const diffMins = Math.floor(diffMs / 60000);
+  const entries = useMemo(() => notifications.map(notificationEntry), [notifications]);
+  const sections = notificationSections(entries, filter, pinned);
 
-      if (diffMins < 1) return 'Just now';
-      if (diffMins < 60) return `${diffMins}m ago`;
-      const diffHours = Math.floor(diffMins / 60);
-      if (diffHours < 24) {
-        return formatIndianTime(date);
-      }
-      return `${formatIndianDate(date)} · ${formatIndianTime(date)}`;
-    } catch {
-      return '';
-    }
-  };
-
-  // Icon for the round badge, picked from what the notification is about
-  const iconFor = (title: string) => {
-    if (/lead|inquiry|candidate/i.test(title)) return <UserPlus size={22} />;
-    if (/remind|follow|call|meeting|due/i.test(title)) return <Clock size={22} />;
-    if (/chat|message/i.test(title)) return <MessageCircle size={22} />;
-    return <Bell size={22} />;
-  };
-
-  const groupedNotifications = useMemo(() => {
-    const today: NotificationItem[] = [];
-    const yesterday: NotificationItem[] = [];
-    const earlier: NotificationItem[] = [];
-
-    const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const yesterdayStart = todayStart - 86400000;
-
-    const list = tab === 'unread' ? notifications.filter((n) => !n.isRead) : notifications;
-    const pinnedItems: NotificationItem[] = [];
-
-    list.forEach((item) => {
-      if (pinned.includes(String(item.id))) {
-        pinnedItems.push(item);
-        return;
-      }
-      try {
-        const t = new Date(item.createdAt).getTime();
-        if (t >= todayStart) {
-          today.push(item);
-        } else if (t >= yesterdayStart) {
-          yesterday.push(item);
-        } else {
-          earlier.push(item);
-        }
-      } catch {
-        earlier.push(item);
-      }
-    });
-
-    return [
-      { label: 'Pinned', items: pinnedItems },
-      { label: 'Today', items: today },
-      { label: 'Yesterday', items: yesterday },
-      { label: 'Earlier', items: earlier },
-    ].filter((group) => group.items.length > 0);
-  }, [notifications, tab, pinned]);
-
+  // The same look as the side panel on computers
   return (
-    <>
-      <div className="crm-n" id="crmN">
-        <div className="wrap">
-          <div className="card">
-            {/* Header bar */}
-            <div className="hd">
-              <button
-                type="button"
-                className="back"
-                id="bk"
-                aria-label="Back"
-                onClick={handleBack}
-              >
-                ‹
-              </button>
-              <h1>Notifications</h1>
-              <button
-                type="button"
-                className="mk"
-                id="mk"
-                disabled={unreadCount === 0}
-                onClick={handleMarkAllRead}
-              >
-                Mark all as read
-              </button>
-            </div>
-
-            {/* Push Banner prompt if needed */}
-            {showWebPushBanner && (
-              <div
-                style={{
-                  margin: '10px 16px',
-                  padding: '9px 12px',
-                  background: 'var(--blue-soft)',
-                  border: '1px solid var(--field-line, #d0e2ff)',
-                  borderRadius: '6px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '12px',
-                  fontSize: '12.5px',
-                  color: 'var(--text)',
-                }}
-              >
-                <span>Enable browser push notifications for real-time CRM updates.</span>
-                <button
-                  type="button"
-                  onClick={handleEnableWebPush}
-                  style={{
-                    padding: '4px 10px',
-                    background: 'var(--blue)',
-                    color: '#fff',
-                    border: '0',
-                    borderRadius: '4px',
-                    fontWeight: '600',
-                    fontSize: '12px',
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  Enable
-                </button>
-              </div>
-            )}
-
-            {/* Filter Tabs */}
-            <div className="tabs" id="tabs">
-              <button
-                type="button"
-                className={`tab${tab === 'all' ? ' on' : ''}`}
-                onClick={() => setTab('all')}
-              >
-                All <i>({notifications.length})</i>
-              </button>
-              <button
-                type="button"
-                className={`tab${tab === 'unread' ? ' on' : ''}`}
-                onClick={() => setTab('unread')}
-              >
-                Unread <i>({unreadCount})</i>
-              </button>
-            </div>
-
-            {/* Notification Groups & Items */}
-            <div id="list">
-              {groupedNotifications.length === 0 ? (
-                <div className="em">
-                  <svg viewBox="0 0 24 24">
-                    <path d="M6 17V11a6 6 0 0112 0v6l1.5 2h-15zM10 21h4" />
-                  </svg>
-                  <div>
-                    {tab === 'unread' ? "You're all caught up" : 'No notifications'}
-                  </div>
-                </div>
-              ) : (
-                groupedNotifications.map((group) => (
-                  <div key={group.label}>
-                    <div className="gh">{group.label}</div>
-                    {group.items.map((item) => {
-                      const cleanTitle = cleanNotificationTitle(item.title);
-                      const cleanSub = item.message
-                        ? cleanNotificationMessage(item.message, cleanTitle)
-                        : '';
-                      const timeStr = formatTimestamp(item.createdAt);
-
-                      return (
-                        <SwipeRow
-                          key={item.id}
-                          pinned={pinned.includes(String(item.id))}
-                          onPin={() => togglePin(String(item.id))}
-                          onDelete={() => handleDelete(String(item.id))}
-                        >
-                        <div
-                          className={`it${!item.isRead ? ' un' : ''}`}
-                          tabIndex={0}
-                          onClick={() => handleNotificationClick(item)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') handleNotificationClick(item);
-                          }}
-                        >
-                          <div className="av">{iconFor(cleanTitle)}</div>
-                          <div className="bd">
-                            <p className="tt">
-                              <b>{cleanTitle}</b>
-                              {pinned.includes(String(item.id)) && <span className="pinmark">PINNED</span>}
-                            </p>
-                            {cleanSub && <p className="sb">{cleanSub}</p>}
-                            {timeStr && <span className="tm">{timeStr}</span>}
-                          </div>
-
-                          {/* Quick Hover / Focus Actions */}
-                          <div className="ac">
-                            <button
-                              type="button"
-                              title={item.isRead ? 'Mark as unread' : 'Mark as read'}
-                              aria-label={item.isRead ? 'Mark as unread' : 'Mark as read'}
-                              onClick={(e) => handleToggleRead(item, e)}
-                            >
-                              <svg viewBox="0 0 24 24">
-                                {item.isRead ? (
-                                  <circle cx="12" cy="12" r="4" fill="currentColor" />
-                                ) : (
-                                  <path d="M5 12l5 5 9-10" />
-                                )}
-                              </svg>
-                            </button>
-                            <button
-                              type="button"
-                              className="d"
-                              title="Delete"
-                              aria-label="Delete"
-                              onClick={(e) => handleDelete(item.id, e)}
-                            >
-                              <svg viewBox="0 0 24 24">
-                                <path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
-                              </svg>
-                            </button>
-                          </div>
-                        </div>
-                        </SwipeRow>
-                      );
-                    })}
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
+    <div className="min-h-screen bg-white">
+      <div className="mx-auto w-full max-w-[680px] pb-28 pt-[14px] md:pb-10 md:pt-8">
+        <div className="flex items-center gap-1 pl-[6px] pr-[16px]">
+          <button
+            type="button"
+            aria-label="Back"
+            onClick={handleBack}
+            className="grid h-[40px] w-[36px] shrink-0 place-items-center rounded-full text-slate-900 hover:bg-slate-50 cursor-pointer"
+          >
+            <ChevronLeft size={26} />
+          </button>
+          <h1 className="text-[24px] font-bold leading-[30px] text-slate-900">Notifications</h1>
         </div>
+        <NotificationFilters entries={entries} filter={filter} onChange={setFilter} className="px-[16px] pb-2 pt-[12px]" />
 
-        {/* Global Toast Feedback */}
-        <div className={`toast${toastMsg ? ' show' : ''}`} id="toast">
-          {toastMsg}
+        <div className="px-[4px]">
+          {showWebPushBanner && <AlertsOffRow onAllow={handleEnableWebPush} />}
+
+          {sections.length === 0 && (
+            <p className="py-20 text-center text-[14px] text-slate-500">{filter === 'unread' ? 'You have read everything.' : 'No notifications.'}</p>
+          )}
+
+          {sections.map((section, i) => (
+            <NotificationSection key={section.label} label={section.label} first={i === 0} onReadAll={unreadCount > 0 ? handleMarkAllRead : undefined}>
+              {section.entries.map((entry) => {
+                const id = String(entry.item.id);
+                return (
+                  <SwipeRow key={id} pinned={pinned.includes(id)} onPin={() => togglePin(id)} onDelete={() => handleDelete(id)}>
+                    <NotificationRow
+                      entry={entry}
+                      onOpen={handleNotificationClick}
+                      onRead={handleToggleRead}
+                      onUnread={handleToggleRead}
+                      onDelete={(item, e) => handleDelete(item.id, e)}
+                    />
+                  </SwipeRow>
+                );
+              })}
+            </NotificationSection>
+          ))}
         </div>
       </div>
-    </>
+
+      <div
+        role="status"
+        className={`pointer-events-none fixed bottom-[92px] left-1/2 z-[9999] -translate-x-1/2 rounded-full bg-[#242526] px-4 py-2 text-[13px] text-white transition-opacity duration-200 md:bottom-6 ${toastMsg ? 'opacity-100' : 'opacity-0'}`}
+      >
+        {toastMsg}
+      </div>
+    </div>
   );
 }

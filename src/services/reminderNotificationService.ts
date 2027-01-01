@@ -67,6 +67,9 @@ const DUE_WINDOW_MS = 10 * 60 * 1000;
 /** How often the reminder list is re-read from the server while the app is open. */
 const EVENTS_REFRESH_MS = 60 * 1000;
 
+/** "25% Timeline Elapsed" up to "100% Target Deadline Reached" of a lead */
+const isTimelineAlertType = (type: string) => type.startsWith('CLOSING_MILESTONE_');
+
 class ReminderNotificationService {
   private checkInterval: any = null;
   private seenPendingIds = new Set<string>();
@@ -620,6 +623,10 @@ class ReminderNotificationService {
       if (refTypeA && refTypeB && refTypeA !== refTypeB) {
         return false;
       }
+      // The 25, 50, 75 and 100% timeline alerts of a lead are separate alerts
+      if (typeA !== typeB && (isTimelineAlertType(typeA) || isTimelineAlertType(typeB))) {
+        return false;
+      }
       return true;
     }
 
@@ -664,11 +671,13 @@ class ReminderNotificationService {
     if (dedupeKey && deletedKeys.has(dedupeKey)) {
       return true;
     }
-    const reminderKey = this.getReminderTitleDateKey(n);
-    if (reminderKey && deletedKeys.has(reminderKey)) {
+    // By title and day only for a reminder that came without its reference. Other titles repeat
+    // ("1 New Lead Received!"): deleting one must not take the others, or the next ones, with it
+    if (isReminderNotificationType(n.type) && !n.referenceId && deletedKeys.has(this.getReminderTitleDateKey(n))) {
       return true;
     }
-    if (n.referenceType && n.referenceId) {
+    // A lead gets several kinds of notification; each kind is deleted by itself (the key above)
+    if (n.referenceType && n.referenceId && n.referenceType !== 'LEAD') {
       const typedKey = `${n.referenceType}_${n.referenceId}`.toLowerCase();
       if (deletedKeys.has(typedKey)) {
         return true;
@@ -683,7 +692,7 @@ class ReminderNotificationService {
     }
     if (
       n.referenceId &&
-      (n.referenceType === 'LEAD' || (n.type as string) === 'NEW_LEAD') &&
+      (n.type as string) === 'NEW_LEAD' &&
       (deletedKeys.has(`lead_${n.referenceId}`.toLowerCase()) || deletedKeys.has(`new_lead_${n.referenceId}`.toLowerCase()))
     ) {
       return true;

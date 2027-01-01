@@ -56,6 +56,13 @@ function notificationReference(data: Record<string, any>): { referenceId?: strin
     const eventId = data.eventId || data.referenceId;
     return { referenceId: eventId, referenceType: eventId ? 'EVENT' : undefined };
   }
+  // The same reference as the copy the server saves; otherwise the list shows the two as two notifications
+  if (data.type === 'CHAT' && data.messageId) {
+    return { referenceId: data.messageId, referenceType: 'CHAT_MESSAGE' };
+  }
+  if (String(data.type || '').startsWith('CLOSING_MILESTONE_') && data.encryptedLeadId) {
+    return { referenceId: data.encryptedLeadId, referenceType: 'LEAD' };
+  }
   return {
     referenceId: data.referenceId || data.leadId || data.eventId,
     referenceType: data.referenceType || (data.leadId ? 'LEAD' : data.eventId ? 'EVENT' : undefined),

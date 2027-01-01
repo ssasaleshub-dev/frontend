@@ -729,7 +729,7 @@ export default function Layout() {
         {/* Dynamic Route Content */}
         <main
           className={`flex-1 min-w-0 ${currentPath.startsWith('/notifications')
-            ? 'p-0 bg-[#f4f5f7] max-w-full pb-20 md:pb-0'
+            ? 'p-0 bg-[#f4f5f7] max-w-full'
             : currentPath.startsWith('/chat')
               ? 'p-0 max-w-full pb-0 md:pb-0 bg-[#f4f5f7]'
               : currentPath.startsWith('/sheet')
